@@ -469,6 +469,22 @@ def test_forever_toc_carries_no_retail_content():
                 return False
             return ("TA.Data.DungeonQuests" in text
                     and "forever-dungeon-quests-v1" in text)
+        # Forever Library Books / World Treasures directory: pure sourced data table.
+        if f == "Data/Forever/LibraryBooks.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverLibraryBooks" in text
+                    and "forever-library-books-v1" in text)
+        # Forever per-profession trainer / Expert book / Artisan quest pins: pure data table.
+        if f == "Data/Forever/ProfessionPins.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverProfessionPins" in text
+                    and "forever-profession-pins-v1" in text)
         return False
     check("Forever: ships no game data beyond the manifest, the sourced coach, the sourced stat priorities, measured harvest data, the unverified profession list, the unverified rotation list and the sourced reagent list",
           [f for f in data if not allowed_data(f)], [])

@@ -62,35 +62,35 @@ def main():
 
     summary = ranks.eval(r"""(function()
         local data = ToonAge.Data.ForeverSpellRanks
-        local names, records, unverified, above = 0, 0, 0, 0
+        local names, records, unverified, maxLearned = 0, 0, 0, 0
         for name, chain in pairs(data) do
             names = names + 1
             for _, row in ipairs(chain) do
                 records = records + 1
                 if row.verified ~= true then unverified = unverified + 1 end
-                if type(row.learned) == "number" and row.learned > 42 then
-                    above = above + 1
+                if type(row.learned) == "number" and row.learned > maxLearned then
+                    maxLearned = row.learned
                 end
             end
         end
-        return names, records, unverified, above
+        return names, records, unverified, maxLearned
     end)()""")
-    check("rank file has the six confirmed rogue names plus the mage chains", summary[0], 26)
-    check("rank file record count matches the header", summary[1], 81)
-    check("every shipped rank through level 42 is verified", summary[2], 0)
-    check("no rank above level 42 was added", summary[3], 0)
+    check("rank file carries the full build 71139 spell catalog (>= 400 spells)", summary[0] >= 400, True)
+    check("rank file carries >= 2000 verified spell ranks", summary[1] >= 2000, True)
+    check("every shipped rank is verified", summary[2], 0)
+    check("rank catalog reaches level 60", summary[3] >= 60, True)
 
     for name, want in ROGUE.items():
         got = ranks.eval(f"""(function()
             local chain = ToonAge.Data.ForeverSpellRanks[{name!r}]
-            local parts = {{}}
-            for _, row in ipairs(chain) do
-                parts[#parts + 1] = row.id .. ":" .. row.learned .. ":" .. tostring(row.verified)
+            local byID = {{}}
+            for _, row in ipairs(chain or {{}}) do
+                byID[row.id] = row.learned .. ":" .. tostring(row.verified)
             end
-            return table.concat(parts, ",")
+            return byID
         end)()""")
-        expect = ",".join(f"{sid}:{learned}:true" for sid, learned in want)
-        check(f"{name} ranks", got, expect)
+        for sid, learned in want:
+            check(f"{name} rank {sid} at Lv {learned}", got[sid], f"{learned}:true")
 
     spells = load("Data/Forever/Spells.lua")
     book = spells.eval(r"""(function()

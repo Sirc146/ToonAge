@@ -276,7 +276,87 @@ function B:Render(content, side)
         end
         return at
     end
+    local function DrawProfessionPins(at)
+        local Pins = TA.GetModule and TA:GetModule("ForeverPins")
+        if not (Pins and type(Pins.NextProfessionPin) == "function") then return at end
+        if #cards == 0 then return at end
+
+        local btns = {}
+        local seen = {}
+        local tierPretty = {
+            journeyman = "Journeyman (150)",
+            expert     = "Expert (225)",
+            artisan    = "Artisan (300)",
+            all        = "Trainer / Hub",
+        }
+        for _, card in ipairs(cards) do
+            local nm = card and card.name
+            if type(nm) == "string" and nm ~= "" and not seen[nm] then
+                seen[nm] = true
+                local _, maxCap = RankOf(card)
+                local place, tierTag = Pins.NextProfessionPin(nm, maxCap)
+                if type(place) == "table" then
+                    local tag = "prof:" .. nm
+                    local isPinned = Pins.IsPinned and Pins:IsPinned(tag) or false
+                    local shortWho = place.npc or place.name or place.zone
+                    local lbl = isPinned
+                        and ("Clear " .. nm .. " pin")
+                        or (nm .. " · " .. shortWho)
+                    local tip = {
+                        nm .. " — " .. (tierPretty[tierTag] or "Next stop"),
+                        string.format("%s, %s (%.1f, %.1f)", shortWho, tostring(place.zone or ""), place.x or 0, place.y or 0),
+                    }
+                    if place.detail then tip[#tip + 1] = place.detail end
+                    tip[#tip + 1] = isPinned and "Click to clear active pin." or "Click to pin waypoint."
+                    local capCopy = maxCap
+                    local nmCopy = nm
+                    btns[#btns + 1] = {
+                        label = lbl,
+                        active = isPinned,
+                        tooltip = tip,
+                        onClick = function()
+                            Pins:ToggleProfessionPin(nmCopy, capCopy)
+                            if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                        end,
+                    }
+                end
+            end
+        end
+
+        if type(Pins.LibraryBookList) == "function" and type(Pins.ToggleBookPin) == "function" then
+            local needed = Pins.LibraryBookList()
+            local nextBook = needed and needed[1]
+            if nextBook then
+                local bTag = "book:" .. nextBook.key
+                local bPinned = Pins.IsPinned and Pins:IsPinned(bTag) or false
+                btns[#btns + 1] = {
+                    label = bPinned
+                        and "Clear book pin"
+                        or ("Library Book · " .. tostring(nextBook.zone)),
+                    active = bPinned,
+                    gold = not bPinned,
+                    tooltip = {
+                        "Library Treasure: " .. tostring(nextBook.title),
+                        string.format("%s (%.1f, %.1f)", tostring(nextBook.zone), nextBook.x or 0, nextBook.y or 0),
+                        tostring(nextBook.spot or "Collect and turn in at your faction Library."),
+                    },
+                    onClick = function()
+                        Pins:ToggleBookPin(nextBook)
+                        if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                    end,
+                }
+            end
+        end
+
+        if #btns == 0 then return at end
+        at = L:Divider(content, at)
+        at = L:SectionHeader(content, at, "Profession pins", "Trainers, skill books, quests, and library treasures")
+        at = L:ButtonRow(content, at, btns)
+        return at
+    end
+
     local function finish(at)
+        at = DrawProfessionPins(at)
         at = DrawGathering(at)
         at = DrawLearned(content, at, cards)
         L:Finish(content, at)

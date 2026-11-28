@@ -279,6 +279,65 @@ def test_settings_and_packaging():
     check("build_flavors.ps1 supports -Release switch excluding scaffold flavors",
           '[switch] $Release' in build_src and "$ScaffoldFlavors = @('Classic Era')" in build_src)
 
+    # AddonBridge DrawReport: clean player view (no UNVERIFIED overlap) + wrapped dev view
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(r"""
+    ToonAge = { modules = {}, db = {}, debug = false }
+    function ToonAge:RegisterModule(n, m) self.modules[n] = m end
+    function ToonAge:GetModule(n) return self.modules[n] end
+    function ToonAge:IsDevMode() return self.db.devMode == true end
+    STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+    TomTom = {}
+    """)
+    lua.execute(read("Modules/Infrastructure/AddonBridge.lua"))
+    r = lua.eval(r"""
+    (function()
+        local B = ToonAge.AddonBridge
+        local function makeHost()
+            local h = { _texts = {}, _ys = {} }
+            function h:CreateTexture()
+                return { SetHeight = function() end, SetPoint = function() end, SetColorTexture = function() end }
+            end
+            function h:CreateFontString()
+                local fs = { _txt = "" }
+                function fs:SetFont() end
+                function fs:SetPoint(_, _, _, _, y) h._ys[#h._ys + 1] = y end
+                function fs:SetWidth() end
+                function fs:SetJustifyH() end
+                function fs:SetWordWrap() end
+                function fs:SetTextColor() end
+                function fs:SetText(t) self._txt = t or ""; h._texts[#h._texts + 1] = self._txt end
+                function fs:GetStringHeight() return math.max(12, math.ceil(#self._txt / 38) * 13) end
+                return fs
+            end
+            return h
+        end
+
+        -- Player mode (devMode=false): zero UNVERIFIED strings, clean 18px rows
+        ToonAge.db.devMode = false
+        local h1 = makeHost()
+        local y1 = B:DrawReport(h1, 0, 260, {})
+        local blob1 = table.concat(h1._texts, "\n")
+
+        -- Dev mode (devMode=true): includes UNVERIFIED diagnostics and advances y by wrapped height (> 16px/row)
+        ToonAge.db.devMode = true
+        local h2 = makeHost()
+        local y2 = B:DrawReport(h2, 0, 260, {})
+        local blob2 = table.concat(h2._texts, "\n")
+
+        return {
+            playerHasUnverified = blob1:find("UNVERIFIED", 1, true) ~= nil,
+            playerHasLoaded = blob1:find("Loaded", 1, true) ~= nil,
+            devHasUnverified = blob2:find("UNVERIFIED", 1, true) ~= nil,
+            devTallerThanPlayer = math.abs(y2) > math.abs(y1),
+        }
+    end)()
+    """)
+    check("AddonBridge DrawReport hides verbose UNVERIFIED probe wall when Dev Mode is OFF",
+          (r["playerHasUnverified"], r["playerHasLoaded"]), (False, True))
+    check("AddonBridge DrawReport shows full diagnostics with proper wrapped row spacing when Dev Mode is ON",
+          (r["devHasUnverified"], r["devTallerThanPlayer"]), (True, True))
+
 
 def main():
     test_profession_board_layout()

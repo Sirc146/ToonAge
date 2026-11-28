@@ -307,22 +307,79 @@ function B:DrawReport(content, y, width, frames)
         end
     end
     y = y - 22
+    local devMode = (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true)
+    local rowW = math.max(120, width - 28)
+
+    if not devMode then
+        -- Clean player-facing 2-column rows: addon name left, Loaded/Not loaded right.
+        -- Hides verbose "UNVERIFIED folder/global/saved" probe notes unless Developer Tools is on.
+        local ok, rows = pcall(self.Detect, self)
+        if not ok or type(rows) ~= "table" then return y end
+        for i = 1, #rows do
+            local row = rows[i]
+            if type(row) == "table" then
+                local lbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                if lbl then
+                    if lbl.SetFont and STANDARD_TEXT_FONT then
+                        pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
+                    end
+                    if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+                    if lbl.SetWidth then lbl:SetWidth(rowW - 76) end
+                    if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
+                    if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+                    if lbl.SetText then lbl:SetText(tostring(row.label or "")) end
+                    if lbl.SetTextColor then
+                        if row.loaded then
+                            lbl:SetTextColor(0.90, 0.92, 0.95, 1)
+                        else
+                            lbl:SetTextColor(0.55, 0.58, 0.64, 1)
+                        end
+                    end
+                    keep(lbl)
+                end
+
+                local val = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                if val then
+                    if val.SetFont and STANDARD_TEXT_FONT then
+                        pcall(val.SetFont, val, STANDARD_TEXT_FONT, 10, "")
+                    end
+                    if val.SetPoint then val:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y) end
+                    if val.SetWidth then val:SetWidth(74) end
+                    if val.SetJustifyH then val:SetJustifyH("RIGHT") end
+                    if val.SetText then
+                        val:SetText(row.loaded and "|cFF46C86ALoaded|r" or "|cFF6E7682Not loaded|r")
+                    end
+                    keep(val)
+                end
+                y = y - 18
+            end
+        end
+        return y - 8
+    end
+
+    -- Developer Tools view: full probe diagnostics with real wrapped height (zero overlap).
     local ok, lines = pcall(self.ReportLines, self)
     if not ok or type(lines) ~= "table" then return y end
     for i = 1, #lines do
+        local text = tostring(lines[i] or "")
         local lbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local stepH = 16
         if lbl then
             if lbl.SetFont and STANDARD_TEXT_FONT then
                 pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
             end
-            if lbl.SetText then lbl:SetText(lines[i]) end
             if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
-            if lbl.SetWidth then lbl:SetWidth(width - 28) end
+            if lbl.SetWidth then lbl:SetWidth(rowW) end
             if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
             if lbl.SetWordWrap then lbl:SetWordWrap(true) end
+            if lbl.SetText then lbl:SetText(text) end
+            if lbl.SetTextColor then lbl:SetTextColor(0.78, 0.80, 0.84, 1) end
+            local h = (lbl.GetStringHeight and lbl:GetStringHeight()) or 0
+            local estLines = math.max(1, math.ceil(#text / math.max(20, math.floor(rowW / 5.5))))
+            stepH = math.max(16, math.ceil(math.max(h, estLines * 13)) + 5)
             keep(lbl)
         end
-        y = y - 16
+        y = y - stepH
     end
     return y - 8
 end

@@ -350,7 +350,8 @@ def main():
     (function()
         local P = ToonAge:GetModule("ForeverPins")
         ToonAge.db.studyLibraries = nil
-        -- Built-in Horde libraries now include Undercity (Owen Thadd) + Orgrimmar (Darkbriar Lodge Study)
+        -- Built-in Horde libraries now include only Undercity (Owen Thadd);
+        -- Orgrimmar Mural of Ta'zo moved to LibraryBooks.lua (collectible treasure).
         local builtInCount = #P.AllLibraries("Horde")
         local added1 = P.RecordStudySpot("Horde", "Thunder Bluff", 1456, 22.34, 18.67, "Spirit Rise")
         local addedDup = P.RecordStudySpot("Horde", "Thunder Bluff", 1456, 23.0, 19.0, "Spirit Rise")
@@ -404,7 +405,8 @@ def main():
         local pinned2 = P:ToggleLibraryPin()
         local isPinAfter2 = P:IsPinned("library")
 
-        -- With no learned spots, Kalimdor Horde picks built-in Orgrimmar Darkbriar Lodge (not Undercity!)
+        -- With no learned spots, Kalimdor Horde falls back to Undercity (Owen Thadd)
+        -- instead of routing to the Orgrimmar lore stone tablet.
         ToonAge.db.studyLibraries = nil
         local pinnedKalimdor = P:SuggestLibrary()
         local kalimdorTitle = lastPin and lastPin.title
@@ -447,13 +449,13 @@ def main():
     end)()
     """)
     check("RecordStudySpot saves new Study spot and deduplicates nearby coords",
-          (r5["builtInCount"], r5["added1"], r5["addedDup"], r5["allCount"]), (2, True, False, 3))
+          (r5["builtInCount"], r5["added1"], r5["addedDup"], r5["allCount"]), (1, True, False, 2))
     check("ToggleLibraryPin prefers closer learned Kalimdor Study spot",
           (r5["pinned1"], r5["firstTitle"], r5["isPinAfter1"]), (True, "Study: Spirit Rise", True))
     check("ToggleLibraryPin clears active pin on second click",
           (r5["pinned2"], r5["isPinAfter2"], r5["cleared"]), (False, False, 1))
-    check("SuggestLibrary in Kalimdor picks built-in Orgrimmar Darkbriar Lodge (Study)",
-          (r5["pinnedKalimdor"], r5["kalimdorTitle"]), (True, "Darkbriar Lodge (Study)"))
+    check("SuggestLibrary in Kalimdor falls back to Horde Library (Owen Thadd, Undercity)",
+          (r5["pinnedKalimdor"], r5["kalimdorTitle"]), (True, "Owen Thadd"))
     check("Scrolls tab renders active library pin toggle & Light Feathers AH button",
           (r5["scrollsHasClearLib"], r5["scrollsHasFeathers"]), (True, True))
 

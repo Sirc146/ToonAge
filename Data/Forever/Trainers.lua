@@ -47,6 +47,7 @@ local ZONE_CONTINENT = {
     ["Badlands"]          = "EK",
     ["Searing Gorge"]     = "EK",
     ["Burning Steppes"]   = "EK",
+    ["Blackrock Mountain"] = "EK",
     ["Western Plaguelands"] = "EK",
     ["Eastern Plaguelands"] = "EK",
     ["The Hinterlands"]   = "EK",

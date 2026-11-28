@@ -227,7 +227,9 @@ end
 
 --- Pure resolver: produce all visible dungeon quest pins for a mapID + mapName.
 --- Reads ONLY cached tables (zero WoW API calls), so MapPins:RefreshAllData stays taint-free.
-function DP.ResolvePinsForMap(mapID, mapName, modeOverride)
+--- Set `allFloors = true` (used by Now's in-dungeon checklist) to include pins
+--- from every floor of a multi-floor dungeon.
+function DP.ResolvePinsForMap(mapID, mapName, modeOverride, allFloors)
     local mode = modeOverride or DP.GetMode()
     if mode == "off" then return {}, nil end
     local dungeon = DP.MatchDungeon(mapName)
@@ -235,6 +237,8 @@ function DP.ResolvePinsForMap(mapID, mapName, modeOverride)
 
     local faction = DP._playerFaction
     local encounters = (type(mapID) == "number" and DP._encountersByMap[mapID]) or nil
+    local hasLiveEncounters = encounters ~= nil and next(encounters) ~= nil
+    local lowMap = type(mapName) == "string" and string.lower(mapName) or ""
     local out = {}
 
     for _, p in ipairs(dungeon.pins or {}) do
@@ -265,34 +269,51 @@ function DP.ResolvePinsForMap(mapID, mapName, modeOverride)
                         liveAnchored = true
                     end
                 end
-                if x == nil and type(p.x) == "number" and type(p.y) == "number" then
-                    x = Clamp01(p.x > 1 and (p.x / 100) or p.x)
-                    y = Clamp01(p.y > 1 and (p.y / 100) or p.y)
+                -- Multi-floor filter: when rendering a specific subfloor map and
+                -- this pin specifies a different floor (and wasn't live-anchored on
+                -- this floor), hide it on the wrong floor so floors stay clean.
+                local wrongFloor = false
+                if not allFloors and not liveAnchored and type(p.floor) == "string" and p.floor ~= "" then
+                    local lowFloor = string.lower(p.floor)
+                    if lowMap ~= "" and lowMap ~= string.lower(dungeon.dungeon)
+                        and not lowMap:find(lowFloor, 1, true) and not lowFloor:find(lowMap, 1, true) then
+                        wrongFloor = true
+                    elseif hasLiveEncounters and type(p.bossAnchor) == "string" then
+                        -- Live floor boss list exists, and this pin's boss is not on it.
+                        wrongFloor = true
+                    end
                 end
+                if not wrongFloor then
+                    if x == nil and type(p.x) == "number" and type(p.y) == "number" then
+                        x = Clamp01(p.x > 1 and (p.x / 100) or p.x)
+                        y = Clamp01(p.y > 1 and (p.y / 100) or p.y)
+                    end
 
-                if x ~= nil and y ~= nil then
-                    local kind = p.kind or "item"
-                    local cKey = (activeRec and "active_" or "ref_") .. kind
-                    out[#out + 1] = {
-                        id = p.id,
-                        dungeon = dungeon.dungeon,
-                        kind = kind,
-                        badge = KIND_BADGE[kind] or "Q",
-                        color = PIN_COLORS[cKey] or PIN_COLORS.ref_item,
-                        active = activeRec ~= nil,
-                        x = x,
-                        y = y,
-                        title = p.name,
-                        questID = p.questID,
-                        questName = (activeRec and activeRec.title) or p.questName,
-                        progress = activeRec and activeRec.progress or nil,
-                        faction = p.faction or "Both",
-                        minLevel = dungeon.minLevel,
-                        note = p.note,
-                        bossAnchor = p.bossAnchor,
-                        liveAnchored = liveAnchored,
-                        estimated = p.estimated and true or false,
-                    }
+                    if x ~= nil and y ~= nil then
+                        local kind = p.kind or "item"
+                        local cKey = (activeRec and "active_" or "ref_") .. kind
+                        out[#out + 1] = {
+                            id = p.id,
+                            dungeon = dungeon.dungeon,
+                            floor = p.floor,
+                            kind = kind,
+                            badge = KIND_BADGE[kind] or "Q",
+                            color = PIN_COLORS[cKey] or PIN_COLORS.ref_item,
+                            active = activeRec ~= nil,
+                            x = x,
+                            y = y,
+                            title = p.name,
+                            questID = p.questID,
+                            questName = (activeRec and activeRec.title) or p.questName,
+                            progress = activeRec and activeRec.progress or nil,
+                            faction = p.faction or "Both",
+                            minLevel = dungeon.minLevel,
+                            note = p.note,
+                            bossAnchor = p.bossAnchor,
+                            liveAnchored = liveAnchored,
+                            estimated = p.estimated and true or false,
+                        }
+                    end
                 end
             end
         end
@@ -316,7 +337,7 @@ function DP.GetCurrentDungeonChecklist()
     end
     if not zoneName then return nil end
 
-    local pins, dungeon = DP.ResolvePinsForMap(mapID, zoneName, "all")
+    local pins, dungeon = DP.ResolvePinsForMap(mapID, zoneName, "all", true)
     if not dungeon or #pins == 0 then return nil end
 
     local activeNames, refNames, seenQ = {}, {}, {}

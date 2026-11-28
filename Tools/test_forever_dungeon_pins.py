@@ -249,9 +249,9 @@ def main():
         return { count = #list, totalPins = totalPins, bad = bad, hasWC = hasWC }
     end)()
     """)
-    check("DungeonQuests ships 12 leveling dungeons including Wailing Caverns",
-          (r1["count"], r1["hasWC"], r1["bad"]), (12, True, 0))
-    check("DungeonQuests defines 40+ quest item/boss/NPC pins", r1["totalPins"] >= 40)
+    check("DungeonQuests ships 20 Classic/Forever dungeons (RFC through Scholomance) including Wailing Caverns",
+          (r1["count"], r1["hasWC"], r1["bad"]), (20, True, 0))
+    check("DungeonQuests defines 80+ quest item/boss/NPC pins", r1["totalPins"] >= 80)
 
     # 2. Live encounter snapping + quest-log awareness + completion hiding + faction filter
     r2 = lua.eval(r"""
