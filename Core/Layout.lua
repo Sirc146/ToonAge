@@ -511,7 +511,7 @@ function L:StatBar(parent, y, opts)
     local BAR_H    = opts.barHeight or 12
     local ROW_H    = math.max(22, BAR_H + 10)
     local LABEL_W  = opts.labelWidth or math.min(130, math.floor(w * 0.28))
-    local BADGE_W  = hasBadge and (opts.badgeWidth or 62) or 0
+    local BADGE_W  = hasBadge and (opts.badgeWidth or 74) or 0
     local VALUE_W  = opts.valueWidth or 86
     local GAP      = 8
     local badgeGap = hasBadge and GAP or 0

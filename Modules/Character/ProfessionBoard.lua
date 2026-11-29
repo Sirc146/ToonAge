@@ -170,6 +170,19 @@ function B.TierLabel(card, rank, max)
     end
     local r = tonumber(rank) or 0
     local m = tonumber(max) or 0
+    local isRetail = (TA.IsRetail == true or TA.flavor == "retail"
+        or (type(card) == "table" and type(card.segments) == "table" and #card.segments > 1))
+    if isRetail then
+        if m > 0 and r >= m then return "Max" end
+        if type(card) == "table" and type(card.segments) == "table" then
+            for _, seg in ipairs(card.segments) do
+                if seg.current and type(seg.label) == "string" and seg.label ~= "" then
+                    return seg.label
+                end
+            end
+        end
+        return (m > 0 and r > 0) and "Active" or "Skilled"
+    end
     if m > 0 and r >= m then
         return (m < 300) and "CAPPED" or "Max"
     end

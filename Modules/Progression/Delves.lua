@@ -261,7 +261,7 @@ function Delves:Render(content, sidebar)
 
     -- ── Progression card ──────────────────────────────────────────────
     local trackInfo = Z.TRACKS[tier.track:lower()]
-    local pCard = Section(76, 0.04, 0.04, 0.04, tc[1] * 0.40, tc[2] * 0.40, tc[3] * 0.40)
+    local pCard = Section(96, 0.04, 0.04, 0.04, tc[1] * 0.40, tc[2] * 0.40, tc[3] * 0.40)
 
     local pHdr = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     pHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
@@ -269,36 +269,36 @@ function Delves:Render(content, sidebar)
     pHdr:SetTextColor(tc[1], tc[2], tc[3], 0.85)
     pHdr:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -8)
 
-    -- Track progress bar
+    -- Current tier info
+    local curLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    curLbl:SetFont(STANDARD_TEXT_FONT, 10)
+    curLbl:SetText("Current:  " .. tier.label .. (tier.bountiful and ("  " .. ToonAge.Utils.Glyph("star") .. " Bountiful") or ""))
+    curLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
+    curLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -23)
+
+    -- Track progress bar (sits cleanly between Current and Next lines)
     if trackInfo then
         local trackRange = trackInfo.ilvlMax - trackInfo.ilvlMin
         local progress   = math.min(1, math.max(0, (iLvl - trackInfo.ilvlMin) / trackRange))
-        local barW       = w - 90
+        local barW       = w - 110
         local filledW    = math.max(2, math.floor(barW * progress))
 
         local barBG = pCard:CreateTexture(nil, "ARTWORK")
         barBG:SetSize(barW, 6)
-        barBG:SetPoint("LEFT", pCard, "LEFT", 12, 0)
+        barBG:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -41)
         barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
 
         local barFG = pCard:CreateTexture(nil, "ARTWORK")
         barFG:SetSize(filledW, 6)
-        barFG:SetPoint("LEFT", pCard, "LEFT", 12, 0)
+        barFG:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -41)
         barFG:SetColorTexture(tc[1], tc[2], tc[3], 1)
 
         local pctLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         pctLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
         pctLbl:SetText(math.floor(progress * 100) .. "%  " .. tier.track)
         pctLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
-        pctLbl:SetPoint("LEFT", pCard, "LEFT", 12 + barW + 6, 0)
+        pctLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12 + barW + 8, -39)
     end
-
-    -- Current tier info
-    local curLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    curLbl:SetFont(STANDARD_TEXT_FONT, 10)
-    curLbl:SetText("Current:  " .. tier.label .. (tier.bountiful and ("  " .. ToonAge.Utils.Glyph("star") .. " Bountiful") or ""))
-    curLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
-    curLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -22)
 
     -- Next tier / milestone
     local nextTier = tier.tier < #TIERS and TIERS[tier.tier + 1] or nil
@@ -312,7 +312,7 @@ function Delves:Render(content, sidebar)
         nextLbl:SetText("|cFF4AFF7AMax tier reached!|r  Tier 11 awards Hero Mistcrests; loot stops improving after Tier 8.")
     end
     nextLbl:SetTextColor(0.55, 0.55, 0.55, 1)
-    nextLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -38)
+    nextLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -55)
 
     -- Source note
     if trackInfo then
@@ -325,7 +325,7 @@ function Delves:Render(content, sidebar)
         srcLbl:SetPoint("BOTTOMLEFT", pCard, "BOTTOMLEFT", 12, 8)
     end
 
-    y = y - 84
+    y = y - 104
 
     -- ── Bountiful Delve reminder (Tier 4+) ───────────────────────────
     if tier.bountiful then
