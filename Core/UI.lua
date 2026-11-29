@@ -472,7 +472,8 @@ function TA:InitUI()
     versionLabel:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
     local FLAVOR_NAME = {
         retail = "Midnight", tbc = "TBC Anniversary", mists = "Mists Classic",
-        vanilla = "Classic Era", wrath = "Wrath Classic", cata = "Cataclysm Classic",
+        vanilla = (TA.ClassicModeLabel and TA.ClassicModeLabel()) or "Classic Era",
+        wrath = "Wrath Classic", cata = "Cataclysm Classic",
         forever = "Forever",
     }
     local build = (GetBuildInfo and select(1, GetBuildInfo())) or ""
@@ -600,7 +601,8 @@ function TA:InitUI()
     frame.copyBtn = copyBtn
 
     versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
-    versionLabel:SetWidth(165)
+    local verMeasured = (versionLabel.GetStringWidth and versionLabel:GetStringWidth()) or 200
+    versionLabel:SetWidth(math.max(185, math.min(260, math.ceil(verMeasured + 12))))
     versionLabel:SetJustifyH("RIGHT")
     versionLabel:SetWordWrap(false)
     local versionFull = versionLabel:GetText() or ""
@@ -2319,6 +2321,15 @@ function TA.QuickStartLines(flavor)
             "|cFFFFD100Dungeon Map Pins:|r Open your map (M) inside leveling dungeons for quest items, books, escorts, and boss drops (/ta dpins).",
             "|cFFFFD100Vendors & Loot Watch:|r Vendors glow green on upgrades and grey out unusable/known items. Loot Watch privately flags off-class or BoE Need rolls (/ta lootwatch).",
             "|cFFFFD100Combat HUD (opt-in):|r Type /ta hud or toggle on the Spells tab. Out of combat shows Prep; in combat surfaces Blizzard Assisted Combat only.",
+        }
+    elseif fl == "vanilla" then
+        local mode = (TA.ClassicModeLabel and TA.ClassicModeLabel()) or "Classic Era"
+        return "ToonAge · " .. mode .. " Quick Start", {
+            "|cFFFFD100Stat Caps & Weapons:|r Tracks Level 60 hit (9%/6% at 305 skill), 16% spell hit, 440 defense, and 305/308 glancing breakpoints.",
+            "|cFFFFD100Character & Gear:|r Primary attributes, combat stats, talent split, and role-aware bag upgrade scan.",
+            "|cFFFFD100Professions & Reputation:|r Compact horizontal skill & standing bars with next-tier trainer alerts.",
+            "|cFFFFD100Racials & Pets:|r Classic Era 8-race breakdown (with Hardcore tips) and Hunter/Warlock pet care.",
+            "|cFFFFD100Settings (Gear icon):|r Customize themes, tabs, Vendor Assist, AutoQuest, and optional Developer Tools.",
         }
     elseif fl == "tbc" then
         return "ToonAge · TBC Anniversary Quick Start", {

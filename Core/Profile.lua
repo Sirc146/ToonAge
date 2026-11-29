@@ -222,30 +222,40 @@ local PROFILES = {
         scaffold  = true,
     },
     vanilla = {
-        label     = "Classic Era / Vanilla (scaffold)",
+        label     = "Classic Era / Hardcore / SoD",
         allowAll  = false,
-        -- Still a scaffold: no advice, no gear scores. Profession bars, the
-        -- reputation standing bar, and the rotation list.
         modules   = {
-            ProfessionBoard = true,
-            -- Shared spell/item button. No guide and no Overload on Era, so
-            -- the button stays hidden until something offers a candidate.
+            ErrorLog        = true,
+            Settings        = true,
+            AddonBridge     = true,
             ContextAction   = true,
-            -- Standing bar only. No Renown and no paragon on this client.
-            FactionTracker  = true,
-            -- Era's own rotation list. The tab is the card until a band has spells.
-            RotationBoard   = true,
-            -- Probes only (no Era harvest pack). /ta probe reads the waypoint APIs.
             DataHarvester   = true,
+            AutoQuest       = true,
+            VendorAssist    = true,
+            Character       = true,
+            StatCaps        = true,
+            Gear            = true,
+            WeaponSkill     = true,
+            RaceAdvisor     = true,
+            ProfessionBoard = true,
+            FactionTracker  = true,
+            RotationBoard   = true,
+            PetCare         = true,
         },
         tabs      = {
+            { id = "character",   label = "Character",   module = "Character"       },
+            { id = "reputations", label = "Reputation",  module = "FactionTracker"  },
+            { id = "caps",        label = "Stat Caps",   module = "StatCaps"        },
+            { id = "gear",        label = "Gear",        module = "Gear"            },
+            { id = "rotation",    label = "Rotation",    module = "RotationBoard"   },
+            { id = "weapons",     label = "Weapons",     module = "WeaponSkill"     },
+            { id = "racials",     label = "Racials",     module = "RaceAdvisor"     },
             { id = "professions", label = "Professions", module = "ProfessionBoard" },
-            { id = "reputations", label = "Reputation",  module = "FactionTracker" },
-            { id = "rotation",    label = "Rotation",    module = "RotationBoard" },
+            { id = "pets",        label = "Pets",        module = "PetCare",
+              condition = "hasPetClass" },
         },
         data      = "Vanilla",
-        statRules = "vanilla-trees",
-        scaffold  = true,
+        statRules = "vanilla-caps",
     },
     -- G12 (2026-10-04). ToonAge_Wrath.toc shipped with no profile, so a Wrath
     -- client resolved to UNKNOWN_PROFILE and /ta health and the no-content panel

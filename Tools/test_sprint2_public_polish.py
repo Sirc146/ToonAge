@@ -277,7 +277,7 @@ def test_settings_and_packaging():
     check("Settings exposes cross-flavor Developer Tools toggle",
           'DEVELOPER TOOLS' in settings_src and 'TA:SetDevMode' in settings_src)
     check("build_flavors.ps1 supports -Release switch excluding scaffold flavors",
-          '[switch] $Release' in build_src and "$ScaffoldFlavors = @('Classic Era')" in build_src)
+          '[switch] $Release' in build_src and "$ScaffoldFlavors = @(" in build_src)
 
     # AddonBridge DrawReport: clean player view (no UNVERIFIED overlap) + wrapped dev view
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)

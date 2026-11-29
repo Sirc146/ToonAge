@@ -716,7 +716,8 @@ function FT:Render(content, side)
     local y = -8
     local list = SortedFactions()
     local observed = false
-    if FT.Family() == "forever" or (FT.Flavor() == "tbc" and not list) then
+    local fl = FT.Flavor()
+    if FT.Family() == "forever" or ((fl == "tbc" or fl == "vanilla" or fl == "mists") and not list) then
         local walked = FT.WalkClientFactions()
         if type(walked) == "table" then
             list = walked
@@ -724,7 +725,7 @@ function FT:Render(content, side)
         end
     end
 
-    -- Pre-read observed Forever factions so the header can summarize closest progress
+    -- Pre-read observed Forever/Classic factions so the header can summarize closest progress
     local preRead = {}
     local subtitle = nil
     if observed and type(list) == "table" and #list > 0 then
@@ -745,6 +746,8 @@ function FT:Render(content, side)
         else
             subtitle = string.format("%d tracked", #list)
         end
+    elseif (not observed) and type(list) == "table" and #list > 0 then
+        subtitle = string.format("%d tracked", #list)
     end
 
     y = L:SectionHeader(content, y, "Reputation", subtitle)
@@ -826,29 +829,100 @@ function FT:Render(content, side)
             end
         end
 
+        local isRetailCurated = (not observed) and FT.Family() == "retail"
+        local line = (not observed) and FT.LeftLine(read, left) or nil
+        local curatedBadge, curatedBadgeColor, curatedBarText, curatedDisplay
+        local fillColor = (observed and read.standingColor) or FT.FillColor(read, active)
+
+        if not observed then
+            if type(read.current) == "number" and type(read.cap) == "number" and read.cap > 0 then
+                local pct = math.floor((math.min(math.max(read.current, 0), read.cap) / read.cap) * 100 + 0.5)
+                curatedBarText = tostring(pct) .. "%"
+                curatedDisplay = FormatComma(read.current) .. " / " .. FormatComma(read.cap)
+            else
+                curatedDisplay = read.text
+            end
+            if isRetailCurated then
+                if read.paragon then
+                    curatedBadge = "Paragon"
+                    curatedBadgeColor = { 0.72, 0.56, 0.96 }
+                elseif read.atMax then
+                    curatedBadge = "Max"
+                    curatedBadgeColor = { 0.27, 0.78, 0.42 }
+                elseif read.system == "renown" then
+                    if read.scale == "levels" and type(read.current) == "number" then
+                        curatedBadge = "Renown " .. tostring(math.floor(read.current))
+                    else
+                        curatedBadge = "Renown"
+                    end
+                    curatedBadgeColor = { 0.25, 0.78, 0.92 }
+                elseif read.system == "friendship" then
+                    curatedBadge = "Friend"
+                    curatedBadgeColor = { 0.27, 0.78, 0.42 }
+                elseif read.text == "n/a" then
+                    curatedBadge = "Locked"
+                    curatedBadgeColor = { 0.55, 0.52, 0.48 }
+                end
+                if fillColor == "neutral" then
+                    if read.paragon then
+                        fillColor = { 0.62, 0.46, 0.90 }
+                    elseif read.text == "n/a" then
+                        fillColor = { 0.36, 0.38, 0.42 }
+                    else
+                        fillColor = { 0.25, 0.72, 0.88 }
+                    end
+                end
+                tipLines = {}
+                if curatedBadge then
+                    tipLines[#tipLines + 1] = "Status: " .. curatedBadge
+                end
+                if curatedDisplay then
+                    tipLines[#tipLines + 1] = "Progress: " .. curatedDisplay
+                end
+                if line then
+                    tipLines[#tipLines + 1] = line
+                end
+            end
+        end
+
         y = L:StatBar(content, y, {
             label = faction.name or "Faction",
-            labelWidth = observed and 126 or nil,
+            labelWidth = observed and 126 or (isRetailCurated and 140 or nil),
             value = read.current,
             scale = read.cap,
-            barHeight = observed and 16 or nil,
-            rowGap = observed and 4 or nil,
-            color = (observed and read.standingColor) or FT.FillColor(read, active),
-            badge = observed and read.standingName or nil,
-            barText = observed and read.barText or nil,
+            barHeight = (observed or isRetailCurated) and 16 or nil,
+            rowGap = (observed or isRetailCurated) and 4 or nil,
+            color = fillColor,
+            badge = observed and read.standingName or curatedBadge,
+            badgeColor = curatedBadgeColor,
+            barText = observed and read.barText or (isRetailCurated and curatedBarText or nil),
             text = read.text,
-            displayText = observed and read.displayText or nil,
-            valueWidth = observed and 88 or nil,
+            displayText = observed and read.displayText or (isRetailCurated and curatedDisplay or nil),
+            valueWidth = (observed or isRetailCurated) and 88 or nil,
             status = "neutral",
             tooltip = tipLines,
         })
-        local line = (not observed) and FT.LeftLine(read, left) or nil
-        if line then y = L:Paragraph(content, y, line) end
+        local showInlineLine = line ~= nil
+        if isRetailCurated and line then
+            -- Paragon / Max are shown as crisp badges; missing-data notes live in the tooltip.
+            if read.paragon or read.atMax or (left and left.count == nil) then
+                showInlineLine = false
+            end
+        end
+        if showInlineLine then y = L:Paragraph(content, y, line) end
         if not observed then
-            local captured = faction
-            y = L:ButtonRow(content, y, {
-                { label = "Run this faction", onClick = function() FT.Run(captured) end },
-            })
+            local showRunBtn = true
+            if isRetailCurated then
+                local route = FT.RouteID(faction)
+                local QT = TA.GetModule and TA:GetModule("QuestTracker")
+                showRunBtn = (QT and type(QT.guides) == "table" and route and QT.guides[route] ~= nil) and true or false
+            end
+            if showRunBtn then
+                local captured = faction
+                y = L:ButtonRow(content, y, {
+                    { label = "Run this faction", onClick = function() FT.Run(captured) end },
+                })
+            end
         end
     end
     if observed and list.collapsed then
@@ -867,11 +941,17 @@ function FT:Render(content, side)
         y = RenderForeverRewards(content, y, L, observedByName)
     end
     if observed and L.ButtonRow and L.OpenTab then
-        if L.Divider then y = L:Divider(content, y) end
-        y = L:ButtonRow(content, y, {
-            { label = "Open Now", onClick = function() L:OpenTab("now") end },
-            { label = "Open Harvest", onClick = function() L:OpenTab("harvest") end },
-        }, { label = "Next steps:" })
+        local btns = {}
+        if TA:GetModule("ForeverNow") then
+            btns[#btns + 1] = { label = "Open Now", onClick = function() L:OpenTab("now") end }
+        end
+        if TA.IsDevMode and TA:IsDevMode() and TA:GetModule("DataHarvester") and TA.IsForever then
+            btns[#btns + 1] = { label = "Open Harvest", onClick = function() L:OpenTab("harvest") end }
+        end
+        if #btns > 0 then
+            if L.Divider then y = L:Divider(content, y) end
+            y = L:ButtonRow(content, y, btns, { label = "Next steps:" })
+        end
     end
     L:Finish(content, y)
 end

@@ -146,7 +146,7 @@ local function RenderContextPicker(content, y, activeKey)
     -- picker is shown greyed rather than hidden, so it is obvious WHY the caps
     -- moved when the mode was switched.
     if TA.db and TA.db.pvpMode then
-        y = L:SectionHeader(content, y, "TARGET — |cFFFF6E6EPVP|r",
+        y = L:SectionHeader(content, y, "Target — |cFFFF6E6EPvP|r",
             "Pinned to same-level: an enemy player is your level. There is no +3 target "
             .. "in an arena, so the raid figures do not apply here at all.")
         y = L:ButtonRow(content, y, {
@@ -155,7 +155,7 @@ local function RenderContextPicker(content, y, activeKey)
         return L:Spacer(y, 6)
     end
 
-    y = L:SectionHeader(content, y, "TARGET",
+    y = L:SectionHeader(content, y, "Target",
         "Every cap below is relative to what you are fighting. This is not a preference — "
         .. "the hit cap against a same-level mob and against a raid boss are different numbers.")
 
@@ -234,7 +234,7 @@ local function RenderResilience(content, y, res)
     if not res then return y end
 
     y = L:Spacer(y, 4)
-    y = L:SectionHeader(content, y, "RESILIENCE",
+    y = L:SectionHeader(content, y, "Resilience",
         "No cap and no breakpoint — pure mitigation, shown as what it currently "
         .. "buys you rather than as progress toward a number.")
 
@@ -283,7 +283,7 @@ function M:Render(content, side)
     end
 
     if data.noCaps then
-        y = L:SectionHeader(content, y, "NO OFFENSIVE CAPS APPLY",
+        y = L:SectionHeader(content, y, "No Offensive Caps Apply",
             "You are playing a healing role.")
         y = L:Paragraph(content, y,
             "Healing spells cannot miss, so spell hit is worth exactly nothing to you — "
@@ -464,7 +464,7 @@ function M:Render(content, side)
 
     -- ── Provenance ────────────────────────────────────────────────────
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "WHERE THESE NUMBERS COME FROM")
+    y = L:SectionHeader(content, y, "Where These Numbers Come From")
 
     y = L:Bullet(content, y, string.format("Weapon skill %d — %s.", data.weaponSkill, data.skillLabel),
         { color = data.skillMeasured and L.C_SECONDARY or L.C_WARNING })

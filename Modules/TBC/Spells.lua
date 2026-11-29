@@ -136,7 +136,7 @@ function M:Render(content, side)
     L:CharacterSidebar(side)
     local y = -8
 
-    y = L:SectionHeader(content, y, "SPELLS NOT ON YOUR ACTION BARS",
+    y = L:SectionHeader(content, y, "Spells Not on Your Action Bars",
         "|cFF888780Your spellbook checked against every action bar slot (stance bars excluded, "
         .. "passives skipped). Drag an icon onto a bar, or use the button to place it for you.|r")
 

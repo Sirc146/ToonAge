@@ -23,7 +23,7 @@ function M:Render(content, side)
     local y = -8
 
     if not data then
-        y = L:SectionHeader(content, y, "RACIAL TRAITS")
+        y = L:SectionHeader(content, y, "Racial Traits")
         y = L:Paragraph(content, y, string.format(
             "No trait data for race token '%s' (%s). Nothing is being guessed — the tab is "
             .. "empty rather than showing another race's traits.", token, localizedName),
@@ -33,7 +33,7 @@ function M:Render(content, side)
     end
 
     -- ── The part that changes your maths ──────────────────────────────
-    y = L:SectionHeader(content, y, "AFFECTS YOUR STAT BUDGET",
+    y = L:SectionHeader(content, y, "Affects Your Stat Budget",
         "These are counted by the Stat Caps and Gear tabs. Everything below this "
         .. "section is reference only.")
 
@@ -89,7 +89,7 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ── Full trait list ───────────────────────────────────────────────
-    y = L:SectionHeader(content, y, string.upper(data.name) .. " TRAITS")
+    y = L:SectionHeader(content, y, data.name .. " Traits")
 
     for _, trait in ipairs(data.traits) do
         y = L:DataRow(content, y, {
@@ -103,7 +103,7 @@ function M:Render(content, side)
     -- ── Advice ────────────────────────────────────────────────────────
     y = L:Spacer(y, 6)
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "WHAT IT MEANS FOR YOU")
+    y = L:SectionHeader(content, y, "What It Means for You")
     y = L:Paragraph(content, y, data.advice, { color = L.C_PRIMARY, size = 10 })
 
     y = L:Spacer(y, 6)

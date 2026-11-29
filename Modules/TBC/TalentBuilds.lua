@@ -43,7 +43,7 @@ function M:Render(content, side)
     local y = -8
 
     if not allBuilds or #allBuilds == 0 then
-        y = L:SectionHeader(content, y, "TALENT BUILDS")
+        y = L:SectionHeader(content, y, "Talent Builds")
         y = L:Paragraph(content, y, string.format(
             "No talent build data for '%s' yet.", tostring(class)), { color = L.C_WARNING })
         L:Finish(content, y)
@@ -84,7 +84,7 @@ function M:Render(content, side)
         for _, b in ipairs(other) do builds[#builds + 1] = b end
     end
 
-    local headerTitle = pvpMode and "RECOMMENDED TALENT BUILDS — PVP" or "RECOMMENDED TALENT BUILDS — PVE"
+    local headerTitle = pvpMode and "Recommended Talent Builds — PvP" or "Recommended Talent Builds — PvE"
     local headerColor = pvpMode and "|cFFFF6E6E" or "|cFF4AFF7A"
 
     if #builds == 0 then
@@ -196,7 +196,7 @@ function M:RenderSecondaryRoles(content, y, class)
 
     y = L:Spacer(y, 8)
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "SECONDARY / HYBRID OPTIONS",
+    y = L:SectionHeader(content, y, "Secondary & Hybrid Options",
         "|cFF888780Optional — not the recommended build above. Real \"out of the box\" plays this class "
         .. "can pull off in dungeons, shown only when your CURRENT talent investment actually supports them.|r")
 

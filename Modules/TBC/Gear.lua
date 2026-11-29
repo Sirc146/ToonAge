@@ -418,7 +418,7 @@ function M:Render(content, side)
     local y = -8
 
     -- ── What the scoring is doing right now ───────────────────────────
-    y = L:SectionHeader(content, y, "SCORING",
+    y = L:SectionHeader(content, y, "Scoring",
         string.format("Weighted for a %s. Rating that closes a cap gap is worth %.0fx its "
             .. "normal weight; rating past the cap is worth almost nothing.",
             role, CAP_PRIORITY))
@@ -465,7 +465,7 @@ function M:Render(content, side)
     -- from — not a summary of it.
     local pvpMode = TA.db and TA.db.pvpMode
     local weights = TA.Data.GetWeights(role, pvpMode)
-    y = L:SectionHeader(content, y, "STAT WEIGHTS USED",
+    y = L:SectionHeader(content, y, "Stat Weights",
         string.format("Every weighted stat for %s%s, normalised so %s = 1.00. This is the exact "
             .. "table the score above came from. |cFFFF9A1AApproximate|r — community-consensus "
             .. "estimates, not computed like the cap arithmetic is.",
@@ -509,18 +509,22 @@ function M:Render(content, side)
     if best then
         local lighter = {}
         for _, slot in ipairs(U.STAT_SLOTS) do
-            local entry = equipped[slot]
-            if entry and entry.link then
-                local _, _, _, _, _, itemType, subType = U.GetItemInfo(entry.link)
-                if itemType == "Armor" and TA.Data.IsLighterArmor(subType, best) then
-                    lighter[#lighter + 1] = string.format("%s (%s)",
-                        U.SLOT_NAMES[slot] or ("slot " .. slot), subType)
+            -- Cloaks (slot 15) are always typed Cloth in WoW regardless of class armor tier.
+            if slot ~= 15 then
+                local entry = equipped[slot]
+                if entry and entry.link then
+                    local _, _, _, _, _, itemType, subType, _, equipLoc = U.GetItemInfo(entry.link)
+                    if itemType == "Armor" and equipLoc ~= "INVTYPE_CLOAK"
+                        and TA.Data.IsLighterArmor(subType, best) then
+                        lighter[#lighter + 1] = string.format("%s (%s)",
+                            U.SLOT_NAMES[slot] or ("slot " .. slot), subType)
+                    end
                 end
             end
         end
 
         if #lighter > 0 then
-            y = L:SectionHeader(content, y, "ARMOR TYPE")
+            y = L:SectionHeader(content, y, "Armor Type")
             y = L:DataRow(content, y, {
                 label  = string.format("%d slot(s) below %s", #lighter, best),
                 value  = "|cFFFF9A1Afree armor|r", status = "warn", bold = true,
@@ -533,7 +537,7 @@ function M:Render(content, side)
         elseif pending then
             -- Only Hunters and Shamans reach here: everyone else has from == 1.
             local entry = TA.Data.ClassArmor[class]
-            y = L:SectionHeader(content, y, "ARMOR TYPE")
+            y = L:SectionHeader(content, y, "Armor Type")
             y = L:DataRow(content, y, {
                 label  = "Next armor unlock",
                 value  = string.format("%s at %d", entry.final, switchLevel),
@@ -566,7 +570,7 @@ function M:Render(content, side)
     end
 
     if socketTotal > 0 then
-        y = L:SectionHeader(content, y, "EMPTY SOCKETS")
+        y = L:SectionHeader(content, y, "Empty Sockets")
         y = L:DataRow(content, y, {
             label  = string.format("%d empty socket%s across %d item%s",
                 socketTotal, socketTotal == 1 and "" or "s",
@@ -592,7 +596,7 @@ function M:Render(content, side)
     -- ── Upgrades ──────────────────────────────────────────────────────
     local upgrades = self:FindUpgrades(role, gaps, equipped)
 
-    y = L:SectionHeader(content, y, "UPGRADES IN YOUR BAGS",
+    y = L:SectionHeader(content, y, "Upgrades in Your Bags",
         "Scored against the weaker of the slots each item could fill.")
 
     if #upgrades == 0 then
@@ -641,7 +645,7 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ── Equipped ──────────────────────────────────────────────────────
-    y = L:SectionHeader(content, y, "EQUIPPED",
+    y = L:SectionHeader(content, y, "Equipped",
         "Hover a row to see which of its stats the cap logic actually counted.")
 
     -- NOTE: an empty slot (entry == nil below) never competes for `worstSlot` —

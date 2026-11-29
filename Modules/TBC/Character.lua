@@ -89,7 +89,7 @@ local function RenderHeadline(content, y)
     local role = U.InferRole()
     local caps = TA:GetModule("StatCaps")
 
-    y = L:SectionHeader(content, y, "YOUR TOON RIGHT NOW")
+    y = L:SectionHeader(content, y, "Your Toon Right Now")
 
     -- The single most actionable line the addon can produce: the nearest
     -- uncapped cap, or confirmation that there isn't one.
@@ -139,22 +139,38 @@ local function RenderHeadline(content, y)
 end
 
 local function RenderAttributes(content, y)
-    y = L:SectionHeader(content, y, "ATTRIBUTES")
+    y = L:SectionHeader(content, y, "Attributes")
 
+    local rows = {}
+    local maxStat = 1
     for _, key in ipairs(STAT_ORDER) do
         local effective, base, buff, ok = ReadStat(key)
-        local note
-        if ok and buff ~= 0 then
-            note = string.format("%d base %s %d from buffs and gear",
-                base, buff >= 0 and "+" or "-", math.abs(buff))
+        if ok and effective > maxStat then maxStat = effective end
+        rows[#rows + 1] = { key = key, effective = effective, base = base, buff = buff, ok = ok }
+    end
+
+    for _, r in ipairs(rows) do
+        if r.ok then
+            local tip
+            if r.buff ~= 0 then
+                tip = { string.format("%d base %s %d from buffs and gear",
+                    r.base, r.buff >= 0 and "+" or "-", math.abs(r.buff)) }
+            end
+            y = L:StatBar(content, y, {
+                label = STAT_NAMES[r.key],
+                value = r.effective,
+                base = math.min(r.base, r.effective),
+                scale = maxStat,
+                displayText = U.Rating(r.effective),
+                tooltip = tip,
+            })
+        else
+            y = L:DataRow(content, y, {
+                label  = STAT_NAMES[r.key],
+                value  = "|cFF806E60n/a|r",
+                status = "neutral",
+            })
         end
-        y = L:DataRow(content, y, {
-            label  = STAT_NAMES[key],
-            value  = ok and U.Rating(effective) or "|cFF806E60n/a|r",
-            bold   = true,
-            status = "neutral",
-            note   = note,
-        })
     end
 
     local hp   = Try(UnitHealthMax, "player")
@@ -169,7 +185,7 @@ local function RenderAttributes(content, y)
 end
 
 local function RenderOffense(content, y, role)
-    y = L:SectionHeader(content, y, "OFFENSE")
+    y = L:SectionHeader(content, y, "Offense")
 
     -- ── Melee / ranged ────────────────────────────────────────────────
     if role ~= "CASTER" and role ~= "HEALER" then
@@ -289,7 +305,7 @@ local function RenderOffense(content, y, role)
 end
 
 local function RenderDefense(content, y, role)
-    y = L:SectionHeader(content, y, "DEFENSE")
+    y = L:SectionHeader(content, y, "Defense")
 
     local armorBase, effArmor
     if UnitArmor then
@@ -352,7 +368,7 @@ end
 local function RenderTalents(content, y)
     local specName, points, trees, total = U.GetTalentSummary()
 
-    y = L:SectionHeader(content, y, "TALENTS",
+    y = L:SectionHeader(content, y, "Talents",
         string.format("%d points spent. TBC gives 61 by level 70, and a respec costs gold "
             .. "that climbs each time — this is a commitment, not a loadout.", total or 0))
 

@@ -42,8 +42,8 @@ local function MakeSection(parent, y, width, title)
 
     local line = parent:CreateTexture(nil, "ARTWORK")
     line:SetHeight(1)
-    line:SetPoint("TOPLEFT",  parent, "TOPLEFT",  14, y - 14)
-    line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -14, y - 14)
+    line:SetPoint("TOPLEFT",  parent, "TOPLEFT",  14, y - 16)
+    line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -14, y - 16)
     if modern then
         line:SetColorTexture(1, 1, 1, 0.10)
     else
@@ -52,7 +52,7 @@ local function MakeSection(parent, y, width, title)
 
     table.insert(Settings.frames, hdr)
     table.insert(Settings.frames, line)
-    return y - 22
+    return y - 24
 end
 
 --- Keep the label in the space left of the state text and grow the row
@@ -1172,7 +1172,7 @@ function Settings:RenderSidebar(parent)
     end
 
     local function AddHdr(text)
-        y = y - 4
+        y = y - 6
         local h = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         h:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
         h:SetText(text)
@@ -1183,7 +1183,7 @@ function Settings:RenderSidebar(parent)
         end
         h:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
         table.insert(self.frames, h)
-        y = y - 14
+        y = y - 16
     end
 
     -- Feature shortcuts only exist on clients that ship those features;

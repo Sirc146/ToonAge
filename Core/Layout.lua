@@ -338,8 +338,20 @@ function L:DataRow(parent, y, opts)
     -- box). The bag count on the Scrolls tab was that value, so the row showed
     -- only the note ("need 20  bank 0"). The box ends short of the row edge so
     -- the scroll bar does not cover it.
-    local VALUE_W = 96
+    StyleText(row.value, {
+        text = opts.value, size = opts.valueSize or 11,
+        flags = opts.bold and "OUTLINE" or "",
+        color = opts.status, justify = "RIGHT",
+    })
     local EDGE = 16
+    local VALUE_W = opts.valueWidth or 96
+    if not opts.valueWidth and row.value.GetStringWidth then
+        local measured = row.value:GetStringWidth()
+        if type(measured) == "number" and measured > 0 then
+            local maxW = math.max(96, math.min(220, math.floor(w * 0.44)))
+            VALUE_W = math.max(96, math.min(maxW, math.ceil(measured + 12)))
+        end
+    end
     local labelW = math.max(w - VALUE_W - EDGE - 8, 40)
     StyleText(row.label, { text = opts.label, size = 10, color = opts.labelStatus or L.C_SECONDARY })
     row.label:ClearAllPoints()
@@ -348,11 +360,6 @@ function L:DataRow(parent, y, opts)
     if row.label.SetWordWrap then row.label:SetWordWrap(true) end
     row.label:SetJustifyH("LEFT")
 
-    StyleText(row.value, {
-        text = opts.value, size = opts.valueSize or 11,
-        flags = opts.bold and "OUTLINE" or "",
-        color = opts.status, justify = "RIGHT",
-    })
     row.value:ClearAllPoints()
     row.value:SetPoint("TOPLEFT", row, "TOPLEFT", w - VALUE_W - EDGE, -2)
     row.value:SetWidth(VALUE_W)
@@ -1125,58 +1132,147 @@ end
 
 -- ─── SIDEBAR ────────────────────────────────────────────────────────────────
 
---- The identity block every tab shows in the sidebar. Kept in one place so six
---- tabs cannot drift apart.
+local SIDEBAR_MODEL_H = 210
+local SIDEBAR_CAPTION_LINES = 7
+
+local function SafeRead(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, ...)
+    if not ok then return nil end
+    return a, b
+end
+
+--- Built ONCE and reused across every tab render (matching ForeverCharacter's
+--- 3D portrait sidebar). _laKind marks it as reused for the self-test leak check.
+local function SharedSidebarHolder()
+    if L._sidebarHolder then return L._sidebarHolder end
+    local h = CreateFrame("Frame")
+    h._laKind = "SharedSidebar"
+
+    local ok, m = pcall(CreateFrame, "PlayerModel", nil, h)
+    if ok and m then
+        m:SetPoint("TOPLEFT",  h, "TOPLEFT",  0, 0)
+        m:SetPoint("TOPRIGHT", h, "TOPRIGHT", 0, 0)
+        m:SetHeight(SIDEBAR_MODEL_H)
+        if m.CreateTexture and CreateColor then
+            local fade = m:CreateTexture(nil, "OVERLAY")
+            fade:SetPoint("BOTTOMLEFT",  m, "BOTTOMLEFT",  0, 0)
+            fade:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", 0, 0)
+            fade:SetHeight(60)
+            pcall(fade.SetGradient, fade, "VERTICAL",
+                CreateColor(0.05, 0.05, 0.06, 0),
+                CreateColor(0.05, 0.05, 0.06, 0.95))
+        end
+        h.model = m
+    end
+
+    h.lines = {}
+    for i = 1, SIDEBAR_CAPTION_LINES do
+        local fs = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetJustifyH("CENTER")
+        h.lines[i] = fs
+    end
+    L._sidebarHolder = h
+    return h
+end
+
+--- The identity block every tab shows in the sidebar: live 3D portrait with
+--- Forever-style centered identity caption (name, level/class, race, spec,
+--- purple item level, role, and gold). Kept in one place so every flavor
+--- shares the exact same look and feel.
 function L:CharacterSidebar(side)
     if not side then return end
-    local y = -12
     local sw = side:GetWidth()
     if not sw or sw <= 0 then sw = 202 end   -- see L:Width — 0, not nil, before layout resolves
-    local w = math.floor(math.max(sw - 16, 40))
+    local w = math.floor(math.max(sw - 20, 40))
 
-    local name = Text(side, { text = U.GetPlayerName(), size = 15, flags = "OUTLINE", color = L.C_HEADER })
-    name:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    name:SetWidth(w)
-    y = y - 20
+    local h = SharedSidebarHolder()
+    h:SetParent(side)
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT",  side, "TOPLEFT",  0, 0)
+    h:SetPoint("TOPRIGHT", side, "TOPRIGHT", 0, 0)
+    h:Show()
 
-    -- NOTE: raceToken is captured but never used below — only raceName renders.
-    local raceToken, raceName = U.GetPlayerRace()
-    local sub = Text(side, {
-        text = string.format("Level %d %s", U.GetPlayerLevel(), U.GetPlayerClassLocalized()),
-        size = 10, color = L.C_PRIMARY })
-    sub:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    sub:SetWidth(w)
-    y = y - 14
+    local model = h.model
+    if model then
+        model:Show()
+        pcall(model.SetUnit, model, "player")
+        pcall(model.SetAnimation, model, 0)
+        pcall(model.SetCamDistanceScale, model, 1.10)
+        pcall(model.SetFacing, model, math.pi / 8)
+    end
 
-    local race = Text(side, { text = raceName, size = 10, color = L.C_SECONDARY })
-    race:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    race:SetWidth(w)
-    y = y - 18
+    local pName  = (U and U.GetPlayerName and SafeRead(U.GetPlayerName))
+        or SafeRead(UnitName, "player") or "?"
+    local pLevel = (U and U.GetPlayerLevel and SafeRead(U.GetPlayerLevel))
+        or SafeRead(UnitLevel, "player") or 0
+    local pClass = (U and U.GetPlayerClassLocalized and SafeRead(U.GetPlayerClassLocalized))
+        or SafeRead(UnitClass, "player") or ""
+    local _, raceName
+    if U and U.GetPlayerRace then
+        _, raceName = SafeRead(U.GetPlayerRace)
+    else
+        raceName = SafeRead(UnitRace, "player")
+    end
+    local specName = (U and U.GetSpecLabel and SafeRead(U.GetSpecLabel)) or nil
+    local ilvl, counted
+    if U and U.GetAverageIlvl then
+        ilvl, counted = SafeRead(U.GetAverageIlvl)
+    else
+        ilvl = SafeRead(GetAverageItemLevel)
+    end
+    local role = (U and U.InferRole and SafeRead(U.InferRole)) or nil
+    local gold = SafeRead(GetMoney)
 
-    local specName = U.GetSpecLabel()
-    local spec = Text(side, { text = specName, size = 10, color = L.C_ACCENT })
-    spec:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    spec:SetWidth(w)
-    spec:SetHeight(0)
-    y = y - math.max(14, math.floor(spec:GetStringHeight() + 2))
+    local rows = {
+        { tostring(pName), 15, 1.00, 0.82, 0.00 },
+        { string.format("Level %d %s", tonumber(pLevel) or 0, tostring(pClass)), 11, 0.72, 0.67, 0.52 },
+    }
+    if raceName and raceName ~= "" then
+        rows[#rows + 1] = { tostring(raceName), 10, 0.53, 0.53, 0.50 }
+    end
+    if specName and specName ~= "" then
+        rows[#rows + 1] = { tostring(specName), 10, 0.45, 0.75, 1.00 }
+    end
+    if ilvl and ilvl > 0 then
+        local slotTag = (counted and counted > 0) and string.format("  |cFF555049(%d)|r", counted) or ""
+        rows[#rows + 1] = { string.format("Item level %d%s", math.floor(ilvl), slotTag), 10, 0.55, 0.45, 0.75 }
+    end
+    if role and role ~= "" then
+        local prettyRole = role:sub(1, 1):upper() .. role:sub(2):lower()
+        rows[#rows + 1] = { "Role: " .. prettyRole, 9, 0.50, 0.47, 0.42 }
+    end
+    if gold and type(gold) == "number" then
+        local goldStr = SafeRead(GetMoneyString, gold)
+            or string.format("%dg", math.floor(gold / 10000))
+        rows[#rows + 1] = { goldStr, 10, 0.53, 0.53, 0.50 }
+    end
 
-    local ilvl, counted = U.GetAverageIlvl()
-    local ilvlFS = Text(side, {
-        text = string.format("Avg item level %d  |cFF555049(%d slots)|r", ilvl, counted),
-        size = 9, color = L.C_SECONDARY })
-    ilvlFS:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    ilvlFS:SetWidth(w)
-    y = y - 18
+    local ty = -((model and SIDEBAR_MODEL_H or 8) + 6)
+    for i, fs in ipairs(h.lines) do
+        local r = rows[i]
+        if r then
+            fs:SetFont(STANDARD_TEXT_FONT, r[2], "OUTLINE")
+            fs:SetText(r[1])
+            fs:SetTextColor(r[3], r[4], r[5], 1)
+            fs:ClearAllPoints()
+            fs:SetPoint("TOP", h, "TOP", 0, ty)
+            fs:SetWidth(w)
+            if fs.SetWordWrap then fs:SetWordWrap(true) end
+            fs:SetHeight(0)
+            fs:Show()
+            local lineH = (fs.GetStringHeight and fs:GetStringHeight()) or 0
+            ty = ty - math.max(r[2] + 6, math.floor(lineH + 4))
+        else
+            fs:Hide()
+        end
+    end
 
-    local role = U.InferRole()
-    local roleFS = Text(side, { text = "Role: " .. role .. "  |cFF555049(inferred)|r",
-                                size = 9, color = L.C_DIM })
-    roleFS:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    roleFS:SetWidth(w)
-    y = y - 20
-
-    side:SetHeight(math.abs(y) + 10)
-    return y
+    local height = math.abs(ty) + 12
+    h:SetHeight(height)
+    if side.SetHeight then side:SetHeight(height) end
+    return -height
 end
 
 -- ─── BUTTONS ────────────────────────────────────────────────────────────────

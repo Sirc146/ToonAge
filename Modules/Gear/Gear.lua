@@ -767,14 +767,48 @@ function Gear:Render(content, sidebar)
     hdr:SetText(self.viewMode == "player" and "GEAR ADVISOR" or "TARGET SCOUTER")
     hdr:SetTextColor(1, 0.82, 0, 1)
     hdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    hdr:SetJustifyH("LEFT")
     hdr:SetWordWrap(false)
     table.insert(self.frames, hdr)
 
+    local function MakeHeaderBtn(label, bw, active)
+        local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+        b:SetSize(bw, 22)
+        if TA._ApplyBackdrop then
+            if active then
+                TA._ApplyBackdrop(b, 0.14, 0.12, 0.04, 0.96, 1.00, 0.82, 0.00, 0.78)
+            else
+                TA._ApplyBackdrop(b, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
+            end
+        end
+        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetText(label)
+        fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
+        fs:SetAllPoints(b)
+        fs:SetJustifyH("CENTER")
+        b:SetScript("OnEnter", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.14, 0.16, 0.20, 0.98, 1.00, 0.82, 0.00, 0.88)
+            end
+            fs:SetTextColor(1, 0.92, 0.55, 1)
+        end)
+        b:SetScript("OnLeave", function(s)
+            if TA._ApplyBackdrop then
+                if active then
+                    TA._ApplyBackdrop(s, 0.14, 0.12, 0.04, 0.96, 1.00, 0.82, 0.00, 0.78)
+                else
+                    TA._ApplyBackdrop(s, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
+                end
+            end
+            fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
+        end)
+        return b
+    end
+
     -- View Mode toggle
-    local viewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    viewBtn:SetSize(100, 22)
+    local viewBtn = MakeHeaderBtn(self.viewMode == "player" and "Scan Target" or "View Player", 96, self.viewMode == "target")
     viewBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y + 4)
-    viewBtn:SetText(self.viewMode == "player" and "Scan Target" or "View Player")
     viewBtn:SetScript("OnClick", function()
         self.viewMode = self.viewMode == "player" and "target" or "player"
         if self.viewMode == "target" and UnitIsPlayer("target") and CanInspect("target") then
@@ -785,10 +819,8 @@ function Gear:Render(content, sidebar)
     table.insert(self.frames, viewBtn)
 
     -- PvP toggle
-    local pvpBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    pvpBtn:SetSize(82, 22)
+    local pvpBtn = MakeHeaderBtn(pvxMode == "pvp" and "PvP: ON" or "PvP: OFF", 78, pvxMode == "pvp")
     pvpBtn:SetPoint("TOPRIGHT", viewBtn, "TOPLEFT", -4, 0)
-    pvpBtn:SetText(pvxMode == "pvp" and "PvP: ON" or "PvP: OFF")
     pvpBtn:SetScript("OnClick", function()
         local next = (pvxMode == "pve") and "pvp" or "pve"
         if TA.charDB then TA.charDB.pvxMode = next end
@@ -797,10 +829,8 @@ function Gear:Render(content, sidebar)
     table.insert(self.frames, pvpBtn)
 
     -- Weight source cycling
-    local srcBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    srcBtn:SetSize(96, 22)
+    local srcBtn = MakeHeaderBtn("Src: " .. weightSource, 92, false)
     srcBtn:SetPoint("TOPRIGHT", pvpBtn, "TOPLEFT", -4, 0)
-    srcBtn:SetText("Src: " .. weightSource)
     srcBtn:SetScript("OnClick", function()
         local next = weightSource == "built-in" and "pawn"
                   or weightSource == "pawn"     and "custom"
@@ -983,6 +1013,7 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
         statusF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -34)
         statusF:SetPoint("RIGHT", row, "RIGHT", -54, 0)
+        statusF:SetJustifyH("LEFT")
 
         local M = TA.Modern  -- may be nil if UIModern not loaded
 

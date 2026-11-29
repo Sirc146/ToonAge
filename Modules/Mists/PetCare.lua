@@ -58,6 +58,10 @@ function PetCare:Render(content, sidebar)
     end
     self.frames = {}
 
+    if sidebar and TA.Layout and TA.Layout.CharacterSidebar then
+        TA.Layout:CharacterSidebar(sidebar)
+    end
+
     local w = content:GetWidth() - 20
     local padL = 10
     local y = -10

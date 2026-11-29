@@ -353,6 +353,7 @@ function Talents:RenderContent(content, activeSpecID)
     cDesc:SetTextColor(0.72, 0.68, 0.52, 1)
     cDesc:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -28)
     cDesc:SetWidth(w - 20)
+    cDesc:SetJustifyH("LEFT")
     cDesc:SetWordWrap(false)
 
     if hasString then

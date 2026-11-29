@@ -62,7 +62,7 @@ function M:Render(content, side)
     local maxSkill = level * 5
     local y = -8
 
-    y = L:SectionHeader(content, y, "WEAPON SKILL",
+    y = L:SectionHeader(content, y, "Weapon Skill",
         string.format("Maximum at level %d is %d. Every point below that adds miss "
             .. "chance AND target dodge — it costs you twice.", level, maxSkill))
 
@@ -77,7 +77,7 @@ function M:Render(content, side)
     -- ── Equipped weapons first: this always works, with no side effects, even
     --    when the skill-list scan comes back empty.
     if eq and (eq.main or eq.off) then
-        y = L:SectionHeader(content, y, "IN YOUR HANDS")
+        y = L:SectionHeader(content, y, "In Your Hands")
 
         local function EquippedRow(yy, slotName, info, subType)
             if not info then return yy end
@@ -133,7 +133,7 @@ function M:Render(content, side)
         provenance[#provenance + 1] = "skill headers were expanded to read this list and put back as they were"
     end
 
-    y = L:SectionHeader(content, y, "ALL WEAPON SKILLS",
+    y = L:SectionHeader(content, y, "All Weapon Skills",
         #provenance > 0 and (table.concat(provenance, "; ")) or nil)
 
     local raceToken = U.GetPlayerRace()
@@ -184,7 +184,7 @@ function M:Render(content, side)
     -- ── Advice ────────────────────────────────────────────────────────
     y = L:Spacer(y, 6)
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "LEVELLING A WEAPON SKILL")
+    y = L:SectionHeader(content, y, "Leveling a Weapon Skill")
 
     y = L:Bullet(content, y,
         "Skill only ticks up when you land a hit on something that still gives you "

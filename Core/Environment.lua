@@ -98,6 +98,16 @@ TA.IsForever    = (projectId == PROJECT_IDS.FOREVER)
                       and interfaceCode < MAINLINE_MIN_INTERFACE)
 TA.IsRetail     = (projectId == PROJECT_IDS.MAINLINE) and not TA.IsForever
 TA.IsClassicEra = (projectId == PROJECT_IDS.CLASSIC_ERA and interfaceCode and interfaceCode < 20000)
+TA.IsHardcore   = (TA.IsClassicEra and type(C_GameRules) == "table" and type(C_GameRules.IsHardcoreActive) == "function"
+                    and select(2, pcall(C_GameRules.IsHardcoreActive)) == true) or false
+TA.ActiveSeason = (TA.IsClassicEra and type(C_Seasons) == "table" and type(C_Seasons.GetActiveSeason) == "function"
+                    and tonumber(select(2, pcall(C_Seasons.GetActiveSeason)))) or 0
+TA.IsSoD        = (TA.IsClassicEra and TA.ActiveSeason == 2) or false
+function TA.ClassicModeLabel()
+    if TA.IsHardcore then return "Classic Hardcore" end
+    if TA.IsSoD then return "Season of Discovery" end
+    return "Classic Era"
+end
 TA.IsTBC        = (projectId == PROJECT_IDS.TBC)
 
     -- Historical gotcha: the original 2021 TBC Classic client shipped before

@@ -202,7 +202,9 @@ function Get-TocFiles {
 }
 
 # Scaffold flavors omitted from public -Release packaging (still buildable by name).
-$ScaffoldFlavors = @('Classic Era')
+# Classic Era (incl. Hardcore & Season of Discovery) graduated to a full shipped
+# Anniversary-style Lv 60 advisor; Cata and Wrath are not in $Builds.
+$ScaffoldFlavors = @()
 
 $targets = if ($Flavor) {
     if (-not $Builds.Contains($Flavor)) {

@@ -117,8 +117,8 @@ def test_nonretail_explicit_list():
 
 
 def test_scaffolds_inert():
-    section("cata/vanilla/wrath/forever scaffolds are inert")
-    for pid, ic, dataname in [(14, 40402, "Cata"), (2, 11507, "Vanilla"), (11, 30405, "Wrath")]:
+    section("cata/wrath scaffolds are inert")
+    for pid, ic, dataname in [(14, 40402, "Cata"), (11, 30405, "Wrath")]:
         _, ta = load_profile(pid, ic)
         check(f"{dataname}: scaffold flag", ta.GetProfile(ta).scaffold, True)
         check(f"{dataname}: no modules allowed", ta.ModuleInProfile(ta, "Gear"), False)
@@ -182,15 +182,16 @@ def test_scaffolds_inert():
     check("forever allows DataHarvester", ta.ModuleInProfile(ta, "DataHarvester"), True)
     check("forever still denies QuestTracker",
           ta.ModuleInProfile(ta, "QuestTracker"), False)
-    # Classic Era stays a scaffold (no advice) and ships the profession readout.
-    _, era = load_profile(2, 11507)
-    check("vanilla still a scaffold", era.GetProfile(era).scaffold, True)
+    # Classic Era / Hardcore / SoD graduated to a full Anniversary-style Lv 60 advisor.
+    _, era = load_profile(2, 11509)
+    check("vanilla is no longer a scaffold", era.GetProfile(era).scaffold, None)
     check("vanilla allows ProfessionBoard",
           era.ModuleInProfile(era, "ProfessionBoard"), True)
     check("vanilla allows ContextAction",
           era.ModuleInProfile(era, "ContextAction"), True)
-    check("vanilla professions tab",
-          [t.id for t in era.ProfileTabs(era).values()], ["professions", "reputations", "rotation"])
+    check("vanilla ships all 9 Anniversary-style tabs",
+          [t.id for t in era.ProfileTabs(era).values()],
+          ["character", "reputations", "caps", "gear", "rotation", "weapons", "racials", "professions", "pets"])
     check("vanilla allows RotationBoard",
           era.ModuleInProfile(era, "RotationBoard"), True)
     check("vanilla allows the probe core",
@@ -267,7 +268,8 @@ def test_addonbridge_profile_gate():
         (1, 16001, "forever", True),
         (5, 20506, "tbc", True),
         (19, 50504, "mists", True),
-        (2, 11507, "vanilla", False),
+        (2, 11509, "vanilla", True),
+        (14, 40402, "cata", False),
     ):
         _, ta = load_profile(pid, ic)
         check(f"{name} ModuleInProfile(AddonBridge)",
@@ -283,16 +285,16 @@ def test_addonbridge_profile_gate():
     check("forever: GetModule reaches AddonBridge",
           ta.GetModule(ta, "AddonBridge") is not None, True)
 
-    lua, ta = load_init_with_flavor(2, 11507)
+    lua, ta = load_init_with_flavor(14, 40402)
     lua.execute("""
         _bridgeInit = false
         ToonAge:RegisterModule("AddonBridge", { Init = function() _bridgeInit = true end })
     """)
     ta.InitModules(ta)
     mod = ta.modules.AddonBridge
-    check("vanilla: AddonBridge Init did not run", lua.globals()._bridgeInit, False)
-    check("vanilla: AddonBridge profile-skipped", mod._profileSkipped, True)
-    check("vanilla: GetModule hides AddonBridge",
+    check("cata scaffold: AddonBridge Init did not run", lua.globals()._bridgeInit, False)
+    check("cata scaffold: AddonBridge profile-skipped", mod._profileSkipped, True)
+    check("cata scaffold: GetModule hides AddonBridge",
           ta.GetModule(ta, "AddonBridge") is None, True)
 
 

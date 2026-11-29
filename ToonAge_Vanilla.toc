@@ -1,6 +1,6 @@
 ## Interface: 11509
 ## Title: |cFFFFD100ToonAge|r |cFF888780Classic Era|r
-## Notes: Classic Era edition — profession skill bars, no advice.
+## Notes: Classic Era, Hardcore, and Season of Discovery advisor — Lv 60 stat caps, weapon skill, gear scoring, racials, professions, and pet care.
 ## Author: Sirc
 ## Version: 2.0.0-dev.1
 ## DefaultState: enabled
@@ -9,14 +9,11 @@
 ## X-Curse-Project-ID: 1734520
 ## X-Wago-ID: 56ndnjG9
 ## OptionalDependencies: WagoAnalytics
-# ── Classic Era (Vanilla) TOC ──
-# SCAFFOLD. This flavor is recognized by Core/Environment.lua and has its own
-# profile in Core/Profile.lua. It still gives no advice. The one piece of
-# content is the shared profession readout: GetSkillLineInfo filtered to the
-# profession headers, drawn as one card per profession. Layout.lua is listed
-# because those cards draw through it.
-#
-# Interface 11509 = Classic Era / Hardcore / Fresh realms.
+# ── Classic Era / Hardcore / Season of Discovery TOC ───────────────────
+# Interface 11509 covers Classic Era, Classic Hardcore, and Season of Discovery
+# (_classic_era_). Ships the Anniversary-style advisor using authentic Level 60
+# Classic Era rules (Data\Vanilla\*, Modules\Vanilla\*), with no other flavor's
+# data files loaded.
 
 # ── Libraries ──────────────────────────────────────────────────────────
 Libs\LibStub.lua
@@ -26,39 +23,49 @@ Libs\WagoAnalytics\Shim.lua
 Core\Init.lua
 Core\Environment.lua
 Core\Compat\API.lua
-# Palette tokens. Loaded before UI. Does not depend on Layout (Cata/Wrath omit it).
 Core\Theme.lua
 Core\Utils.lua
+Core\TBCUtils.lua
 Core\State.lua
 Core\UI.lua
 Core\UIModern.lua
+Core\Layout.lua
 Core\MinimapButton.lua
 Core\ApiGuard.lua
 Core\Profile.lua
 Core\Caps.lua
 Core\Analytics.lua
-Core\Layout.lua
+Core\SkillScan.lua
+Core\TooltipScan.lua
 
-# ── Profession skill lines (single bar; no advice) ─────────────────────
+# ── Static Data (Classic Era / Vanilla — Lv 60 rules) ──────────────────
+Data\Vanilla\ApiManifest.lua
+Data\Vanilla\VanillaStats.lua
 Data\Vanilla\ProfessionSkills.lua
 Data\Vanilla\RotationLists.lua
-Modules\Character\ProfessionSkills.lua
-Modules\Character\ProfessionBoard.lua
-Modules\Progression\FactionTracker.lua
+Data\Vanilla\PetFoods.lua
 
-# ── Shared infrastructure (no game-rule content) ───────────────────────
+# ── Modules: Automation & Infrastructure (SHARED) ──────────────────────
+Modules\Automation\AutoQuest.lua
+Modules\Automation\VendorAssist.lua
 Modules\Infrastructure\ErrorLog.lua
-# Shared probes (waypoint APIs included). No Era harvest pack, so this
-# records nothing; /ta probe still runs. The arrow is not ported here.
 Modules\Infrastructure\Harvester.lua
-# Detect other addons and coexist. No reskin.
+Modules\Infrastructure\Settings.lua
 Modules\Infrastructure\AddonBridge.lua
-# Shared spell/item button. Hidden until a feature offers a candidate.
 Modules\Infrastructure\ContextAction.lua
 Modules\Infrastructure\RotationLists.lua
 Modules\Infrastructure\RotationBoard.lua
 
-# In-game self-test: /ta test, /tatest, or the Self-test title-bar button. Loads last.
-# Not a registered module (not profile-gated): it only runs when invoked, so
-# every client can run the launch checklist's self-test step.
+# ── Modules: Classic Era Advisor ───────────────────────────────────────
+Modules\Vanilla\Character.lua
+Modules\Vanilla\StatCaps.lua
+Modules\Vanilla\Gear.lua
+Modules\Vanilla\WeaponSkill.lua
+Modules\Vanilla\RaceAdvisor.lua
+Modules\Character\ProfessionSkills.lua
+Modules\Character\ProfessionBoard.lua
+Modules\Progression\FactionTracker.lua
+Modules\TBC\PetCare.lua
+
+# In-game self-test: /ta test, /tatest. Loads last.
 Modules\Infrastructure\TestHarness.lua

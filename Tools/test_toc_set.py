@@ -51,8 +51,9 @@ EXPECTED_INTERFACE = {
 
 # Flavors with no researched Data/<Flavor> yet: their TOC must list the shared
 # Core engine and ErrorLog only, so a client that matches one cannot load
-# another expansion's numbers.
-SCAFFOLD_TOCS = ("ToonAge_Vanilla.toc", "ToonAge_Cata.toc", "ToonAge_Wrath.toc")
+# another expansion's numbers. Classic Era (Vanilla/Hardcore/SoD) graduated to
+# a full Anniversary-style Lv 60 advisor.
+SCAFFOLD_TOCS = ("ToonAge_Cata.toc", "ToonAge_Wrath.toc")
 
 # Forever is past scaffold: it ships a Character readout (no scoring, no
 # advice), so it gets its own expectation rather than the core-only one.
@@ -256,39 +257,36 @@ def test_scaffold_tocs_are_core_only():
             check(f"{name} exists", False, True)
             continue
         files = listed_files(p)
-        # Classic Era ships the shared profession readout and nothing else.
-        # Cata and Wrath stay core-only.
-        if name == "ToonAge_Vanilla.toc":
-            check("vanilla: data is the profession list and the era rotation list",
-                  [f for f in files if f.startswith("Data/")],
-                  ["Data/Vanilla/ProfessionSkills.lua",
-                   "Data/Vanilla/RotationLists.lua"])
-            mods = [f for f in files if f.startswith("Modules/") and f != SELFTEST]
-            check("vanilla: ErrorLog, the profession readout, the rotation list and probes",
-                  sorted(mods),
-                  ["Modules/Character/ProfessionBoard.lua",
-                   "Modules/Character/ProfessionSkills.lua",
-                   "Modules/Infrastructure/AddonBridge.lua",
-                   "Modules/Infrastructure/ContextAction.lua",
-                   "Modules/Infrastructure/ErrorLog.lua",
-                   "Modules/Infrastructure/Harvester.lua",
-                   "Modules/Infrastructure/RotationBoard.lua",
-                   "Modules/Infrastructure/RotationLists.lua",
-                   "Modules/Progression/FactionTracker.lua"])
-            check("vanilla: includes Layout for the profession cards",
-                  any(f.endswith("Core/Layout.lua") for f in files), True)
-        else:
-            check(f"{name}: lists no Data/", [f for f in files if f.startswith("Data/")], [])
-            mods = [f for f in files if f.startswith("Modules/")]
-            check(f"{name}: ErrorLog plus the shared probe core (+ self-test)",
-                  [m for m in mods if m != SELFTEST],
-                  ["Modules/Infrastructure/ErrorLog.lua",
-                   "Modules/Infrastructure/Harvester.lua",
-                   "Modules/Infrastructure/AddonBridge.lua"])
+        # Cata and Wrath stay core-only scaffolds.
+        check(f"{name}: lists no Data/", [f for f in files if f.startswith("Data/")], [])
+        mods = [f for f in files if f.startswith("Modules/")]
+        check(f"{name}: ErrorLog plus the shared probe core (+ self-test)",
+              [m for m in mods if m != SELFTEST],
+              ["Modules/Infrastructure/ErrorLog.lua",
+               "Modules/Infrastructure/Harvester.lua",
+               "Modules/Infrastructure/AddonBridge.lua"])
         check(f"{name}: includes Core/Environment",
               any(f.endswith("Core/Environment.lua") for f in files), True)
         check(f"{name}: includes Core/Profile",
               any(f.endswith("Core/Profile.lua") for f in files), True)
+
+    # Classic Era / Hardcore / Season of Discovery graduated to a full Lv 60 advisor:
+    # must ship Data/Vanilla/* & Modules/Vanilla/* and zero Data/Retail/ or Data/TBC/.
+    vp = ROOT / "ToonAge_Vanilla.toc"
+    vfiles = listed_files(vp)
+    check("vanilla: excludes Data/Retail/", [f for f in vfiles if f.startswith("Data/Retail/")], [])
+    check("vanilla: excludes Data/TBC/", [f for f in vfiles if f.startswith("Data/TBC/")], [])
+    check("vanilla: ships Lv 60 VanillaStats & ApiManifest",
+          "Data/Vanilla/VanillaStats.lua" in vfiles and "Data/Vanilla/ApiManifest.lua" in vfiles, True)
+    check("vanilla: ships Anniversary-style Character/StatCaps/Gear/WeaponSkill/RaceAdvisor + Settings",
+          all(f in vfiles for f in (
+              "Modules/Vanilla/Character.lua",
+              "Modules/Vanilla/StatCaps.lua",
+              "Modules/Vanilla/Gear.lua",
+              "Modules/Vanilla/WeaponSkill.lua",
+              "Modules/Vanilla/RaceAdvisor.lua",
+              "Modules/Infrastructure/Settings.lua",
+          )), True)
 
 
 def test_retail_tocs_ship_no_forever_modules():
