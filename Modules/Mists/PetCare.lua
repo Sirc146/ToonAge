@@ -58,57 +58,58 @@ function PetCare:Render(content, sidebar)
     end
     self.frames = {}
 
-    if sidebar and TA.Layout and TA.Layout.CharacterSidebar then
-        TA.Layout:CharacterSidebar(sidebar)
+    local L = TA.Layout
+    if sidebar and L and L.CharacterSidebar then
+        L:CharacterSidebar(sidebar)
+    end
+    if not L then
+        content:SetHeight(80)
+        return
     end
 
-    local w = content:GetWidth() - 20
-    local padL = 10
-    local y = -10
-
+    local y = -8
     local class = U.GetPlayerClass and U.GetPlayerClass()
-    local level = UnitLevel("player") or 0
-    local shown = false
+    local level = (UnitLevel and UnitLevel("player")) or 0
+    y = L:SectionHeader(content, y, "Pet Care", "Mists of Pandaria Classic")
 
+    if UnitExists and UnitExists("pet") then
+        local petName = (UnitName and UnitName("pet")) or "Active Pet"
+        local family  = (UnitCreatureFamily and UnitCreatureFamily("pet")) or "Companion"
+        local pLevel  = (UnitLevel and UnitLevel("pet")) or level
+        y = L:DataRow(content, y, {
+            label = petName,
+            value = string.format("Level %d %s", tonumber(pLevel) or 0, tostring(family)),
+            bold = true,
+            status = "good",
+        })
+    end
+
+    local missingTame = false
     if class == "HUNTER" and level >= TAME_BEAST_MIN_LEVEL then
         local okKnown, known = pcall(IsSpellKnown, TAME_BEAST_SPELL_ID)
         if okKnown and not known then
-            local card = Card(content, w, 40, self.frames)
-            card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-            card:SetBackdropColor(0.10, 0.08, 0.00, 1)
-            card:SetBackdropBorderColor(0.70, 0.50, 0.10, 0.7)
-
-            local lbl = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-            lbl:SetText("|cFFFFCC00Tame Beast|r is not in your spellbook. It is learned automatically at level 10 — try /reload; if still missing, visit a Hunter trainer.")
-            lbl:SetTextColor(0.90, 0.80, 0.50, 1)
-            lbl:SetWidth(w - 20)
-            lbl:SetJustifyH("CENTER")
-            lbl:SetPoint("CENTER", card, "CENTER", 0, 0)
-
-            y = y - 46
-            shown = true
+            missingTame = true
+            y = L:DataRow(content, y, {
+                label = "Tame Beast",
+                value = "Missing",
+                status = "warn",
+                bold = true,
+                note = "Tame Beast is learned automatically at level 10 — try /reload; if still missing, visit a Hunter trainer.",
+            })
         end
     end
 
-    if not shown then
-        local card = Card(content, w, 60, self.frames)
-        card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-        local lbl = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 10)
+    if not missingTame then
         if class == "HUNTER" then
-            lbl:SetText("Tame Beast is known — nothing outstanding. Pets need no feeding on this client.")
+            y = L:Paragraph(content, y,
+                "Tame Beast is known — nothing outstanding. Pets need no feeding on this client.",
+                { color = L.C_DIM })
         else
-            lbl:SetText(
-                "No class pet setup needed for "
-                    .. (class or "this class")
-                    .. ".\nPet feeding/happiness no longer exists on this client (removed in patch 4.0.1)."
-            )
+            y = L:Paragraph(content, y,
+                "No class pet setup needed for " .. tostring(class or "this class")
+                .. ". Pet feeding and happiness were removed in patch 4.0.1.",
+                { color = L.C_DIM })
         end
-        lbl:SetTextColor(0.50, 0.50, 0.50, 1)
-        lbl:SetWidth(w - 20)
-        lbl:SetJustifyH("CENTER")
-        lbl:SetPoint("CENTER", card, "CENTER", 0, 0)
     end
-    content:SetHeight(math.abs(y) + 80)   -- last card is 60 px tall at y
+    L:Finish(content, y)
 end

@@ -898,7 +898,7 @@ function FT:Render(content, side)
             barText = observed and read.barText or (isRetailCurated and curatedBarText or nil),
             text = read.text,
             displayText = observed and read.displayText or (isRetailCurated and curatedDisplay or nil),
-            valueWidth = (observed or isRetailCurated) and 88 or nil,
+            valueWidth = (observed or isRetailCurated) and 104 or nil,
             status = "neutral",
             tooltip = tipLines,
         })

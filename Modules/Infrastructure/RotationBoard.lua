@@ -33,13 +33,13 @@ function B:Render(content, side)
     local st = RL.Resolve(nil, class, spec, level, "st")
     local aoe = RL.Resolve(nil, class, spec, level, "aoe")
     if (not st or st.empty) and (not aoe or aoe.empty) then
-        y = RL.DrawList(content, y, L, { empty = true }, "ROTATION")
+        y = RL.DrawList(content, y, L, { empty = true }, "Rotation")
     else
         if st and not st.empty then
-            y = RL.DrawList(content, y, L, st, "SINGLE TARGET")
+            y = RL.DrawList(content, y, L, st, "Single Target")
         end
         if aoe and not aoe.empty then
-            y = RL.DrawList(content, y, L, aoe, "AOE")
+            y = RL.DrawList(content, y, L, aoe, "AoE")
         end
     end
     if L.Finish then L:Finish(content, y) end

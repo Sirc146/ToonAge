@@ -376,50 +376,76 @@ end
 -- ── Render (Gear tab in the ToonAge panel) ────────────────────────────────────
 -- ══════════════════════════════════════════════════════════════════════════════
 
+local SLOT_LABEL_BY_ID = {}
+for _, def in ipairs(CORE_GRID_SLOTS) do
+    SLOT_LABEL_BY_ID[def.slotID] = def.name
+end
+
 function Gear:Render(content, sidebar)
     if not content then return end
+    local L = TA.Layout
+    if sidebar and L and L.CharacterSidebar then
+        L:CharacterSidebar(sidebar)
+    end
 
-    local specID = U.GetPlayerSpec()
+    local specID, specName = U.GetPlayerSpec()
     local pvxMode = (TA.charDB and TA.charDB.pvxMode) or "pve"
+    local modeLabel = (pvxMode == "pvp") and "PvP" or "PvE"
+    local subtitle = "Mode: " .. modeLabel .. (specName and (" · " .. specName) or (specID and (" · Spec " .. specID) or ""))
 
-    -- Header
-    local header = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetPoint("TOPLEFT", 10, -10)
-    header:SetText("Equipped Gear")
+    if not L then
+        content:SetHeight(80)
+        return
+    end
 
-    local modeText = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    modeText:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    modeText:SetText("Mode: " .. pvxMode:upper() .. (specID and (" | Spec: " .. specID) or ""))
-    modeText:SetTextColor(0.6, 0.6, 0.6)
+    local y = -8
+    y = L:SectionHeader(content, y, "Equipped Gear", subtitle)
 
-    local yOff = -50
     local heirlooms = TA:GetModule("Heirlooms")
     if heirlooms and heirlooms.Draw then
-        yOff = heirlooms:Draw(content, yOff, (content:GetWidth() or 480) - 20) or yOff
+        local hasHeirlooms = (heirlooms._owned and heirlooms._owned > 0)
+            or (heirlooms._suggestions and #heirlooms._suggestions > 0)
+        if not heirlooms._scanned and heirlooms.Scan then
+            pcall(heirlooms.Scan, heirlooms)
+            hasHeirlooms = (heirlooms._owned and heirlooms._owned > 0)
+                or (heirlooms._suggestions and #heirlooms._suggestions > 0)
+        end
+        if hasHeirlooms then
+            y = heirlooms:Draw(content, y, L:Width(content)) or y
+        end
     end
-    for slot = 1, 17 do
-        local link = GetInventoryItemLink("player", slot)
+
+    local count = 0
+    for _, def in ipairs(CORE_GRID_SLOTS) do
+        local link = GetInventoryItemLink("player", def.slotID)
         if link then
             local name, _, quality = GetItemInfo(link)
             if name then
+                count = count + 1
                 local score = CalculateItemScore(link, specID, pvxMode)
-                local colour = U.QualityColour(quality or 1)
+                local ilvl  = U.GetItemIlvl and U.GetItemIlvl(link) or 0
+                local colour = U.QualityColour and U.QualityColour(quality or 1) or "|cFFFFFFFF"
+                local valStr = (ilvl and ilvl > 0)
+                    and string.format("iLvl %d  |cFF888780(%d)|r", ilvl, score and math.floor(score) or 0)
+                    or string.format("Score %d", score and math.floor(score) or 0)
 
-                local line = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                line:SetPoint("TOPLEFT", 10, yOff)
-                line:SetText(string.format("%s%s|r  %s%d|r",
-                    colour, name,
-                    U.GREY, score and math.floor(score) or 0))
-                yOff = yOff - 18
+                y = L:DataRow(content, y, {
+                    label = string.format("|cFF888780%-9s|r  %s%s|r", def.name, colour, name),
+                    value = valStr,
+                    status = "neutral",
+                    tooltipTitle = name,
+                    tooltip = {
+                        "Slot: " .. def.name,
+                        "Item Level: " .. tostring(ilvl or 0),
+                        "ToonAge Score (" .. modeLabel .. "): " .. tostring(score and math.floor(score) or 0),
+                    },
+                })
             end
         end
     end
 
-    if yOff == -50 then
-        local empty = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        empty:SetPoint("TOPLEFT", 10, yOff)
-        empty:SetText("No gear equipped.")
-        empty:SetTextColor(0.6, 0.6, 0.6)
+    if count == 0 then
+        y = L:Paragraph(content, y, "No gear equipped.", { color = L.C_DIM })
     end
-    content:SetHeight(math.abs(yOff) + 40)   -- size the pane to what was drawn
+    L:Finish(content, y)
 end

@@ -107,7 +107,7 @@ Modules\Mists\AutoMount.lua
 Modules\Mists\DeathRecovery.lua
 
 # ── Modules: Infrastructure (settings load last) ───────────────────────
-Modules\Mists\Settings.lua
+Modules\Infrastructure\Settings.lua
 Modules\Mists\ChatCopy.lua
 
 # Bindings.xml is deliberately NOT listed here (WoW auto-loads it; listing

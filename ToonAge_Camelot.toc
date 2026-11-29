@@ -193,7 +193,6 @@ Modules\Farming\GatherTracker.lua
 # still checks that those calls exist before using them.
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
-Modules\Character\ProfessionBatch.lua
 Modules\Progression\FactionTracker.lua
 # Prioritized fact->action briefing lead tab (left of Character).
 Modules\Forever\Now.lua

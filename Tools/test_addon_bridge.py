@@ -21,7 +21,7 @@ _results = []
 
 WANTED = [
     "blizzard", "elvui", "melloui", "bartender4", "dominos", "mellorest",
-    "zygor", "mittenquest", "melloquest", "libdbicon", "tomtom",
+    "zygor", "mittenquest", "melloquest", "libdbicon", "tomtom", "craftbuddy",
 ]
 
 
@@ -89,8 +89,8 @@ def snap(lua):
 def test_catalog_and_standalone():
     lua = fresh()
     g = snap(lua)
-    check("eleven detection rows", int(g._n), 11)
-    ids = [g._ids[i] for i in range(1, 12)]
+    check("twelve detection rows", int(g._n), 12)
+    ids = [g._ids[i] for i in range(1, 13)]
     check("detection order", ids, WANTED)
     check("standalone when nothing else is loaded", bool(g._standalone), True)
     check("blizzard is not loaded without a frame host", bool(g._loaded["blizzard"]), False)

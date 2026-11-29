@@ -975,61 +975,71 @@ end
 -- ── Render (Guide tab in the ToonAge panel) ───────────────────────────────────
 function QT:Render(content, sidebar)
     if not content then return end
-
+    local L = TA.Layout
     local guide = TA.Guides and TA.Guides[self.guideID]
 
-    -- Sidebar: guide info
-    if sidebar then
-        local title = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("TOPLEFT", 10, -10)
-        title:SetText(guide and guide.title or "No Guide")
-
-        if guide then
-            local info = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            info:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-            info:SetText(string.format("Step %d / %d", self.stepIdx or 1, #guide.steps))
-            info:SetTextColor(0.6, 0.6, 0.6)
+    if sidebar and L then
+        if L.CharacterSidebar then
+            L:CharacterSidebar(sidebar)
         end
     end
 
-    -- Content: step list
-    if not guide then
-        local msg = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        msg:SetPoint("CENTER")
-        msg:SetText("No guide active.\nNo Mists of Pandaria leveling guides are bundled yet — /ta guides lists any you import.")
-        msg:SetTextColor(0.6, 0.6, 0.6)
+    if not L then
+        content:SetHeight(80)
         return
     end
 
-    local yOff = -10
-    local startIdx = math.max(1, (self.stepIdx or 1) - 1)
-    local endIdx = math.min(#guide.steps, startIdx + 12)
+    local y = -8
+    if not guide then
+        y = L:SectionHeader(content, y, "Guide")
+        y = L:Paragraph(content, y,
+            "No guide active. Use Auto-Select Guide in Settings or /ta guides to browse available guides.",
+            { color = L.C_DIM })
+        L:Finish(content, y)
+        return
+    end
+
+    local totalSteps = (guide.steps and #guide.steps) or 0
+    local curIdx = self.stepIdx or 1
+    y = L:SectionHeader(content, y, guide.title or "Active Guide",
+        string.format("Step %d of %d", curIdx, totalSteps))
+
+    y = L:ButtonRow(content, y, {
+        { label = "Back", onClick = function()
+            if self.PrevStep then self:PrevStep() end
+            if L.RefreshUI then L:RefreshUI() end
+        end },
+        { label = "Next Step", onClick = function()
+            if self.NextStep then self:NextStep() end
+            if L.RefreshUI then L:RefreshUI() end
+        end },
+        { label = "Sync", onClick = function()
+            if self.FastForward then self:FastForward(false) end
+            if L.RefreshUI then L:RefreshUI() end
+        end },
+    })
+
+    local startIdx = math.max(1, curIdx - 1)
+    local endIdx = math.min(totalSteps, startIdx + 14)
 
     for i = startIdx, endIdx do
         local step = guide.steps[i]
         if step then
-            local isCurrent = (i == self.stepIdx)
-            local line = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            local left = 10
-            if TA.Utils.CoordsEstimated(step, guide) then
-                local ring = content:CreateTexture(nil, "OVERLAY")
-                ring:SetSize(12, 12)
-                ring:SetTexture(TA.Utils.TEX_RING)
-                ring:SetVertexColor(0.92, 0.90, 0.87, 1)
-                ring:SetPoint("TOPLEFT", 8, yOff + 1)
-                left = 24
-            end
-            line:SetPoint("TOPLEFT", left, yOff)
-            line:SetPoint("RIGHT", -10, 0)
-            line:SetWordWrap(true)
+            local isCurrent = (i == curIdx)
+            local marker = isCurrent and "|cFF4AFF7A>|r " or string.format("|cFF555049%d.|r ", i)
+            local text = step.text or ""
+            local typeTag = step.type and tostring(step.type) or ""
+            local estTag = (TA.Utils and TA.Utils.CoordsEstimated and TA.Utils.CoordsEstimated(step, guide))
+                and " (est.)" or ""
 
-            local prefix = isCurrent and "|cFF4AFF7A> " or "  "
-            local suffix = isCurrent and "|r" or ""
-            local typeTag = step.type and ("[" .. step.type .. "] ") or ""
-            line:SetText(prefix .. typeTag .. (step.text or "") .. suffix)
-
-            if not isCurrent then line:SetTextColor(0.6, 0.6, 0.6) end
-            yOff = yOff - 20
+            y = L:DataRow(content, y, {
+                label = marker .. text,
+                labelStatus = isCurrent and L.C_GOOD or L.C_SECONDARY,
+                value = typeTag ~= "" and (typeTag .. estTag) or estTag,
+                status = isCurrent and "good" or "dim",
+            })
         end
     end
+
+    L:Finish(content, y)
 end

@@ -104,6 +104,12 @@ B.CATALOG = {
         globals = { "TomTom" },
         unverifiedGlobals = { "TomTom" },
     },
+    {
+        id = "craftbuddy", label = "CraftBuddy", kind = "crafting",
+        folders = { "CraftBuddy" },
+        globals = { "CraftBuddy" },
+        unverifiedGlobals = { "CraftBuddy" },
+    },
 }
 
 function B:Reskins()

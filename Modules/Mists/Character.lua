@@ -57,52 +57,10 @@ end
 
 -- ── Sidebar: character identity ───────────────────────────────────────
 function Character:RenderSidebar(sideChild)
-    local container = sideChild
-    if not container then return end
-
-    local y = -12
-
-    local nameF = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    nameF:SetFont(STANDARD_TEXT_FONT, 17, "OUTLINE")
-    nameF:SetText(UnitName("player") or "")
-    nameF:SetTextColor(1, 0.82, 0, 1)
-    nameF:SetPoint("TOPLEFT", container, "TOPLEFT", 12, y)
-    nameF:SetWidth(container:GetWidth() - 16)
-    nameF:SetJustifyH("LEFT")
-    y = y - 22
-
-    local _, specName = U.GetPlayerSpec()
-    local class       = U.GetPlayerClass()
-    local classLabel  = class:lower():gsub("^%l", string.upper)
-    local subF = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    subF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    subF:SetText("Level " .. U.GetPlayerLevel() .. "  ·  " .. (specName or classLabel) .. " " .. classLabel)
-    subF:SetTextColor(0.72, 0.67, 0.52, 1)
-    subF:SetPoint("TOPLEFT", container, "TOPLEFT", 12, y)
-    subF:SetWidth(container:GetWidth() - 16)
-    subF:SetJustifyH("LEFT")
-    y = y - 18
-
-    local ilvlF = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ilvlF:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
-    ilvlF:SetText("Item Level  " .. U.GetAverageIlvl())
-    ilvlF:SetTextColor(0.64, 0.21, 0.93, 1)
-    ilvlF:SetPoint("TOPLEFT", container, "TOPLEFT", 12, y)
-    ilvlF:SetWidth(container:GetWidth() - 16)
-    ilvlF:SetJustifyH("LEFT")
-    y = y - 18
-
-    local roleStr  = U.IsHealer() and "Healer" or U.IsTank() and "Tank" or "DPS"
-    local groupStr = U.GetGroupType() == "solo"  and "Solo"
-                  or U.GetGroupType() == "party" and "Party"
-                  or "Raid"
-    local ctxF = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ctxF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    ctxF:SetText(roleStr .. "  ·  " .. groupStr)
-    ctxF:SetTextColor(0.48, 0.42, 0.28, 1)
-    ctxF:SetPoint("TOPLEFT", container, "TOPLEFT", 12, y)
-    ctxF:SetWidth(container:GetWidth() - 16)
-    ctxF:SetJustifyH("LEFT")
+    if not sideChild then return end
+    if TA.Layout and TA.Layout.CharacterSidebar then
+        TA.Layout:CharacterSidebar(sideChild)
+    end
 end
 
 -- ── One-time UI construction ──────────────────────────────────────────

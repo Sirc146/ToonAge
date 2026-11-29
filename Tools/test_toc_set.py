@@ -117,7 +117,6 @@ FOREVER_MODULES = [
     # and stays unverified until an in-game probe confirms it.
     "Modules/Character/ProfessionSkills.lua",
     "Modules/Character/ProfessionBoard.lua",
-    "Modules/Character/ProfessionBatch.lua",
     "Modules/Progression/FactionTracker.lua",
     # Manual pin. No guide module comes with these two.
     "Modules/Navigation/Arrow.lua",
