@@ -26,7 +26,8 @@ function M:Render(content, side)
     y = L:SectionHeader(content, y, "Weapon Skills", string.format("Level %d base cap: %d", lv, cap))
 
     local scan = TA.SkillScan
-    local skills = (scan and type(scan.GetWeaponSkills) == "function") and scan:GetWeaponSkills() or {}
+    local scanned = (scan and type(scan.Scan) == "function") and scan:Scan() or nil
+    local skills = (scanned and type(scanned.weapons) == "table") and scanned.weapons or {}
     if #skills == 0 then
         y = L:Paragraph(content, y,
             "No weapon skills read from the Skills panel yet. Open your Skills window (K) or swing a weapon to refresh.",

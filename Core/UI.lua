@@ -972,7 +972,7 @@ function TA:InitUI()
     -- the retail tabs never claim. Merged only on that flavor so retail's
     -- refresh filtering is unchanged. (Carried over from the standalone
     -- Anniversary build's UI.lua.)
-    if TA.flavor == "tbc" then
+    if TA.flavor == "tbc" or TA.flavor == "vanilla" then
         local TBC_TAB_EVENTS = {
             character = { COMBAT_RATING_UPDATE = true, UNIT_STATS = true,
                           UNIT_ATTACK_POWER = true, CHARACTER_POINTS_CHANGED = true },
