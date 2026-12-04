@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tag and push a new ToonAge release.
 
@@ -37,11 +37,18 @@ if ($dirty) {
     throw "Commit or stash changes before releasing."
 }
 
-# ── Update version in TOC ────────────────────────────────────────────────────
-$tocPath = Join-Path $RepoRoot "ToonAge.toc"
-$tocContent = Get-Content $tocPath -Raw
-$newToc = $tocContent -replace '## Version: .*', "## Version: $Version"
-Set-Content -Path $tocPath -Value $newToc -NoNewline -Encoding UTF8
+# ── Update version in all shipped TOCs ───────────────────────────────────────
+$tocFiles = Get-ChildItem -Path $RepoRoot -Filter "ToonAge*.toc" | Sort-Object Name
+if (-not $tocFiles -or $tocFiles.Count -eq 0) {
+    throw "No ToonAge*.toc files found at $RepoRoot."
+}
+$tocRelative = @()
+foreach ($toc in $tocFiles) {
+    $tocContent = Get-Content $toc.FullName -Raw
+    $newToc = $tocContent -replace '(?m)^## Version: .*', "## Version: $Version"
+    Set-Content -Path $toc.FullName -Value $newToc -NoNewline -Encoding UTF8
+    $tocRelative += $toc.Name
+}
 
 # ── Update version in Init.lua ───────────────────────────────────────────────
 $initPath = Join-Path $RepoRoot "Core\Init.lua"
@@ -53,10 +60,11 @@ Set-Content -Path $initPath -Value $newInit -NoNewline -Encoding UTF8
 $tag = "v$Version"
 Write-Host "Version : $Version" -ForegroundColor Cyan
 Write-Host "Tag     : $tag" -ForegroundColor Cyan
+Write-Host "TOCs    : $($tocRelative -join ', ')" -ForegroundColor Cyan
 Write-Host "Message : $Message" -ForegroundColor Cyan
 Write-Host ""
 
-git -C $RepoRoot add ToonAge.toc Core/Init.lua
+git -C $RepoRoot add @tocRelative Core/Init.lua
 git -C $RepoRoot commit -m "Release $tag"
 git -C $RepoRoot tag $tag -a -m $Message
 
