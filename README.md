@@ -19,13 +19,13 @@ matches, and the addon list shows which edition loaded.
 
 | Client | Addon list shows | What you get |
 |---|---|---|
-| Retail (Midnight) | ToonAge Retail | Character, Gear, Talents, Rotation, Delves, Weekly, Professions, Pets\*, Guide\*\* |
-| TBC Anniversary | ToonAge TBC | Character, Stat Caps, Gear, Talents, Rotation, Spells, Weapons, Racials, Professions, Pets\*, PvP |
-| Mists of Pandaria Classic | ToonAge Mists | Character, Gear, Pet Care\* (more in progress) |
-| WoW Forever (beta) | ToonAge Forever | Character, Gear, Talents, Spells, Pets\*, PvP, Scrolls, Casts, Harvest. These are readouts of what the client itself reports. |
-| Classic Era | ToonAge Classic Era | Core engine only |
-| Cataclysm Classic | ToonAge Cataclysm | Core engine only |
-| Wrath Classic | ToonAge Wrath | Core engine only |
+| **WoW Forever (`1.60.1`)** | ToonAge Forever | Now, Character, Gear (Enchants, Rare Quests, Vendor Highlights), Professions (Pins & Gathering Log), Reputation (Reward Milestones), Talents (Plan & Sandbox), Spells (9-Class Playbook, Trainer & Portal Locator, opt-in HUD), Pets\*, PvP, Scrolls (Library Treasures & Comprehension), Casts, Loot Watch, Harvest (Dev Mode) |
+| **Retail — Midnight (`12.1.5`)** | ToonAge Retail | Character, Guide\*\*, Reputation (Paragon/Renown bars), Gear, Talents, Rotation (Midnight reference + Assisted Combat), Delves, Weekly (Great Vault), Professions, Pets\* |
+| **TBC Anniversary (`2.5.6`)** | ToonAge TBC | Character, Reputation, Stat Caps, Gear, Talents, Rotation, Spells, Weapons, Racials, Professions, Pets\*, PvP |
+| **Classic Era / Hardcore / SoD (`1.15.9`)** | ToonAge Classic Era | Character, Reputation, Stat Caps (Lv 60 caps), Gear, Rotation, Weapons, Racials, Professions, Pets\* — auto-detects Hardcore & Season of Discovery |
+| **Mists of Pandaria Classic (`5.5.4`)** | ToonAge Mists | Character, Guide\*\*, Reputation, Gear, Rotation, Professions, Pets\* |
+| Cataclysm Classic (`4.4.2`) | ToonAge Cataclysm | Core engine only (legacy scaffold) |
+| Wrath Classic (`3.4.5`) | ToonAge Wrath | Core engine only (legacy scaffold) |
 
 \* Shown only for classes that keep a pet (Hunter, Warlock, and on Mists also
 Frost Mage and Unholy Death Knight), or while a pet is out.
@@ -45,22 +45,20 @@ won't run the wrong product quietly.
 
 ## Installing
 
+**CurseForge:** Search for **ToonAge** (Project ID `1734520`).
+
+**Wago App:** Search for **ToonAge** (Project ID `56ndnjG9`).
+
 **WowUp:** *Get Addons → Install from URL* →
 `https://github.com/Sirc146/ToonAge`. WowUp reads the release's
-`release.json` and installs the zip on Retail, PTR, Classic Era, TBC
-Anniversary and Mists Classic. It prefers stable releases over pre-releases.
-
-**Wago App:** search for ToonAge.
+`release.json` and installs the zip across Retail, PTR, Forever, Classic Era,
+TBC Anniversary, and Mists Classic.
 
 **By hand:** download the zip from
 [Releases](https://github.com/Sirc146/ToonAge/releases) and extract it so the
 folder is exactly `Interface\AddOns\ToonAge`, with the `.toc` files directly
 inside it. Extracting into a folder named after the zip is the usual mistake;
 WoW won't see the addon.
-
-**WoW Forever (beta):** loading from the release zip is still being verified.
-If ToonAge prints the "… build loaded" message on Forever, the client picked
-another edition's file list. Please report it (see below).
 
 Restart the client after installing; a `/reload` doesn't pick up new `.toc`
 files.
@@ -99,11 +97,12 @@ The report opens in a copyable window and is also saved to
 
 ## Playing alongside other addons
 
-ToonAge steps back rather than competing. When Zygor is loaded it stops
-auto-accepting quests, picking quest rewards, drawing its arrow and equipping
-looted upgrades, so the two don't fight over the same actions. If you'd rather
-ToonAge kept doing those jobs, there's a toggle at the top of Settings → Quest
-Automation.
+ToonAge detects companion addons through `AddonBridge` (`Zygor`, `MittenQuest`,
+`MelloUI Quest List`, `CraftBuddy`, `ElvUI`, `MelloUI`, `TomTom`, `LibDBIcon`)
+and steps back rather than competing or reskinning your UI. When a guide addon
+such as Zygor is loaded, ToonAge pauses its own auto-quest, quest reward, arrow,
+and auto-equip automation so the two never fight over the same actions — each
+deferral can be toggled in **Settings → Quest Automation**.
 
 ## Privacy
 
@@ -154,10 +153,10 @@ you'd rather not post publicly and say so in the issue.
 ## For developers
 
 ```
-Core/        Shared engine: client detection, profiles, events, UI shell, stats
-Data/        Per-client game-rule data (Retail, TBC, Mists, Forever, Shared)
-Modules/     Features by area; per-client trees under Modules/TBC, /Mists, /Forever
-Libs/        Bundled libraries (LibStub, Public Domain)
+Core/        Shared engine: client detection, profiles, events, UI shell, layout, stats
+Data/        Per-client game-rule data (Retail, TBC, Vanilla, Mists, Forever, Shared)
+Modules/     Features by area; per-client trees under Modules/Forever, /TBC, /Vanilla, /Mists
+Libs/        Bundled libraries (LibStub, Public Domain; WagoAnalytics shim)
 Tools/       Python tests and data generators, PowerShell build/repo scripts.
              Never loaded by the game.
 Docs/        Architecture, data sources, audits, tester setup

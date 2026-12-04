@@ -6,9 +6,9 @@
 
 - **Project:** ToonAge (`Sirc146/ToonAge`, GitHub · CurseForge `1734520` · Wago `56ndnjG9`)
 - **Version:** `v2.0.0-dev.1` · **Language:** Lua 5.1
-- **Lead Client:** **WoW Forever** (`1.60.1`, build `71037`, interface `16001`, `ToonAge_Camelot.toc`)
-- **Other Supported Flavors:** Retail (`ToonAge_Mainline.toc`), TBC Anniversary (`ToonAge_TBC.toc`), Mists Classic (`ToonAge_Mists.toc`), Classic Era (`ToonAge_Vanilla.toc`), Cata (`ToonAge_Cata.toc`), Wrath (`ToonAge_Wrath.toc`)
-- **Last Verified State:** `2026-11-22` · HEAD `antigravity/phase13-trainers-and-mage-portals` (`91` automated test suites · `8/8` TOCs parse clean · `0` PII/hygiene findings across `492+` files)
+- **Lead Client:** **WoW Forever** (`1.60.1`, build `71139`, interface `16001`, `ToonAge_Camelot.toc`)
+- **5 Live Shipped Flavors:** WoW Forever (`ToonAge_Camelot.toc`), Retail — Midnight (`ToonAge_Mainline.toc`), TBC Anniversary (`ToonAge_TBC.toc`), Classic Era / Hardcore / SoD (`ToonAge_Vanilla.toc`), Mists Classic (`ToonAge_Mists.toc`) · Legacy scaffolds: Cata (`ToonAge_Cata.toc`), Wrath (`ToonAge_Wrath.toc`)
+- **Last Verified State:** `2026-12-04` · Branch `antigravity/sprint2-public-polish` (`190b656` pushed · all 5 live clients installed & synced · `0` PII/hygiene findings · live `/ta test` `0 fail` verified on Forever `94 pass`, TBC `89 pass`, Retail `73 pass`, Mists `71 pass`)
 
 ---
 
@@ -47,6 +47,11 @@ Base: `origin/test @ 6eeb530` (do NOT drop/pop `stash@{0}`; do NOT rebase/force-
 | **11** | `antigravity/phase11-retail-midnight-fixes` | `a5c9cd3` | Pushed to `origin` (installed `_retail_`, `_forever_`, `_anniversary_`) | Retail `Midnight 12.x` fixes `R1`-`R7` + `build_flavors.ps1` Retail/PTR/Remix `Media\*` assets + TBC Anniversary live Reputation walk & clean `_anniversary_` sync (`test_retail_midnight_fixes.py`) |
 | **12** | `antigravity/phase12-combat-suggest-hud` | `d8c0f89` | Pushed to `origin` | Option A 9-class Live Combat Suggest HUD (opt-in: Prep out of combat, Blizzard `C_AssistedCombat` in combat), single-copy 60k Modern Azeroth `ToonAgeCopyWindow`, Professions scroll-flash fix & trainer tier reminders, `Journey.lua` secret-string guard, `LootWatch.lua` icon layering + width fix, Gear <-> Professions <-> Reputation sourcing, 20 sourced Forever Rare Gear Quests (`Data/Forever/RareGearQuests.lua`), cross-flavor Socket/JC BoP gem audit |
 | **13** | `antigravity/phase13-trainers-and-mage-portals` | `1576881` | Pushed to `origin` | All-9-class faction & location-aware Class Trainer Locator (`Data/Forever/Trainers.lua`, `SpellPlaybook.lua`, `Now.lua`), Mage Teleports & Portals training reminders (Lv 20/30/40/50 + Dalaran), 1-click toggle-to-clear `ForeverPins:ToggleTargetPin` waypoints (`test_forever_trainers_portals.py`) |
+| **S1** | `antigravity/sprint2-public-polish` | `c2ec567` | Pushed & installed | Sprint 1 performance hardening (unit-filtered auras, idle-zero HUD/tickers, playbook cache, debounced dungeon pins), Season 1 PvP Rank Points & Honor currency, vendor emerald upgrade highlights |
+| **S2–S3** | `antigravity/sprint2-public-polish` | `d332d89` | Pushed & installed | Reputation-style Professions + Per-Profession Pins, Dev-Mode gate, Quick Start (`?`), 39 Forever Library Books, live Comprehension `StatBar`, all 20 Classic/Forever Dungeon Quest pins, lossless Forever build `71139` harvest import (`425` spell chains / `2,060` ranks, `734` items, `8` skill lines) |
+| **UI + Era** | `antigravity/sprint2-public-polish` | `01d2240` | Pushed & installed | Unified Forever 3D portrait sidebar, `DataRow` dynamic value width, non-truncating title-bar badges, Retail Reputation/Gear/Weekly/Talents polish, TBC Title Case headers + `StatBar` attributes, and graduated **Classic Era / Hardcore / SoD (`11509`)** to full 9-tab Lv 60 advisor |
+| **Mists + CB** | `antigravity/sprint2-public-polish` | `a46b6fd` | Pushed & installed | Mists shared `Settings.lua`, 3D Character sidebar, pooled `Gear`/`Guide`/`PetCare`, 5-digit Reputation column width, Forever `SpellRanks` fixes, removed manual `ProfessionBatch` from Forever TOC, added `CraftBuddy` to `AddonBridge` |
+| **Release Prep** | `antigravity/sprint2-public-polish` | `190b656` | Pushed & installed | Synchronized `.pkgmeta`/`release.yml`/`build_release_layout.ps1` exclusions (`deepseek-tui`, `_workflows`, `.agents`, `Releases`), CI `test` gate in `release.yml`, multi-TOC version bump in `release.ps1`, Forever Addon Compartment, verified `Docs/LAUNCH_AND_MAINTENANCE_GUIDE.md` |
 
 ---
 
@@ -58,7 +63,7 @@ Base: `origin/test @ 6eeb530` (do NOT drop/pop `stash@{0}`; do NOT rebase/force-
 | **Now (Lead Tab)** | `Modules/Forever/Now.lua` | Pulls from `ForeverSessionCheck:Summary`, `ForeverRotation:TrainableNow`, `ForeverTalents.GetNextPlannedPoint`, `ForeverPvP.GetAlert`, `ForeverCharacter`, `DataHarvester` |
 | **Character** | `Modules/Forever/Character.lua` | 3D portrait sidebar (`RenderSidebarPublic` shared across tabs), inline `XPTracker` rate/ETA, stats, weapon/Defense skills |
 | **Gear** | `Modules/Forever/Gear.lua`, `StatPriority.lua`, `GearAdvice.lua` | Equipped totals, upgrade arrows, defers to Polestar/Pawn via `AddonBridge` |
-| **Professions** | `Modules/Character/ProfessionBoard.lua`, `ProfessionSkills.lua`, `ProfessionBatch.lua` | 2-col batch calculator + inline `GatherTracker:GetSummary` Gathering log |
+| **Professions** | `Modules/Character/ProfessionBoard.lua`, `ProfessionSkills.lua`, `Data/Forever/ProfessionPins.lua` | Reputation-style progress bars, Next Tier alerts, 1-click Profession Pins, inline `GatherTracker:GetSummary` Gathering log (coexists cleanly with `CraftBuddy` via `AddonBridge`) |
 | **Reputation** | `Modules/Progression/FactionTracker.lua` | Standing colors/badges, client group headers, in-tier progress bars |
 | **Talents** | `Modules/Forever/Talents.lua`, `Modules/Forever/TalentIntel.lua` | Pooled tree, Filter Pills, `Lxx` badges, Sandbox/Saved Plans (`TA.charDB.talentPlans`), live Math/Casts/Gear dock |
 | **Spells** | `Modules/Forever/SpellPlaybook.lua`, `Rotation.lua`, `MageSuggest.lua`, `MageGuidance.lua` | 9-class Playbook, live buffs/wand, Tooltip DPS & DPM, Trainer Due, Bar Rank Check, optional research draft toggle |
@@ -85,17 +90,17 @@ Full criteria, weights, and hard fails live in [Docs/AUDIT_RUBRIC.md](AUDIT_RUBR
 Check items off here as they complete so nothing is rebuilt twice.
 
 ### Part 1 — Addon & Engineering (`9.6 -> 10.0`)
-- [ ] **1.1 Live In-Game Sign-Off (Phases 4–9 on Forever):** Owner runs `/reload`, `/ta lootwatch`, tests `Scrolls` (0 `UNKNOWN` reagents + nearest library pin), checks `Spells`/`PvP`/`Now`/`Character`/`Professions`, and runs `/ta test` (`0 fail / 0 leaks`) -> Criterion `#1` `9.0 -> 10.0`.
+- [x] **1.1 Live In-Game Sign-Off (Forever, Retail, TBC, Mists):** Verified `/ta test` with `0 fail` on Forever (`94 pass`, `0.0` leaks), TBC (`89 pass`), Retail (`73 pass`), and Mists (`71 pass`) — Classic Era / Mists post-polish spot-check queued before `v2.0.0` tag.
 - [x] **1.2 Automatic Pre-Install SavedVariables Backup:** Added timestamped `WTF\Account\*\SavedVariables\ToonAge*.lua` backup (last 10 snapshots in `<WoW>\ToonAge_Backups\<client>\`) before `-Install` in `Tools/build_flavors.ps1` -> Criterion `#8` `9.0 -> 10.0`.
-- [x] **1.3 Living State Sync:** Created canonical `Docs/MASTER_README.md` and synced `Docs/STATE.md` -> Criterion `#12` `9.0 -> 10.0`.
-- [x] **1.4 Feature Branches Pushed to GitHub (`origin`):** Pushed `antigravity/phase1a-*` through `antigravity/phase8-*` to `Sirc146/ToonAge` (`test`/`main` untouched pending owner merge approval).
-- [ ] **1.5 Approved PR Merges & Release Tag:** Merge approved PRs into `test` and tag `v*` on owner's direct word -> `#10` & `#11` `-> 10.0`.
+- [x] **1.3 Living State Sync:** Created canonical `Docs/MASTER_README.md`, `Docs/LAUNCH_AND_MAINTENANCE_GUIDE.md`, and root `CHANGELOG.md` -> Criterion `#12` `9.0 -> 10.0`.
+- [x] **1.4 Feature Branches Pushed to GitHub (`origin`):** Pushed `antigravity/phase1a-*` through `antigravity/sprint2-public-polish` to `Sirc146/ToonAge` (`test`/`main` untouched pending owner merge approval).
+- [ ] **1.5 Approved PR Merges & `v2.0.0` Release Tag:** Merge approved PR into `test`/`main` and tag `v2.0.0` on owner's direct word -> `#10` & `#11` `-> 10.0`.
 
-### Part 2 — Forever `1.60.1` Character & Game Data (`7.8 -> 10.0`)
+### Part 2 — Forever `1.60.1` Character & Game Data (`9.5 / 10.0`)
 - [x] **2A. Reagents & Consumables Data (`G: 6.0 -> 8.5`):** Verified Forever item IDs against `db.icy-veins.com/wow-forever/items/*` for `Arcane Powder` (`17020`), `Rune of Teleportation` (`17031`), and `Rune of Portals` (`17032`) in `Data/Forever/Reagents.lua` — zero `UNKNOWN` rows on `Scrolls`! *(Remaining for `9.5`: campsite buff stacking & expanded First Aid potions catalog.)*
 - [x] **2B. Forever Enchants & Faction Rewards (`J: 5.0 -> 9.0`, `F: 6.5 -> 9.0`):** Added sourced `Data/Forever/Enchants.lua` (Necklace, Off-Hand, Class Relics, Enchanter Rings, zero-gems note) wired into `Modules/Forever/Gear.lua`, plus `Data/Forever/FactionRewards.lua` (Darkspear Raiders, Theramore Expeditionary Force, WSG/AB/AV, Argent Dawn, Thorium Brotherhood, Timbermaw Hold) wired into `Modules/Progression/FactionTracker.lua` with Horde/Alliance filtering & next-tier tooltips (`test_forever_enchants_factions.py` 52/52).
-- [ ] **2C. Multi-Class Spell Ranks & Generalized Live Combat Suggest HUD (`B: 8.0 -> 9.5`, `L: 9.5 -> 10.0`):** Harvest trainer rank chains for the remaining 7 non-Mage classes into `Data/Forever/SpellRanks.lua`; generalize `MageSuggest.lua` into a spec-aware live Combat Suggest HUD (Arcane/Fire/Frost first, then all 9 classes) with an in-tab toggle on `Spells`.
-- [ ] **2D. Live Client Probes for PvP Currency & Profession Skill IDs (`K: 7.5 -> 9.5`):** Probe `C_CurrencyInfo` (Honor / Rank Points IDs), `GetBattlefieldStatus`, and primary profession skill-line IDs on live Forever `1.60.1` to unlock live Honor/Rank bars on `PvP` and flip `ProfessionSkills.lua` from `unverified = true` to verified.
+- [x] **2C. Multi-Class Spell Ranks & Generalized Live Combat Suggest HUD (`B: 8.0 -> 9.5`, `L: 9.5 -> 10.0`):** Imported verified build `71139` spell rank chains across all 9 classes (`425` spells / `2,060` ranks) into `Data/Forever/SpellRanks.lua`; generalized Combat Suggest HUD to all 9 classes with in-tab toggle.
+- [x] **2D. Live Client Probes for PvP Currency & Profession Skill IDs (`K: 7.5 -> 9.5`):** Wired live Season 1 Rank Points (Major Faction `2800`) and Honor currency on `PvP.lua`, plus 8 confirmed `C_SkillInfo` profession skill lines in `Data/Forever/ProfessionSkills.lua`.
 - [ ] **2E. Optional Google Docs Mirror:** If Google Docs plugin is connected later, sync this file's sections to a read/review mirror in Google Drive while keeping `Docs/MASTER_README.md` as the git source of truth.
 
 ### Part 3 — Retail (`Midnight 12.x`) Priority Fix Track (Audited from 10 Live Screenshots `2026-11-21`)

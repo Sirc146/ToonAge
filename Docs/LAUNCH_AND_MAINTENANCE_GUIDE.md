@@ -126,7 +126,7 @@ Published March 20, 2009 (reposted November 19, 2018; policy questions: `WoWUI@b
 These real gaps were verified directly in the repository on December 4, 2026:
 
 1. **[x] `.pkgmeta` / `release.yml` / `build_release_layout.ps1` ignore lists (CRITICAL):** Added `deepseek-tui`, `_workflows`, `.agents`, and `Releases` so dev folders are never packaged into GitHub/CurseForge/Wago ZIPs.
-2. **[ ] `CHANGELOG.md` (HIGH):** Create root `CHANGELOG.md` with `## [2.0.0] - YYYY-MM-DD` entries for `BigWigsMods/packager` and GitHub Releases.
+2. **[x] `CHANGELOG.md` (HIGH):** Created root `CHANGELOG.md` with `## [2.0.0]` entries for `BigWigsMods/packager` and GitHub Releases.
 3. **[x] `release.yml` CI gate (HIGH):** Added a prerequisite `test` job (`needs: test`) to `.github/workflows/release.yml` running Lua parse, PII hygiene, and release-gate suites before publishing.
 4. **[x] `Tools/release.ps1` multi-TOC bump (HIGH):** Updated `release.ps1` to bump `## Version:` across every `ToonAge*.toc` plus `Core/Init.lua`.
 5. **[x] Forever Addon Compartment (MEDIUM):** Added `AddonCompartmentFunc` / `OnEnter` / `OnLeave` headers to `ToonAge_Camelot.toc` (matching `ToonAge_Mainline.toc`).
