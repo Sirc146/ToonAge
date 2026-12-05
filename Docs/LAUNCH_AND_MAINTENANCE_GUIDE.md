@@ -132,3 +132,42 @@ These real gaps were verified directly in the repository on December 4, 2026:
 5. **[x] Forever Addon Compartment (MEDIUM):** Added `AddonCompartmentFunc` / `OnEnter` / `OnLeave` headers to `ToonAge_Camelot.toc` (matching `ToonAge_Mainline.toc`).
 6. **[ ] Restriction-state event hook (MEDIUM):** Listen for `ADDON_RESTRICTION_STATE_CHANGED` and query `C_RestrictedActions` so combat/harvest features distinguish restricted instances from open-world combat cleanly.
 7. **[ ] Legacy TOC decision (LOW):** Confirm whether to keep or retire `ToonAge_Wrath.toc` and `ToonAge_Cata.toc` before tagging `v2.0.0`.
+
+---
+
+## 6. Verified Cross-Version Reference Directory & API Traps
+
+Curated from December 5, 2026 verification sweep across all 5 live flavors. License rule: **MIT** code may be reused with attribution; **GPL / AGPL / ARR** projects (`SimulationCraft`, `simc-forever`, `WoWAnalyzer`) are strictly reference/output-only — never copy their source code into MIT ToonAge.
+
+### Tooling & Debugging References
+- **TSM `wowlua-ls` (VS Code + CI CLI):** `https://marketplace.visualstudio.com/items?itemName=TradeSkillMaster.wowlua-ls` — 9,000+ WoW API stubs including Forever, flavor filtering, secret-value diagnostics, and CI CLI (`wowlua_ls check`).
+- **Blizzard UI Systems & Settings API:** `https://www.better-addons.com/blizzard-systems/` — Settings Panel API (incl. 11.0.2 signature change), canvas vs. vertical layout, Edit Mode taint notes.
+- **Taint Diagnosis Workflow:** `https://github.com/ziyuefan/eventalertmodremake/blob/HEAD/.AI/skills/wow-addon-dev/references/debugging-and-taint.md` — walking `Logs/taint.log` back from `blocked` to root taint source.
+- **SavedVariables Reference:** `https://wowpedia.fandom.com/wiki/Saving_variables_between_game_sessions` — `## SavedVariables` vs. `## SavedVariablesPerCharacter`, load order (`ADDON_LOADED` -> `PLAYER_LOGIN`), `PLAYER_LOGOUT` write, type limits.
+- **CurseForge Auto-Packaging:** `https://support.curseforge.com/support/solutions/articles/9000197281-automatic-packaging` — `.pkgmeta` tokens and release-channel tagging.
+- **In-Game Unit/Player API Reference:** `https://warcraft.wiki.gg/wiki/World_of_Warcraft_API#Unit` and `ExportInterfaceFiles` (`https://warcraft.wiki.gg/wiki/Viewing_Blizzard%27s_interface_code`).
+
+### Authoritative Character & Theorycraft Sources by Flavor
+
+| Flavor | Character Lookup / API | Theorycraft / Gear / Performance Verification |
+|---|---|---|
+| **WoW Forever (`16001`)** | `wowdb.dev/character` (live Forever Armory; note late-Nov 2026 Blizzard iLvl omission, Lv 10+ after logout) · Forever Armory via `worldofwarcraft.blizzard.com` | `musingsofmy.today/2026/09/24/wow-forever-api-surface-build-69913/` · `github.com/simulationcraft` (`simc-forever`, GPL output only) · `Icy Veins` / `Wowhead` Forever guides · Live `C_DamageMeter` confirmed by Forever meters (`Rocket Meter`, `TomoDamageMeter`, `ForeverUI`) |
+| **Retail — Midnight (`120105`)** | Official Armory · Battle.net Profile API (`community.developer.battle.net/documentation/world-of-warcraft/profile-apis`) · `Wowhead Profiler` · `Raider.IO` (`raider.io/api/v1`) · `Check-PvP` · `WowAudit` | `Raidbots` / `SimulationCraft` (DPS) · `Bloodmallet` (trinkets) · `QuestionablyEpic / QE Live` (healers) · `Archon.gg` (M+) · `Murlok.io` (PvP) · `Warcraft Logs` + `WoWAnalyzer` (AGPL output only) · `Class Discords` (`wowhead.com/discord-servers`) |
+| **TBC Anniversary (`20506`)** | Classic Battle.net Profile API · `WowAudit` (supports Anniversary) · `Warcraft Logs Classic` | `Icy Veins` & `Wowhead` TBC guides · `AskMrRobotClassic` · `Class Discords` |
+| **Classic Era / HC / SoD (`11509`)** | Classic Battle.net Profile API (1.14.4+) · `Warcraft Logs Classic` | `Wowhead` & `Icy Veins` Classic Era guides · `AskMrRobotClassic` · `Class Discords` |
+| **Mists Classic (`50504`)** | Classic Battle.net Profile API · `Warcraft Logs Classic` | `Archon.gg` MoP Classic · `QuestionablyEpic / QE Live` (`/qe` healer importer) · `Wowhead` & `Icy Veins` MoP guides · `Class Discords` |
+
+### Verified Per-Flavor API Traps & Lawful External Bridges
+- **Forever API traps (measured on build `69913` / confirmed on `71139`):**
+  - **NEVER call `C_Housing.GetMaxHouseLevel`:** Documented and present at runtime, yet access-violates/crashes the client. Never blind-probe every `C_*` namespace in `Harvester`.
+  - **Achievements are not live in-game:** `GetAchievementInfo` returns `nil` and `C_AchievementInfo` exposes stubs only.
+  - **Own guild lookup:** `C_GuildInfo` has 39 functions and none return your own guild name/rank — use undocumented `GetGuildInfo("player")`.
+  - **Profession IDs:** `GetProfessions()` / `GetProfessionInfo()` are present (undocumented); the 7th return is the canonical skill-line ID (`165`, `393`, `356`, etc.).
+  - **Restricted-content combat:** `C_DamageMeter` is the lawful combat-meter surface on both Midnight and Forever; `CLEU` is unavailable/secret in restricted instances (open-world combat unaffected).
+- **Classic family traps (TBC `20506`, Classic Era `11509`, Mists `50504`):**
+  - `C_Item.GetItemStats`, `C_ClassTalents`, `C_MajorFactions`, and `C_TooltipInfo` are absent — always route through `Core/Compat/API.lua`, `GetItemStats`, `GetNumTalentTabs`/`GetTalentTabInfo`, and live client faction walking.
+  - Mists `5.5.4` is a hybrid surface (`GetSpecialization` absent while `C_Traits` partially exists, `C_Heirloom` exists, `C_QuestLog` is partial) — always feature-detect per call.
+- **3 Lawful Out-of-Game Bridges (Sandbox-Compliant):**
+  1. **Clipboard copy/paste strings** (`/simc`, `/qe`, AMR export) — zero dependencies, works on every flavor.
+  2. **Offline `SavedVariables` sync** while WoW is closed (logout overwrites disk).
+  3. **Bundled addon data snapshots** refreshed by a desktop client (Raider.IO model).
