@@ -890,6 +890,29 @@ function Settings:Render(content, sidebar)
         y = y - 8
     end
 
+    if Has("VersionCheck") and TA.VersionCheck then
+        y = MakeSection(content, y, w, "UPDATES")
+        local vc = TA.VersionCheck
+        local info = vc.GetUpdateInfo and vc:GetUpdateInfo()
+        if info then
+            y = MakeInfoRow(content, y, w, "Status",
+                "|cFF4AFF7AUpdate available: v" .. tostring(info.latest) .. "|r (installed v" .. tostring(info.current) .. ")")
+        else
+            y = MakeInfoRow(content, y, w, "Status",
+                "v" .. tostring(TA.version or "?") .. " (no newer version seen from group/guild)")
+        end
+        y = MakeActionRow(content, y, w, "Get Update Link & 1-Click Updater Instructions", function()
+            if vc.ShowUpdateDialog then vc:ShowUpdateDialog() end
+        end)
+        y = MakeActionRow(content, y, w, "Check Group / Guild for Newer Version", function()
+            if vc.Broadcast then vc:Broadcast(true) end
+            if TA.Raw and TA.LOG then
+                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Pinged group/guild for ToonAge versions.")
+            end
+        end)
+        y = y - 8
+    end
+
     -- Developer Tools (all flavors): hides Harvest tab & Self-test button by default.
     y = MakeSection(content, y, w, "DEVELOPER TOOLS")
     y = MakeToggleRow(content, y, w, "Developer Tools (show Harvest tab & Self-test title-bar button)", function()

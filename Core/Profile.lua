@@ -106,6 +106,7 @@ local PROFILES = {
             -- Shipped by ToonAge_TBC.toc. Detection report and the guide-defer
             -- toggles. Profile-gated, so a flavor that omits it does not Init.
             AddonBridge       = true,
+            VersionCheck      = true,
             -- Shared spell/item button above the action bars. Overload is
             -- retail-only and is not on this TOC; the button still loads.
             ContextAction     = true,
@@ -176,6 +177,7 @@ local PROFILES = {
             -- Shipped by ToonAge_Mists.toc. Detection report and the guide-defer
             -- toggles. Profile-gated, so a flavor that omits it does not Init.
             AddonBridge  = true,
+            VersionCheck = true,
             ChatCopy     = true,
             -- Shipped by ToonAge_Mists.toc but previously denied here.
             AutoEquip    = true,
@@ -230,6 +232,7 @@ local PROFILES = {
             ErrorLog        = true,
             Settings        = true,
             AddonBridge     = true,
+            VersionCheck    = true,
             ContextAction   = true,
             DataHarvester   = true,
             AutoQuest       = true,
@@ -375,6 +378,7 @@ local PROFILES = {
             -- self-test fails when this initialises on a flavor that does
             -- not list it.
             AddonBridge      = true,
+            VersionCheck     = true,
             -- Reagent restock on the Scrolls tab. Targets stay in
             -- ToonAgeDB.addonBridge.restock. MelloUI Restock is read only.
             ForeverRestock   = true,

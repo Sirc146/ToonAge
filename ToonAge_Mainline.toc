@@ -175,6 +175,7 @@ Modules\Infrastructure\CoordHarvester.lua
 Modules\Infrastructure\Harvester.lua
 # Detect other addons and coexist. No reskin. Loads on every flavor.
 Modules\Infrastructure\AddonBridge.lua
+Modules\Infrastructure\VersionCheck.lua
 Modules\Infrastructure\ContextAction.lua
 Modules\Infrastructure\RotationLists.lua
 

@@ -623,6 +623,63 @@ function TA:InitUI()
     frame.helpBtn = helpBtn
     frame.copyBtn = copyBtn
 
+    -- Gold Update pill: hidden while up to date (zero clutter), shown when
+    -- VersionCheck sees a newer ToonAge version from a group or guild peer.
+    local updateBtn = CreateFrame("Button", nil, titleBar, "BackdropTemplate")
+    updateBtn:SetSize(74, 22)
+    updateBtn:SetPoint("RIGHT", copyBtn, "LEFT", -6, 0)
+    if TA._ApplyBackdrop then
+        TA._ApplyBackdrop(updateBtn, 0.22, 0.16, 0.04, 0.96, 0.910, 0.702, 0.353, 0.95)
+    end
+    local ufs = updateBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ufs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    ufs:SetText("Update")
+    ufs:SetTextColor(1.00, 0.86, 0.35, 1)
+    ufs:SetAllPoints(updateBtn)
+    ufs:SetJustifyH("CENTER")
+    updateBtn.label = ufs
+    updateBtn:SetScript("OnEnter", function(self)
+        if TA._ApplyBackdrop then
+            TA._ApplyBackdrop(self, 0.30, 0.22, 0.06, 0.98, 1.00, 0.86, 0.35, 1.00)
+        end
+        ufs:SetTextColor(1, 0.96, 0.72, 1)
+        if GameTooltip then
+            local info = TA.VersionCheck and TA.VersionCheck.GetUpdateInfo and TA.VersionCheck:GetUpdateInfo()
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(info and ("Update Available: v" .. tostring(info.latest)) or "ToonAge Update", 1, 0.82, 0)
+            GameTooltip:AddLine("Click to copy download links & 1-click updater instructions.", 0.85, 0.88, 0.92, true)
+            GameTooltip:Show()
+        end
+    end)
+    updateBtn:SetScript("OnLeave", function(self)
+        if TA._ApplyBackdrop then
+            TA._ApplyBackdrop(self, 0.22, 0.16, 0.04, 0.96, 0.910, 0.702, 0.353, 0.95)
+        end
+        ufs:SetTextColor(1.00, 0.86, 0.35, 1)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    updateBtn:SetScript("OnClick", function()
+        if TA.VersionCheck and TA.VersionCheck.ShowUpdateDialog then
+            TA.VersionCheck:ShowUpdateDialog()
+        end
+    end)
+    updateBtn:Hide()
+    frame.updateBtn = updateBtn
+
+    function TA:RefreshUpdateButton()
+        if not (self.UI and self.UI.updateBtn and versionLabel) then return end
+        local info = self.VersionCheck and self.VersionCheck.GetUpdateInfo and self.VersionCheck:GetUpdateInfo()
+        versionLabel:ClearAllPoints()
+        if info then
+            self.UI.updateBtn.label:SetText("Update")
+            self.UI.updateBtn:Show()
+            versionLabel:SetPoint("RIGHT", self.UI.updateBtn, "LEFT", -8, 0)
+        else
+            self.UI.updateBtn:Hide()
+            versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
+        end
+    end
+
     versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
     local verMeasured = (versionLabel.GetStringWidth and versionLabel:GetStringWidth()) or 200
     versionLabel:SetWidth(math.max(185, math.min(260, math.ceil(verMeasured + 12))))
@@ -1765,28 +1822,44 @@ function TA:ShowCopyWindow(title, text, opts)
         scroll:SetScrollChild(edit)
         f.editBox = edit
 
-        local sel = MakeCopyButton(f, 96, 24, "Select All")
+        local sel = MakeCopyButton(f, 114, 24, "Copy (Ctrl+C)")
         sel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
         sel:SetScript("OnClick", function()
             edit:SetFocus()
             edit:HighlightText()
+            if f.statusText then
+                f.statusText:SetText("Selected! Press Ctrl+C now")
+            end
             TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Selected -- press Ctrl+C to copy.")
         end)
         f.selectBtn = sel
 
-        local prev = MakeCopyButton(f, 70, 24, "Prev")
-        prev:SetPoint("LEFT", sel, "RIGHT", 8, 0)
+        local prev = MakeCopyButton(f, 64, 24, "Prev")
+        prev:SetPoint("LEFT", sel, "RIGHT", 6, 0)
         prev:SetScript("OnClick", function()
             if f.page and f.page > 1 then f:ShowPage(f.page - 1) end
         end)
         f.prevBtn = prev
 
-        local nxt = MakeCopyButton(f, 70, 24, "Next")
-        nxt:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+        local nxt = MakeCopyButton(f, 64, 24, "Next")
+        nxt:SetPoint("LEFT", prev, "RIGHT", 6, 0)
         nxt:SetScript("OnClick", function()
             if f.page and f.pages and f.page < #f.pages then f:ShowPage(f.page + 1) end
         end)
         f.nextBtn = nxt
+
+        local clrErr = MakeCopyButton(f, 118, 24, "Clear Errors")
+        clrErr:SetPoint("LEFT", nxt, "RIGHT", 8, 0)
+        clrErr:SetScript("OnClick", function()
+            local EL = TA.ErrorLog
+            if EL and EL.Clear then
+                EL:Clear()
+                if clrErr.label then clrErr.label:SetText("Errors: 0") end
+                if f.statusText then f.statusText:SetText("Error log cleared") end
+                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Error log cleared.")
+            end
+        end)
+        f.clearErrBtn = clrErr
 
         local status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         status:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 16)
@@ -1817,6 +1890,7 @@ function TA:ShowCopyWindow(title, text, opts)
             if self.selectBtn and self.selectBtn.ApplyStyle then self.selectBtn:ApplyStyle(false) end
             if self.prevBtn and self.prevBtn.ApplyStyle then self.prevBtn:ApplyStyle(false) end
             if self.nextBtn and self.nextBtn.ApplyStyle then self.nextBtn:ApplyStyle(false) end
+            if self.clearErrBtn and self.clearErrBtn.ApplyStyle then self.clearErrBtn:ApplyStyle(false) end
         end
 
         function f:ShowPage(n)
@@ -1842,6 +1916,20 @@ function TA:ShowCopyWindow(title, text, opts)
             else
                 self.prevBtn:Hide()
                 self.nextBtn:Hide()
+            end
+            if self.clearErrBtn then
+                local EL = TA.ErrorLog
+                if EL and EL.Clear then
+                    local errN = (EL.GetCount and EL:GetCount()) or 0
+                    self.clearErrBtn:ClearAllPoints()
+                    self.clearErrBtn:SetPoint("LEFT", (total > 1) and self.nextBtn or self.selectBtn, "RIGHT", 8, 0)
+                    if self.clearErrBtn.label then
+                        self.clearErrBtn.label:SetText(errN > 0 and ("Clear Errors (" .. errN .. ")") or "Errors: 0")
+                    end
+                    self.clearErrBtn:Show()
+                else
+                    self.clearErrBtn:Hide()
+                end
             end
             if self.prevBtn.SetEnabled then self.prevBtn:SetEnabled(n > 1) end
             if self.nextBtn.SetEnabled then self.nextBtn:SetEnabled(n < total) end
