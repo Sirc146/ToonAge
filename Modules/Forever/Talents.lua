@@ -1730,6 +1730,104 @@ local function Wheel(self, delta)
     if self.SetVerticalScroll then self:SetVerticalScroll(nxt) end
 end
 
+local CLASS_TREE_NAMES = {
+    DRUID   = { "Balance", "Feral", "Restoration" },
+    HUNTER  = { "Beast Mastery", "Marksmanship", "Survival" },
+    MAGE    = { "Arcane", "Fire", "Frost" },
+    PALADIN = { "Holy", "Protection", "Retribution" },
+    PRIEST  = { "Discipline", "Holy", "Shadow" },
+    ROGUE   = { "Assassination", "Combat", "Subtlety" },
+    SHAMAN  = { "Elemental", "Enhancement", "Restoration" },
+    WARLOCK = { "Affliction", "Demonology", "Destruction" },
+    WARRIOR = { "Arms", "Fury", "Protection" },
+}
+
+local function MountTreeHeaders(content, y, plan)
+    local bar = _G.TATalentTreeHeaders
+    if not (plan and plan.cols == 12 and type(plan.cells) == "table" and #plan.cells > 0) then
+        if bar and bar.Hide then bar:Hide() end
+        return 0
+    end
+    local _, classToken = Try(UnitClass, "player")
+    local names = (classToken and CLASS_TREE_NAMES[classToken]) or { "Tree 1", "Tree 2", "Tree 3" }
+
+    -- Measure exact left/right bounds and spent points for each 4-column tree.
+    local mins = { nil, nil, nil }
+    local maxs = { nil, nil, nil }
+    local pts  = { 0, 0, 0 }
+    for _, cell in ipairs(plan.cells) do
+        local col = tonumber(cell.col)
+        if col and col >= 1 and col <= 12 then
+            local t = math.floor((col - 1) / 4) + 1
+            local x0 = tonumber(cell.x) or 0
+            local x1 = x0 + (tonumber(cell.w) or 0)
+            if not mins[t] or x0 < mins[t] then mins[t] = x0 end
+            if not maxs[t] or x1 > maxs[t] then maxs[t] = x1 end
+            pts[t] = pts[t] + (tonumber(cell.rank) or 0)
+        end
+    end
+
+    if not bar then
+        bar = CreateFrame("Frame", "TATalentTreeHeaders", content)
+        bar.labels = {}
+        bar.seps = {}
+        for i = 1, 3 do
+            local fs = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            fs:SetJustifyH("CENTER")
+            bar.labels[i] = fs
+        end
+        for i = 1, 2 do
+            local sep = bar:CreateTexture(nil, "OVERLAY")
+            sep:SetWidth(1)
+            sep:SetColorTexture(1, 1, 1, 0.12)
+            bar.seps[i] = sep
+        end
+    else
+        bar:SetParent(content)
+    end
+    bar._laKind = "ForeverTalent"
+    local bw = math.max(1, math.floor((tonumber(plan.width) or L:Width(content)) + 0.5))
+    local barH = 18
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, y)
+    bar:SetSize(bw, barH)
+    bar:Show()
+
+    local third = bw / 3
+    for i = 1, 3 do
+        local x0 = mins[i] or ((i - 1) * third)
+        local x1 = maxs[i] or (i * third)
+        local w = math.max(40, math.floor(x1 - x0 + 0.5))
+        local fs = bar.labels[i]
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", bar, "TOPLEFT", math.floor(x0), -2)
+        fs:SetWidth(w)
+        if pts[i] > 0 then
+            fs:SetText(string.format("%s  |cFFFFD100(%d)|r", names[i], pts[i]))
+            fs:SetTextColor(0.95, 0.96, 0.98, 1)
+        else
+            fs:SetText(string.format("%s  |cFF6E7580(0)|r", names[i]))
+            fs:SetTextColor(0.60, 0.64, 0.70, 1)
+        end
+        fs:Show()
+    end
+    for i = 1, 2 do
+        local sep = bar.seps[i]
+        local sx
+        if maxs[i] and mins[i + 1] then
+            sx = math.floor((maxs[i] + mins[i + 1]) / 2)
+        else
+            sx = math.floor(i * third)
+        end
+        sep:ClearAllPoints()
+        sep:SetPoint("TOPLEFT", bar, "TOPLEFT", sx, -2)
+        sep:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", sx, 2)
+        sep:Show()
+    end
+    return barH
+end
+
 --- The points header is not a child of this frame. The scroll child is as
 --- tall as the trees; the frame itself is only as tall as the pane.
 local function MountTree(content, y, plans, paneH, treeH, treeW, route, unspent, onSelect, intelCtx)
@@ -2299,6 +2397,9 @@ function M:Render(content, side)
         if _G.TATalentFilterBar and _G.TATalentFilterBar.Hide then
             _G.TATalentFilterBar:Hide()
         end
+        if _G.TATalentTreeHeaders and _G.TATalentTreeHeaders.Hide then
+            _G.TATalentTreeHeaders:Hide()
+        end
         y = RenderNoTraits(content, y, level)
         if err then
             y = L:Paragraph(content, y, tostring(err), { color = L.C_DIM })
@@ -2359,6 +2460,14 @@ function M:Render(content, side)
     -- The header stays on the content frame. Filter bar sits right under it
     -- when TalentIntel is loaded.
     y = L:SectionHeader(content, y, M.Header(spent, unspent))
+    if TA.Legacy and type(TA.Legacy.HasPerk) == "function" then
+        local okT, hasTalented = pcall(TA.Legacy.HasPerk, TA.Legacy, "Talented")
+        if okT and hasTalented then
+            y = L:Paragraph(content, y,
+                "Legacy perk active: Talented (class talents start at Lv 9). Reset class talents before resetting your Legacy Tree at a trainer.",
+                { color = L.C_DIM, size = 9 })
+        end
+    end
     local filterY = y
     local refreshPlanUI
     if TI and filterPills then
@@ -2369,6 +2478,9 @@ function M:Render(content, side)
     elseif _G.TATalentFilterBar and _G.TATalentFilterBar.Hide then
         _G.TATalentFilterBar:Hide()
     end
+
+    local hdrH = MountTreeHeaders(content, y, plans[1])
+    if hdrH > 0 then y = y - hdrH - 2 end
 
     local availH = M.TreeAvail(ViewportHeight(content), math.abs(y))
     local paneH, scrolls = M.TreePane(treeH, availH)
@@ -2405,7 +2517,9 @@ function M:Render(content, side)
         local activeRoute = M.ActiveRoute(nodes, conds, spent, unspent, level)
         if TI and filterPills then
             local fH = MountFilterBar(content, filterY, availW, filterPills, refreshPlanUI, nodes, intelCtx)
-            local newTreeY = (fH > 0) and (filterY - fH - 4) or filterY
+            local afterFilter = (fH > 0) and (filterY - fH - 4) or filterY
+            local newHdrH = MountTreeHeaders(content, afterFilter, plans[1])
+            local newTreeY = (newHdrH > 0) and (afterFilter - newHdrH - 2) or afterFilter
             if newTreeY ~= y then
                 y = newTreeY
                 if _scroll then

@@ -304,6 +304,29 @@ local function RetailPetTabWanted()
     return false
 end
 
+--- Window background opacity multiplier (0.15..1.00, default 1.00).
+--- Scales only the backdrop fills so text, icons, portrait, and bars stay crisp.
+function TA:GetBgOpacity()
+    local v = self.db and tonumber(self.db.bgOpacity)
+    if not v then return 1.00 end
+    if v < 0.15 then v = 0.15 end
+    if v > 1.00 then v = 1.00 end
+    return v
+end
+
+function TA:SetBgOpacity(val)
+    local v = tonumber(val)
+    if not v then return end
+    if v > 1.00 then v = v / 100 end
+    if v < 0.15 then v = 0.15 end
+    if v > 1.00 then v = 1.00 end
+    v = math.floor(v * 100 + 0.5) / 100
+    if self.db then self.db.bgOpacity = v end
+    if self.UI and self.UI.ApplyTheme then
+        pcall(self.UI.ApplyTheme, self.UI)
+    end
+end
+
 --- Developer Tools gate (OFF by default across all flavors so regular players
 --- do not see Harvest tab or Self-test button until they opt in).
 function TA:IsDevMode()
@@ -1143,6 +1166,8 @@ function TA:InitUI()
         contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     leftX, topY)
         contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
 
+        local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
+
         if modern and activeTheme and type(activeTheme.glass) == "table" then
             local g = activeTheme.glass
             local sf = g.shell_fill or { 0.059, 0.090, 0.122, 0.78 }
@@ -1151,16 +1176,22 @@ function TA:InitUI()
             local sb = bg.sidebar   or { 0.055, 0.075, 0.102, 0.96 }
             local cw = bg.content   or { 0.043, 0.055, 0.071, 0.96 }
 
-            ApplyBackdrop(frame, sf[1], sf[2], sf[3], sf[4], sr[1], sr[2], sr[3], sr[4])
+            local sfA = sf[4] * bgMult
+            local sbA = sb[4] * bgMult
+            local cwA = cw[4] * bgMult
+            ApplyBackdrop(frame, sf[1], sf[2], sf[3], sfA, sr[1], sr[2], sr[3], sr[4])
             if TA.Modern and TA.Modern.ApplyGlassBackdrop then
                 pcall(TA.Modern.ApplyGlassBackdrop, TA.Modern, frame, {
-                    baseTint = sf, borderColor = sr, noFrost = true,
+                    baseTint = { sf[1], sf[2], sf[3], sfA }, borderColor = sr, noFrost = true,
                 })
+                if frame._glassShadow and frame._glassShadow.SetBackdropBorderColor then
+                    frame._glassShadow:SetBackdropBorderColor(0, 0, 0, 0.65 * bgMult)
+                end
             end
-            ApplyBackdrop(titleBar, sf[1], sf[2], sf[3], sf[4], 1, 1, 1, 0)
-            ApplyBackdrop(tabBar,   sf[1], sf[2], sf[3], math.min(sf[4] + 0.04, 0.90), 1, 1, 1, 0)
-            ApplyBackdrop(sidebar,  sb[1], sb[2], sb[3], sb[4], 1, 1, 1, 0.08)
-            ApplyBackdrop(contentWell, cw[1], cw[2], cw[3], cw[4], cw[1], cw[2], cw[3], 0)
+            ApplyBackdrop(titleBar, sf[1], sf[2], sf[3], sfA, 1, 1, 1, 0)
+            ApplyBackdrop(tabBar,   sf[1], sf[2], sf[3], math.min(sf[4] + 0.04, 0.90) * bgMult, 1, 1, 1, 0)
+            ApplyBackdrop(sidebar,  sb[1], sb[2], sb[3], sbA, 1, 1, 1, 0.08)
+            ApplyBackdrop(contentWell, cw[1], cw[2], cw[3], cwA, cw[1], cw[2], cw[3], 0)
             contentWell:Show()
 
             titleBar.specTop:Show()
@@ -1181,13 +1212,19 @@ function TA:InitUI()
             helpBtn.label:SetTextColor(0.788, 0.804, 0.824, 1)
             copyBtn.label:SetTextColor(0.788, 0.804, 0.824, 1)
         else
-            ApplyBackdrop(frame, 0.05, 0.05, 0.06, 0.94, 0.30, 0.30, 0.35, 1.00)
+            ApplyBackdrop(frame, 0.05, 0.05, 0.06, 0.94 * bgMult, 0.30, 0.30, 0.35, 1.00)
             if TA.Modern and TA.Modern.ApplyGlassBackdrop then
-                pcall(TA.Modern.ApplyGlassBackdrop, TA.Modern, frame)
+                pcall(TA.Modern.ApplyGlassBackdrop, TA.Modern, frame, {
+                    baseTint = { 0.05, 0.05, 0.06, 0.90 * bgMult },
+                    frostTint = { 0.08, 0.08, 0.10, 0.60 * bgMult },
+                })
+                if frame._glassShadow and frame._glassShadow.SetBackdropBorderColor then
+                    frame._glassShadow:SetBackdropBorderColor(0, 0, 0, 0.70 * bgMult)
+                end
             end
-            ApplyBackdrop(titleBar, 0.10, 0.10, 0.12, 1.00, 0.30, 0.30, 0.35, 0.70)
-            ApplyBackdrop(tabBar,   0.07, 0.07, 0.09, 1.00, 0.30, 0.30, 0.35, 0.70)
-            ApplyBackdrop(sidebar,  0.05, 0.05, 0.06, 0.96, 0.30, 0.30, 0.35, 0.70)
+            ApplyBackdrop(titleBar, 0.10, 0.10, 0.12, 1.00 * bgMult, 0.30, 0.30, 0.35, 0.70)
+            ApplyBackdrop(tabBar,   0.07, 0.07, 0.09, 1.00 * bgMult, 0.30, 0.30, 0.35, 0.70)
+            ApplyBackdrop(sidebar,  0.05, 0.05, 0.06, 0.96 * bgMult, 0.30, 0.30, 0.35, 0.70)
             contentWell:Hide()
 
             titleBar.specTop:Hide()

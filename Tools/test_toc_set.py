@@ -100,6 +100,7 @@ FOREVER_MODULES = [
     "Modules/Forever/SpellPlaybook.lua",
     "Modules/Forever/TalentIntel.lua",
     "Modules/Forever/Talents.lua",
+    "Modules/Forever/Legacy.lua",
     "Modules/Forever/Rotation.lua",
     "Modules/Forever/Pets.lua",
     "Modules/Forever/PvP.lua",
@@ -117,6 +118,7 @@ FOREVER_MODULES = [
     # and stays unverified until an in-game probe confirms it.
     "Modules/Character/ProfessionSkills.lua",
     "Modules/Character/ProfessionBoard.lua",
+    "Modules/Character/BagTriage.lua",
     "Modules/Progression/FactionTracker.lua",
     # Manual pin. No guide module comes with these two.
     "Modules/Navigation/Arrow.lua",

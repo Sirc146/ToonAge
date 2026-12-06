@@ -837,7 +837,7 @@ local EVENT_ROUTES = {
     SPELL_UPDATE_COOLDOWN = { "ForeverMageSuggest", "ProfessionOverload" },
     PLAYER_TARGET_CHANGED = { "CombatState", "ForeverMageSuggest", "ForeverPvP", "Gear", "QuestContext" },
     UNIT_ATTACK_POWER = {  },
-    BAG_UPDATE_DELAYED = { "AutoEquip", "DataHarvester", "ForeverGear" },
+    BAG_UPDATE_DELAYED = { "AutoEquip", "BagTriage", "DataHarvester", "ForeverGear" },
     ZONE_CHANGED = { "CoordResolver", "TravelRouter" },
     UNIT_SPELLCAST_SUCCEEDED = { "CombatRecorder", "CombatState", "ForeverCastLog", "ForeverPins", "ProfessionOverload" },
 }

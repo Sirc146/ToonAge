@@ -96,7 +96,8 @@ end
 -- says what is true -- that the client is withholding it -- in a plain string
 -- of our own.
 local HIDDEN_TEXT = "—"
-local HIDDEN_FOOTNOTE = "Health and mana are secret in combat, so those rows show a dash until you leave combat."
+local HIDDEN_FOOTNOTE_COMBAT = "Health and mana are secret in combat, so those rows show a dash until you leave combat."
+local HIDDEN_FOOTNOTE_CLIENT = "This client withholds health and mana as secret values from addons, so those rows show a dash."
 
 --- "n/a" for a missing answer, the formatted number otherwise.
 local function Show(value, fmt)
@@ -335,6 +336,10 @@ local function RenderHeadline(content, y)
             label = "Health", value = string.format("%d / %d", hp, hpMax),
             current = hp, cap = hpMax, capped = hp >= hpMax,
         })
+    elseif hpMax and hpMax > 0 then
+        y = L:DataRow(content, y, {
+            label = "Max Health", value = Show(hpMax),
+        })
     elseif rawHP ~= nil and isSecret(rawHP) then
         y = L:DataRow(content, y, {
             label = "Health", value = HIDDEN_TEXT, status = "dim",
@@ -351,6 +356,10 @@ local function RenderHeadline(content, y)
             label = "Mana", value = string.format("%d / %d", mp, mpMax),
             current = mp, cap = mpMax, capped = mp >= mpMax,
         })
+    elseif mpMax and mpMax > 0 then
+        y = L:DataRow(content, y, {
+            label = "Max Mana", value = Show(mpMax),
+        })
     elseif rawMP ~= nil and isSecret(rawMP) then
         y = L:DataRow(content, y, {
             label = "Mana", value = HIDDEN_TEXT, status = "dim",
@@ -358,7 +367,9 @@ local function RenderHeadline(content, y)
         secretNote = true
     end
     if secretNote then
-        y = L:Paragraph(content, y, HIDDEN_FOOTNOTE, { color = L.C_DIM, size = 9 })
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown() or false
+        local footnote = inCombat and HIDDEN_FOOTNOTE_COMBAT or HIDDEN_FOOTNOTE_CLIENT
+        y = L:Paragraph(content, y, footnote, { color = L.C_DIM, size = 9 })
     end
     return y
 end

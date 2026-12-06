@@ -84,6 +84,7 @@ local PROFILES = {
             -- Shared profession cards. The tab points here; ProfessionAdvisor
             -- keeps /ta profs and stays listed because its file is on the TOC.
             ProfessionBoard   = true,
+            BagTriage         = true,
             TalentBuilds      = true,
             Rotation          = true,
             Spells            = true,
@@ -183,6 +184,7 @@ local PROFILES = {
             VendorAssist = true,
             -- Shared profession cards. One bar from GetProfessions.
             ProfessionBoard = true,
+            BagTriage       = true,
             -- Per-version rotation list. Empty bands say there is no verified rotation.
             RotationBoard = true,
             -- Standing bar only. No Renown and no paragon on this client.
@@ -238,6 +240,7 @@ local PROFILES = {
             WeaponSkill     = true,
             RaceAdvisor     = true,
             ProfessionBoard = true,
+            BagTriage       = true,
             FactionTracker  = true,
             RotationBoard   = true,
             PetCare         = true,
@@ -340,6 +343,7 @@ local PROFILES = {
             -- each. Guards the classic talent globals heavily and says so
             -- plainly when the client will not answer them.
             ForeverTalents   = true,
+            ForeverLegacy    = true,
             -- Spellbook: what the character actually knows, grouped by skill
             -- line. Not a rotation — Vanilla exposes none — a readout of known
             -- spells and their ranks, guarded against both spellbook APIs.
@@ -394,6 +398,7 @@ local PROFILES = {
             -- Shared profession cards. Forever's skill list is unverified;
             -- the reader uses C_SkillInfo only when those calls exist.
             ProfessionBoard  = true,
+            BagTriage        = true,
             -- Guarded reputation reads. Unverified until Harvest probes them.
             -- No guide stack: Run this faction does nothing without QuestTracker.
             FactionTracker   = true,
@@ -413,6 +418,7 @@ local PROFILES = {
             { id = "professions", label = "Professions", module = "ProfessionBoard" },
             { id = "reputations", label = "Reputation", module = "FactionTracker" },
             { id = "talents",    label = "Talents",    module = "ForeverTalents"   },
+            { id = "legacy",     label = "Legacy",     module = "ForeverLegacy"    },
             { id = "spells",     label = "Spells",     module = "ForeverRotation"  },
             { id = "pets",       label = "Pets",       module = "ForeverPets", condition = "hasPetClass" },
             { id = "pvp",        label = "PvP",        module = "ForeverPvP"    },

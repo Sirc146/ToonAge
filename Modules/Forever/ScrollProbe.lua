@@ -270,6 +270,13 @@ function M:Report()
         }
     end)
 
+    Add(function()
+        if TA.Legacy and type(TA.Legacy.ProbeLines) == "function" then
+            return TA.Legacy:ProbeLines()
+        end
+        return "ForeverLegacy: not loaded"
+    end)
+
     return table.concat(lines, "\n")
 end
 

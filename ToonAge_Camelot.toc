@@ -196,6 +196,7 @@ Modules\Farming\GatherTracker.lua
 # still checks that those calls exist before using them.
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
+Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
 # Prioritized fact->action briefing lead tab (left of Character).
 Modules\Forever\Now.lua
@@ -208,6 +209,7 @@ Modules\Forever\GearAdvice.lua
 # Talent intelligence helpers: spell filters, unlock levels, sandbox planner, casts/gear callouts.
 Modules\Forever\TalentIntel.lua
 Modules\Forever\Talents.lua
+Modules\Forever\Legacy.lua
 Modules\Forever\MageGuidance.lua
 # Next-spell suggestion icon. Its own frame. No action-button glow.
 Modules\Forever\MageSuggest.lua

@@ -202,6 +202,25 @@ function M:BuildItems()
         end
     end
 
+    -- 2a. Legacy Tree unspent points (ForeverLegacy)
+    local Leg = TA.Legacy
+    if Leg and type(Leg.GetSummary) == "function" then
+        local okL, lSum = pcall(Leg.GetSummary, Leg)
+        if okL and type(lSum) == "table" and (lSum.available or 0) > 0 and (lSum.spent or 0) < (lSum.cap or 16) then
+            items[#items + 1] = {
+                priority = 1,
+                category = "Legacy",
+                status = "warning",
+                title = string.format("%d Legacy %s ready to spend",
+                    lSum.available, lSum.available == 1 and "point" or "points"),
+                value = string.format("%d / %d", lSum.spent or 0, lSum.cap or 16),
+                detail = "Spend points in Professions, Adventure, or Resourcefulness (up to 16 per character).",
+                actionLabel = "Open Legacy",
+                actionTab = "legacy",
+            }
+        end
+    end
+
     -- 2b. Active PvP readiness alert (ForeverPvP: flagged / contested / FFA / in BG)
     local PVP = TA.GetModule and TA:GetModule("ForeverPvP")
     if PVP and type(PVP.GetAlert) == "function" then

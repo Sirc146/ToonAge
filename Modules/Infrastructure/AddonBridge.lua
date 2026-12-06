@@ -110,6 +110,12 @@ B.CATALOG = {
         globals = { "CraftBuddy" },
         unverifiedGlobals = { "CraftBuddy" },
     },
+    {
+        id = "classcodex", label = "ClassCodex", kind = "talents",
+        folders = { "ClassCodex" },
+        globals = { "ClassCodex" },
+        unverifiedGlobals = { "ClassCodex" },
+    },
 }
 
 function B:Reskins()

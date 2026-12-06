@@ -263,7 +263,7 @@ end
 local function QuietSliderText(slider)
     for _, key in ipairs({ "Low", "High", "Text" }) do
         local fs = slider[key]
-        if fs then
+        if type(fs) == "table" or type(fs) == "userdata" then
             if fs.SetText then fs:SetText("") end
             if fs.Hide then fs:Hide() end
         end
@@ -417,6 +417,10 @@ function Settings:Render(content, sidebar)
             end
         end)
 
+        y = MakeSliderRow(content, y, w, "Window Background Opacity (see-through while playing)", 0.15, 1.00, 0.05,
+            function() return (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00 end,
+            function(v) if TA.SetBgOpacity then TA:SetBgOpacity(v) end end)
+
         y = y - 8
     end
 
@@ -536,6 +540,29 @@ function Settings:Render(content, sidebar)
         end)
 
     y = y - 8
+
+    if Has("BagTriage") then
+        y = MakeSection(content, y, w, "BAG TRIAGE (KEEP / SELL / ALT)")
+
+        y = MakeToggleRow(content, y, w, "Bag Triage Tooltips (show Keep / Next Tier / Outleveled / AH-or-Alt / Junk on items)", function()
+            return not (TA.db and TA.db.bagTriageTooltip == false)
+        end, function()
+            if not TA.db then return end
+            TA.db.bagTriageTooltip = (TA.db.bagTriageTooltip == false)
+        end)
+
+        y = MakeToggleRow(content, y, w, "Bag Slot Dimming & Badges (dim junk, outleveled mats & off-profession Trade Goods)", function()
+            return not (TA.db and TA.db.bagTriageOverlay == false)
+        end, function()
+            if not TA.db then return end
+            TA.db.bagTriageOverlay = (TA.db.bagTriageOverlay == false)
+            if TA.BagTriage and TA.BagTriage.QueueRefresh then
+                pcall(TA.BagTriage.QueueRefresh, TA.BagTriage)
+            end
+        end)
+
+        y = y - 8
+    end
 
     -- Forever gear suggestions. The module file is Forever's TOC only, so
     -- this section does not draw on a client that never registered ForeverGear.

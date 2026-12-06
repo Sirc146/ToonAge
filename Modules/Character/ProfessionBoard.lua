@@ -368,9 +368,30 @@ function B:Render(content, side)
         return at
     end
 
+    local function DrawLegacyPerks(at)
+        local Leg = TA.Legacy
+        if not (Leg and type(Leg.HasPerk) == "function") then return at end
+        local active = {}
+        for _, name in ipairs({ "Bountiful Harvest", "Working Overtime", "Bartering", "Dedicated Study", "Performance Bonus", "Master Chef", "Luremaster" }) do
+            local ok, has, rank = pcall(Leg.HasPerk, Leg, name)
+            if ok and has then
+                active[#active + 1] = string.format("%s (%d)", name, tonumber(rank) or 1)
+            end
+        end
+        if #active == 0 then return at end
+        at = L:Paragraph(content, at,
+            "Active Legacy perks: " .. table.concat(active, " · "),
+            { color = L.C_DIM, size = 9 })
+        return at
+    end
+
     local function finish(at)
+        at = DrawLegacyPerks(at)
         at = DrawProfessionPins(at)
         at = DrawGathering(at)
+        if TA.BagTriage and type(TA.BagTriage.DrawSummary) == "function" then
+            at = TA.BagTriage:DrawSummary(L, content, at)
+        end
         at = DrawLearned(content, at, cards)
         L:Finish(content, at)
     end

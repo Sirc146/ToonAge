@@ -64,6 +64,7 @@ Modules\Vanilla\WeaponSkill.lua
 Modules\Vanilla\RaceAdvisor.lua
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
+Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
 Modules\TBC\PetCare.lua
 
