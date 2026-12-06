@@ -23,6 +23,7 @@ CS.GCD_SPELL_ID = 61304   -- hidden "Global Cooldown" spell; checked by /ta spel
 
 CS.state = {
     inCombat = false,
+    restricted = false,
     health = 100,
     healthMax = 100,
     healthPct = 100,
@@ -1194,9 +1195,19 @@ end
 function CS:OnEvent(event, ...)
     if event == "PLAYER_REGEN_DISABLED" then
         self.state.inCombat = true
+        self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
         dirty = true
     elseif event == "PLAYER_REGEN_ENABLED" then
         self.state.inCombat = false
+        self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
+    elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
+        local _, state = ...
+        if type(state) == "number" and state > 0 then
+            self.state.restricted = true
+        else
+            self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
+        end
+        dirty = true
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         local unit = ...
         if unit == "player" then
@@ -1269,6 +1280,9 @@ function CS:Init()
 
     csFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     csFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- Midnight/Forever context-scoped restriction transition (encounter, M+, PvP).
+    -- Safe pcall: silently ignored on Classic/TBC/Mists clients without this event.
+    pcall(csFrame.RegisterEvent, csFrame, "ADDON_RESTRICTION_STATE_CHANGED")
     -- Filter high-frequency unit events at the C++ engine layer so 20-40 player
     -- raid/BG bursts do not wake Lua for party/raid/nameplate units.
     regUnit("UNIT_HEALTH", "player", "target")

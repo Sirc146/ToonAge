@@ -235,6 +235,36 @@ TA.projectId     = projectId
 TA.isClassic = TA.IsClassicFamily
 TA.isTBC     = TA.IsTBC
 
+--- True when the client reports an active Midnight/Forever combat or instance
+--- addon restriction (encounter, M+ keystone, PvP match, challenge mode) or
+--- secret aura/cooldown state. Always false on Classic Era / TBC / Mists.
+function TA.IsRestrictedContent()
+    local ra = _G.C_RestrictedActions
+    if type(ra) == "table" and type(ra.GetAddOnRestrictionState) == "function" then
+        local types = _G.Enum and _G.Enum.AddOnRestrictionType
+        if type(types) == "table" then
+            for _, rType in pairs(types) do
+                local ok, state = pcall(ra.GetAddOnRestrictionState, rType)
+                if ok and type(state) == "number" and state > 0 then
+                    return true
+                end
+            end
+        end
+    end
+    local sec = _G.C_Secrets
+    if type(sec) == "table" then
+        if type(sec.ShouldAurasBeSecret) == "function" then
+            local ok, v = pcall(sec.ShouldAurasBeSecret)
+            if ok and v == true then return true end
+        end
+        if type(sec.ShouldCooldownsBeSecret) == "function" then
+            local ok, v = pcall(sec.ShouldCooldownsBeSecret)
+            if ok and v == true then return true end
+        end
+    end
+    return false
+end
+
 --- Convenience predicate for modules/profiles: "is the running client one of
 --- these flavors?"  Usage: TA:IsFlavor("retail", "mists")
 --- @vararg string

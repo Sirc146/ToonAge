@@ -173,27 +173,34 @@ local function TakeRegion(parent, kind, layer)
     return r
 end
 
+function L:Acquire(kind, parent, build)
+    return AcquireFrame(kind, parent, build)
+end
+
 --- Give back everything the builders put on `pane`. Called by Core/UI.lua's
 --- RebuildChild before it clears the pane.
 function L:ReleasePane(pane)
     local used = pane and pane._laUsed
     if not used then return end
+    local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown() or false
     for i = #used, 1, -1 do
         local o = used[i]
         used[i] = nil
-        o:Hide()
-        o:ClearAllPoints()
-        if o._laKind then
-            o:SetParent(HOLDER)
-            local free = framePools[o._laKind]
-            if not free then free = {}; framePools[o._laKind] = free end
-            free[#free + 1] = o
-        elseif o._laRegion then
-            if o.SetText then o:SetText("") end
-            pane._laFree = pane._laFree or {}
-            local free = pane._laFree[o._laRegion]
-            if not free then free = {}; pane._laFree[o._laRegion] = free end
-            free[#free + 1] = o
+        if not (o._laSecure and inCombat) then
+            o:Hide()
+            o:ClearAllPoints()
+            if o._laKind then
+                o:SetParent(HOLDER)
+                local free = framePools[o._laKind]
+                if not free then free = {}; framePools[o._laKind] = free end
+                free[#free + 1] = o
+            elseif o._laRegion then
+                if o.SetText then o:SetText("") end
+                pane._laFree = pane._laFree or {}
+                local free = pane._laFree[o._laRegion]
+                if not free then free = {}; pane._laFree[o._laRegion] = free end
+                free[#free + 1] = o
+            end
         end
     end
 end
@@ -1211,7 +1218,8 @@ function L:CharacterSidebar(side)
         or SafeRead(UnitClass, "player") or ""
     local _, raceName
     if U and U.GetPlayerRace then
-        _, raceName = SafeRead(U.GetPlayerRace)
+        local ok, _, rn = pcall(function() return U.GetPlayerRace() end)
+        if ok then raceName = rn end
     else
         raceName = SafeRead(UnitRace, "player")
     end

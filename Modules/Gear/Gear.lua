@@ -1415,13 +1415,33 @@ function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, up
     end
 
     local function SButton(label, onClick)
-        local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        btn:SetSize(w - 6, 22)
+        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        btn:SetSize(w - 6, 24)
         btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
-        btn:SetText(label)
+        if TA._ApplyBackdrop then
+            TA._ApplyBackdrop(btn, 0.08, 0.14, 0.10, 0.96, 0.24, 0.62, 0.30, 0.88)
+        end
+        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetText(label)
+        fs:SetTextColor(0.86, 0.96, 0.86, 1)
+        fs:SetAllPoints(btn)
+        fs:SetJustifyH("CENTER")
+        btn:SetScript("OnEnter", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.12, 0.22, 0.14, 0.98, 1.00, 0.82, 0.00, 0.90)
+            end
+            fs:SetTextColor(1, 0.92, 0.55, 1)
+        end)
+        btn:SetScript("OnLeave", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.08, 0.14, 0.10, 0.96, 0.24, 0.62, 0.30, 0.88)
+            end
+            fs:SetTextColor(0.86, 0.96, 0.86, 1)
+        end)
         btn:SetScript("OnClick", onClick)
         table.insert(self.sideFrames, btn)
-        y = y - 28
+        y = y - 30
     end
 
     if isTarget then
