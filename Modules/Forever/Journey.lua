@@ -627,7 +627,9 @@ function J:OnEvent(event, ...)
         return
     end
     if event == "ZONE_CHANGED_NEW_AREA" then
-        if self._taxiAir then self:FinishFlight() else self:NoteZone() end
+        -- Multi-zone flight paths cross zone borders mid-air; wait for
+        -- PLAYER_CONTROL_GAINED to finish the flight instead of truncating it.
+        if not self._taxiAir then self:NoteZone() end
         return
     end
     if self._flightUnverified then return end

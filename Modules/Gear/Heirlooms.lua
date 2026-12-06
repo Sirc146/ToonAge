@@ -330,18 +330,25 @@ local function PlayerArmor()
 end
 
 local function Equippable(link, classID, subclassID)
-    if link and type(IsEquippableItem) == "function" then
-        local ok, yes = pcall(IsEquippableItem, link)
+    -- Always enforce armor-class matching first (IsEquippableItem only checks
+    -- whether an item is wearable gear, not whether this class wears Plate).
+    if classID ~= nil then
+        return M.CanWear(classID, subclassID, PlayerArmor())
+    end
+    local eqFn = (C_Item and C_Item.IsEquippableItem) or IsEquippableItem
+    if link and type(eqFn) == "function" then
+        local ok, yes = pcall(eqFn, link)
         if ok then return yes and true or false end
     end
     return M.CanWear(classID, subclassID, PlayerArmor())
 end
 
 local function Meta(linkOrID)
-    if type(GetItemInfoInstant) ~= "function" or not linkOrID then
+    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if type(fn) ~= "function" or not linkOrID then
         return nil, nil, nil, nil
     end
-    local ok, id, _, _, equipLoc, _, classID, subclassID = pcall(GetItemInfoInstant, linkOrID)
+    local ok, id, _, _, equipLoc, _, classID, subclassID = pcall(fn, linkOrID)
     if not ok then return nil, nil, nil, nil end
     return id, equipLoc, classID, subclassID
 end

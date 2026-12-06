@@ -34,8 +34,12 @@ function B.TrainerReminder(card, rank, max, playerLevel)
     if type(card.segments) == "table" and #card.segments > 1 then return nil end
 
     local name = tostring(card.name or "")
+    -- Mage-only Comprehension is a Forever scroll skill, not a Classic book/quest profession.
+    if name == "Comprehension" then return nil end
     local isGather = GATHERING_SET[name] == true
-    local isBookSec = SECONDARY_BOOK_SET[name] == true or card.secondary == true
+    local isBookSec = SECONDARY_BOOK_SET[name] == true
+    local isMists = (TA.IsMists or TA.flavor == "mists")
+    local isTBC = (TA.IsTBC or TA.flavor == "tbc")
     local lv = tonumber(playerLevel)
     local nextTier, nextCap, openAt, reqLv, how
 
@@ -46,19 +50,31 @@ function B.TrainerReminder(card, rank, max, playerLevel)
     elseif max == 150 then
         nextTier, nextCap, openAt = "Expert", 225, 125
         reqLv = isGather and 10 or 20
-        how = isBookSec
+        how = (isBookSec and not isMists)
             and ("Buy the Expert " .. name .. " book from a vendor")
             or ("Visit an Expert " .. name .. " trainer")
     elseif max == 225 then
         nextTier, nextCap, openAt = "Artisan", 300, 200
         reqLv = isGather and 25 or 35
-        how = isBookSec
+        how = (isBookSec and not isMists)
             and ("Complete the Artisan " .. name .. " quest (Lv 35)")
             or ("Visit an Artisan " .. name .. " trainer")
-    elseif max == 300 and (TA.IsTBC or TA.flavor == "tbc") then
+    elseif max == 300 and (isTBC or isMists) then
         nextTier, nextCap, openAt = "Master", 375, 275
-        reqLv = isGather and 50 or 50
-        how = "Visit an Outland Master " .. name .. " trainer"
+        reqLv = 50
+        how = isMists and ("Visit a " .. name .. " trainer") or ("Visit an Outland Master " .. name .. " trainer")
+    elseif max == 375 and isMists then
+        nextTier, nextCap, openAt = "Grand Master", 450, 350
+        reqLv = 65
+        how = "Visit a " .. name .. " trainer"
+    elseif max == 450 and isMists then
+        nextTier, nextCap, openAt = "Illustrious", 525, 425
+        reqLv = 75
+        how = "Visit a " .. name .. " trainer"
+    elseif max == 525 and isMists then
+        nextTier, nextCap, openAt = "Zen Master", 600, 500
+        reqLv = 80
+        how = "Visit a Pandaria " .. name .. " trainer"
     else
         return nil
     end
@@ -183,14 +199,19 @@ function B.TierLabel(card, rank, max)
         end
         return (m > 0 and r > 0) and "Active" or "Skilled"
     end
+    local flavorMax = (TA.IsMists or TA.flavor == "mists") and 600
+        or ((TA.IsTBC or TA.flavor == "tbc") and 375 or 300)
     if m > 0 and r >= m then
-        return (m < 300) and "CAPPED" or "Max"
+        return (m < flavorMax) and "CAPPED" or "Max"
     end
     if m <= 75 then return "Apprentice" end
     if m <= 150 then return "Journeyman" end
     if m <= 225 then return "Expert" end
     if m <= 300 then return "Artisan" end
     if m <= 375 then return "Master" end
+    if m <= 450 then return "Grand Master" end
+    if m <= 525 then return "Illustrious" end
+    if m <= 600 then return "Zen Master" end
     return "Skilled"
 end
 
@@ -782,8 +803,10 @@ function DrawLearned(content, y, cards)
     return y
 end
 
+B.Events = { "SKILL_LINES_CHANGED" }
+
 function B:OnEvent(event)
     if event ~= "SKILL_LINES_CHANGED" then return end
     if not (TA.UI and TA.UI.activeTab == "professions" and TA.UI.contentChild) then return end
-    self:Render(TA.UI.contentChild, TA.UI.sideChild)
+    if TA.QueueUIRefresh then TA:QueueUIRefresh(event) else self:Render(TA.UI.contentChild, TA.UI.sideChild) end
 end

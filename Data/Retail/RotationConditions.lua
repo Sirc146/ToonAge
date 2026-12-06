@@ -59,9 +59,9 @@ end
 
 function C.And(...)
     local fns = { ... }
-    return Tag(function(s)
+    return Tag(function(s, entry)
         for i = 1, #fns do
-            if not fns[i](s) then
+            if not fns[i](s, entry) then
                 return false
             end
         end
@@ -71,9 +71,9 @@ end
 
 function C.Or(...)
     local fns = { ... }
-    return Tag(function(s)
+    return Tag(function(s, entry)
         for i = 1, #fns do
-            if fns[i](s) then
+            if fns[i](s, entry) then
                 return true
             end
         end
@@ -82,8 +82,8 @@ function C.Or(...)
 end
 
 function C.Not(fn)
-    return Tag(function(s)
-        return not fn(s)
+    return Tag(function(s, entry)
+        return not fn(s, entry)
     end, { kind = "Not", children = { fn } })
 end
 
@@ -287,7 +287,8 @@ function C.ExecuteOrProc(pct)
         local id = entry and entry.spellID
         if id and C_Spell and C_Spell.IsSpellUsable then
             local ok, usable = pcall(C_Spell.IsSpellUsable, id)
-            if ok and usable then
+            local isSec = TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(usable)
+            if ok and not isSec and usable then
                 return true
             end
         end
@@ -349,6 +350,9 @@ function C.Usable()
         local id = entry and entry.spellID
         if id and C_Spell and C_Spell.IsSpellUsable then
             local ok, usable = pcall(C_Spell.IsSpellUsable, id)
+            if ok and TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(usable) then
+                return true
+            end
             return ok and usable and true or false
         end
         return true

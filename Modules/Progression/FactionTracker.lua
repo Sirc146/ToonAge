@@ -751,11 +751,6 @@ function FT:Render(content, side)
     end
 
     y = L:SectionHeader(content, y, "Reputation", subtitle)
-    if FT.Family() == "forever" then
-        y = L:Paragraph(content, y,
-            "Reputation reads are unverified until Harvest probes them.",
-            { color = L.C_DIM })
-    end
     if not list then
         local missing = FT.Family() == "forever"
             and "This client did not return a faction list."
@@ -914,8 +909,8 @@ function FT:Render(content, side)
             local showRunBtn = true
             if isRetailCurated then
                 local route = FT.RouteID(faction)
-                local QT = TA.GetModule and TA:GetModule("QuestTracker")
-                showRunBtn = (QT and type(QT.guides) == "table" and route and QT.guides[route] ~= nil) and true or false
+                local g = route and TA.Guides and TA.Guides[route]
+                showRunBtn = (type(g) == "table" and type(g.steps) == "table" and #g.steps > 0)
             end
             if showRunBtn then
                 local captured = faction
@@ -954,4 +949,12 @@ function FT:Render(content, side)
         end
     end
     L:Finish(content, y)
+end
+
+FT.Events = { "UPDATE_FACTION" }
+
+function FT:OnEvent(event)
+    if event == "UPDATE_FACTION" and TA.QueueUIRefresh then
+        TA:QueueUIRefresh(event)
+    end
 end

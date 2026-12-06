@@ -1009,16 +1009,18 @@ function U.GetProfessions()
     local ok, p1, p2, p3, p4, p5, p6 = pcall(GetProfessions)
     if not ok then return profs end
     if type(GetProfessionInfo) ~= "function" then return profs end
-    for _, profIndex in ipairs({p1, p2, p3, p4, p5, p6}) do
+    local raw = { p1, p2, p3, p4, p5, p6 }
+    for i = 1, 6 do
+        local profIndex = raw[i]
         if profIndex then
             local name, icon, rank, maxRank, _, _, skillLine = GetProfessionInfo(profIndex)
             if name then
                 table.insert(profs, {
-                    index    = profIndex,
-                    name     = name,
-                    icon     = icon,
-                    rank     = rank,
-                    maxRank  = maxRank,
+                    index     = profIndex,
+                    name      = name,
+                    icon      = icon,
+                    rank      = rank,
+                    maxRank   = maxRank,
                     skillLine = skillLine,
                 })
             end

@@ -51,10 +51,12 @@ end
 --- Check if a quest is flagged as completed (ever turned in on this character).
 local function IsQuestDone(questID)
     if not questID then return false end
-    -- IsQuestFlaggedCompleted exists in MoP Classic
-    if IsQuestFlaggedCompleted then
-        return IsQuestFlaggedCompleted(questID) == true
-            or IsQuestFlaggedCompleted(questID) == 1
+    if C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
+        return C_QuestLog.IsQuestFlaggedCompleted(questID) == true
+    end
+    if type(IsQuestFlaggedCompleted) == "function" then
+        local v = IsQuestFlaggedCompleted(questID)
+        return v == true or v == 1
     end
     return false
 end
@@ -70,9 +72,9 @@ local function IsReadyForTurnIn(questID)
     local idx = GetLogIndexForQuestID(questID)
     if not idx then return false end
     SelectQuestLogEntry(idx)
-    -- In MoP, GetQuestLogTitle's 7th return (isComplete) indicates turn-in ready
+    -- In MoP, GetQuestLogTitle's 6th return isComplete is 1 when complete, -1 when failed.
     local _, _, _, _, _, isComplete = GetQuestLogTitle(idx)
-    if isComplete and isComplete ~= 0 then return true end
+    if isComplete == 1 or isComplete == true then return true end
     -- Fallback: IsQuestComplete may exist
     if IsQuestComplete and IsQuestComplete(questID) then return true end
     return false
@@ -829,105 +831,30 @@ end
 function QT:UpdateWindow()
     if not self.window then return end
     local win = self.window
-
-    -- Clear existing content
-    if win.lines then
-        for _, line in ipairs(win.lines) do line:Hide() end
-    end
-    win.lines = win.lines or {}
-
-    -- Show current step info
     local guide = TA.Guides and TA.Guides[self.guideID]
     if not guide then
-        -- No guide active — show a placeholder
-        if not win.placeholder then
-            win.placeholder = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            win.placeholder:SetPoint("CENTER")
-            win.placeholder:SetText("No guide active.\nNo Mists of Pandaria leveling guides are bundled yet — /ta guides lists any you import.")
-            win.placeholder:SetTextColor(0.6, 0.6, 0.6)
+        if win.guideTitleF then win.guideTitleF:SetText("ToonAge Guide") end
+        if win.stepNumF then win.stepNumF:SetText("") end
+        if win.stepTextF then
+            win.stepTextF:SetText("No guide active. Use Auto-Select Guide in Settings or /ta guides.")
         end
-        if win.placeholder then win.placeholder:Show() end
+        if win.questStatusF then win.questStatusF:SetText("") end
+        if win._stepRing then win._stepRing:Hide() end
         return
     end
-
-    if win.placeholder then win.placeholder:Hide() end
-
-    local step = guide.steps and guide.steps[self.stepIdx]
-    if not step then return end
-
-    -- Show step text
-    if not win.stepText then
-        win.stepText = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        win.stepText:SetPoint("TOPLEFT", 10, -10)
-        win.stepText:SetPoint("RIGHT", -10, 0)
-        win.stepText:SetWordWrap(true)
+    local total = (guide.steps and #guide.steps) or 0
+    local idx = math.max(1, math.min(self.stepIdx or 1, math.max(total, 1)))
+    self.stepIdx = idx
+    local step = guide.steps and guide.steps[idx]
+    if win.guideTitleF then win.guideTitleF:SetText(guide.title or "Active Guide") end
+    if win.stepNumF then win.stepNumF:SetText(string.format("Step %d / %d", idx, total)) end
+    if win.stepBadgeF then win.stepBadgeF:SetText(step and step.type and tostring(step.type):upper() or "STEP") end
+    if win.stepTextF then win.stepTextF:SetText(step and step.text or "") end
+    if win.questStatusF then
+        local st = step and step.questID and self:GetQuestStatus(step.questID) or ""
+        win.questStatusF:SetText(st ~= "" and ("Status: " .. st) or "")
     end
-    win.stepText:SetText(step.text or "")
-    win.stepText:Show()
-end
-
---- Check if the player is close enough to auto-advance the current step.
-function QT:CheckProximityAdvance()
-    -- Stub: proximity auto-advance requires coord data in the guide.
-    -- When guides have real coords this will check player distance to step coord.
-end
-
---- Show a brief toast notification (e.g. "Step complete!").
-function QT:ShowToast(msg)
-    if msg then
-        TA:Print(TA.LOG.INFO, "Guide", tostring(msg))
-    end
-end
-
---- Toggle the tracker window visibility.
-function QT:ToggleWindow()
-    if not self.window then return end
-    if self.window:IsShown() then
-        self.window:Hide()
-    else
-        self.window:Show()
-        self:UpdateWindow()
-    end
-end
-
--- ══════════════════════════════════════════════════════════════════════════════
--- ── STUB METHODS — minimal implementations to prevent nil crashes ─────────────
--- ══════════════════════════════════════════════════════════════════════════════
-
-function QT:UpdateWindow()
-    if not self.window then return end
-    local win = self.window
-    if win.lines then
-        for _, line in ipairs(win.lines) do line:Hide() end
-    end
-    win.lines = win.lines or {}
-
-    local guide = TA.Guides and TA.Guides[self.guideID]
-    if not guide then
-        if not win.placeholder then
-            win.placeholder = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            win.placeholder:SetPoint("CENTER")
-            win.placeholder:SetText("No guide active.\nNo Mists of Pandaria leveling guides are bundled yet — /ta guides lists any you import.")
-            win.placeholder:SetTextColor(0.6, 0.6, 0.6)
-        end
-        if win.placeholder then win.placeholder:Show() end
-        return
-    end
-    if win.placeholder then win.placeholder:Hide() end
-
-    local step = guide.steps and guide.steps[self.stepIdx]
-    if not step then return end
-
-    if not win.stepText then
-        win.stepText = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        win.stepText:SetPoint("TOPLEFT", 10, -10)
-        win.stepText:SetPoint("RIGHT", -28, 0)
-        win.stepText:SetWordWrap(true)
-    end
-    win.stepText:SetText(step.text or "")
-    win.stepText:Show()
-
-    if not win._stepRing then
+    if not win._stepRing and TA.Utils and TA.Utils.TEX_RING then
         local ring = CreateFrame("Frame", nil, win)
         ring:SetSize(14, 14)
         ring:SetPoint("TOPRIGHT", -8, -10)
@@ -945,15 +872,27 @@ function QT:UpdateWindow()
         ring:Hide()
         win._stepRing = ring
     end
-    if TA.Utils.CoordsEstimated(step, guide) then
-        win._stepRing:Show()
-    else
-        win._stepRing:Hide()
+    if win._stepRing and step and TA.Utils and TA.Utils.CoordsEstimated then
+        if TA.Utils.CoordsEstimated(step, guide) then win._stepRing:Show() else win._stepRing:Hide() end
     end
 end
 
+function QT:PrevStep()
+    if not (self.guideID and TA.Guides and TA.Guides[self.guideID]) then return end
+    self.stepIdx = math.max(1, (self.stepIdx or 1) - 1)
+    if self.SaveState then self:SaveState() end
+    self:UpdateWindow()
+end
+
+function QT:NextStep()
+    local guide = self.guideID and TA.Guides and TA.Guides[self.guideID]
+    if not (guide and guide.steps) then return end
+    self.stepIdx = math.min(#guide.steps, (self.stepIdx or 1) + 1)
+    if self.SaveState then self:SaveState() end
+    self:UpdateWindow()
+end
+
 function QT:CheckProximityAdvance()
-    -- Stub: requires real coords in guides to function
 end
 
 function QT:ShowToast(msg)
@@ -964,13 +903,21 @@ end
 
 function QT:ToggleWindow()
     if not self.window then return end
-    if self.window:IsShown() then
-        self.window:Hide()
-    else
+    local show = not self.window:IsShown()
+    if show then
         self.window:Show()
         self:UpdateWindow()
+    else
+        self.window:Hide()
+    end
+    if TA.charDB and TA.charDB.tracker then
+        TA.charDB.tracker.visible = show
     end
 end
+
+QT.SlashCommands = {
+    tracker = function(self) self:ToggleWindow() end,
+}
 
 -- ── Render (Guide tab in the ToonAge panel) ───────────────────────────────────
 function QT:Render(content, sidebar)

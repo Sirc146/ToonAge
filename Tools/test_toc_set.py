@@ -65,7 +65,6 @@ FOREVER_MODULES = [
     "Modules/Infrastructure/ErrorLog.lua",
     "Modules/Infrastructure/Settings.lua",
     "Modules/Infrastructure/AddonBridge.lua",
-    "Modules/Infrastructure/VersionCheck.lua",
     "Modules/Infrastructure/ContextAction.lua",
     "Modules/Infrastructure/RotationLists.lua",
     "Modules/Infrastructure/ChatCopy.lua",

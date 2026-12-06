@@ -304,7 +304,7 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
             local dy = cy - playerY
             local dist = math.sqrt(dx * dx + dy * dy)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
 
             local maxNorm = 0.15
             local normDist = math.min(dist / maxNorm, 1.0)

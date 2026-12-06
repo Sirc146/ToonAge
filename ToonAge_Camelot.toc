@@ -144,7 +144,6 @@ Modules\Infrastructure\ErrorLog.lua
 Modules\Infrastructure\Settings.lua
 # Detect other addons and coexist. No reskin.
 Modules\Infrastructure\AddonBridge.lua
-Modules\Infrastructure\VersionCheck.lua
 # Shared spell/item button. Nothing on this client offers a candidate yet.
 Modules\Infrastructure\ContextAction.lua
 Modules\Infrastructure\RotationLists.lua

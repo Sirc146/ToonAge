@@ -27,7 +27,7 @@ local function SlotCount(bag, slot)
     if not _GetContainerItemInfo then
         return 0
     end
-    if C_Container then
+    if C_Container and C_Container.GetContainerItemInfo then
         local info = _GetContainerItemInfo(bag, slot)
         return (info and info.stackCount) or 0
     end

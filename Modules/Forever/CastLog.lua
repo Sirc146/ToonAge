@@ -350,7 +350,9 @@ local function RenderCoach(content, y, s)
         y = L:Bullet(content, y, (VERDICT_COLOUR[ln[2]] or "") .. ln[1] .. "|r")
     end
     local extras = {}
-    for n, c in pairs(a.extra) do extras[#extras + 1] = string.format("%s (%d fights)", n, c) end
+    for n, c in pairs(a.extra) do
+        extras[#extras + 1] = string.format("%s (%d %s)", n, c, c == 1 and "cast" or "casts")
+    end
     table.sort(extras)
     if #extras > 0 then
         y = L:Paragraph(content, y, "Not in the guide's priority -- worth checking if it earns its "
@@ -505,10 +507,17 @@ function M:Init()
         elseif event == "UNIT_SPELLCAST_START" then
             castBegan = GetTime()
         elseif event == "UNIT_SPELLCAST_STOP"
-            or event == "UNIT_SPELLCAST_INTERRUPTED"
-            or event == "UNIT_SPELLCAST_FAILED" then
+            or event == "UNIT_SPELLCAST_INTERRUPTED" then
             AddActive(castBegan)
             castBegan = nil
+        elseif event == "UNIT_SPELLCAST_FAILED" then
+            -- Pressing a key during an ongoing cast fires FAILED; only stop
+            -- active-time tracking if the player is no longer casting.
+            local stillCasting = (type(UnitCastingInfo) == "function") and (UnitCastingInfo("player") ~= nil)
+            if not stillCasting then
+                AddActive(castBegan)
+                castBegan = nil
+            end
         elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
             channelBegan = GetTime()
         elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then

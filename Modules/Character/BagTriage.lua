@@ -245,8 +245,10 @@ function BT:PlayerProfessions()
     end
     -- Fallback when ProfessionSkills hasn't collected yet
     if not next(profs) and type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
-        local slots = { Try(GetProfessions) }
-        for _, idx in ipairs(slots) do
+        local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+        local slots = { p1, p2, p3, p4, p5, p6 }
+        for i = 1, 6 do
+            local idx = slots[i]
             if idx then
                 local name, _, rank = Try(GetProfessionInfo, idx)
                 if type(name) == "string" and name ~= "" then

@@ -422,7 +422,7 @@ function DP:Init()
 end
 
 DP.SlashCommands = {
-    dpins = function(arg)
+    dpins = function(self, arg)
         local a = type(arg) == "string" and string.lower(arg:gsub("^%s+", ""):gsub("%s+$", "")) or ""
         local mode
         if a == "all" or a == "active" or a == "off" then

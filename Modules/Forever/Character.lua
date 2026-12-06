@@ -630,33 +630,28 @@ local function RenderProfessions(content, y)
     -- Everything else is labelled with the name the CLIENT gives for that
     -- skill line, which is right whatever order this game returns them in and
     -- in whatever language the player runs.
-    local slots = { Try(GetProfessions) }
-    if #slots == 0 then return y end
+    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+    local slots = { p1, p2, p3, p4, p5, p6 }
+    local hasAny = false
+    for i = 1, 6 do if slots[i] then hasAny = true; break end end
+    if not hasAny then return y end
 
     y = L:SectionHeader(content, y, "Professions")
     local printed = {}
-    for i, slot in ipairs(slots) do
+    for i = 1, 6 do
+        local slot = slots[i]
         if slot then
             local name, _, rank, maxRank = Try(GetProfessionInfo, slot)
             rank, maxRank = Num(rank), Num(maxRank)
-            local label
-            if i <= 2 then
-                label = (i == 1) and "First Profession" or "Second Profession"
-            else
-                label = "Secondary"
-            end
+            local slotRole = (i == 1) and "First Profession" or ((i == 2) and "Second Profession" or "Secondary")
             printed[tostring(name or "")] = true
-            -- A profession HAS a real denominator -- the client reports the cap
-            -- for the skill -- so this is a true progress bar, not a scaled
-            -- comparison. Coloured per profession where the name is one we know;
-            -- an unrecognised or localised name falls back to neutral rather
-            -- than to a wrong colour.
             y = L:StatBar(content, y, {
                 label = tostring(name or ("Slot " .. i)),
                 value = rank,
                 scale = maxRank,
                 color = L:ProfessionColor(name),
                 text  = string.format("%s / %s", Show(rank), Show(maxRank)),
+                note  = slotRole,
             })
         end
     end
@@ -710,16 +705,6 @@ local function RenderSkills(content, y, professionNames)
 end
 
 local function RenderFooter(content, y)
-    y = L:SectionHeader(content, y, "Not here yet")
-    y = L:Paragraph(content, y,
-        "Gear scoring, rotations, talents and profession advice need numbers "
-        .. "researched for this game specifically. Vanilla's are close but not "
-        .. "identical, and Midnight's are wrong outright, so ToonAge shows you "
-        .. "what your character IS and stays quiet about what to do until those "
-        .. "numbers exist.")
-    y = L:Paragraph(content, y,
-        "Anything reading n/a means this client did not answer that call — worth "
-        .. "reporting, since it maps what the API actually exposes here.")
     return y
 end
 

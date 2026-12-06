@@ -146,7 +146,7 @@ end
 --- Build the report lines. @return lines, actionable count
 function M:Build()
     local s, key = Store(), CharKey()
-    local prev = s and key and s[key]
+    local prev = self._loginSnap or (s and key and s[key])
     local level = tonumber(Plain(Try(UnitLevel, "player")))
     local name = Plain(Try(UnitName, "player")) or "this character"
     local lines, n = {}, 0
@@ -329,6 +329,9 @@ function M:Init()
     if not TA.IsForever then self._disabled = true return end
     local s, key = Store(), CharKey()
     local prev = s and key and s[key]
+    -- Preserve the login snapshot in memory for the whole session so Now tab
+    -- and /ta since keep showing changes even after AutoCheck updates SavedVariables.
+    if prev then self._loginSnap = prev end
     local recent = prev and prev.at and time and (time() - prev.at) < RELOAD_WINDOW
     C_Timer.After(CHECK_DELAY, function()
         if recent then pcall(TakeSnapshot) else self:AutoCheck() end

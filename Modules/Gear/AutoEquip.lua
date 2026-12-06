@@ -156,18 +156,23 @@ local CLASS_ARMOUR = {
 -- Returns true if the item is a type this class can wear.
 -- jewellery (rings, necks, trinkets, cloaks) passes for everyone.
 local function ItemIsWearableByClass(itemLink, equipLoc)
-    -- Jewellery is universal
-    local jewellery = {
-        INVTYPE_FINGER=1, INVTYPE_TRINKET=1, INVTYPE_NECK=1,
-        INVTYPE_CLOAK=1, INVTYPE_HEAD=1, -- helms are class-agnostic for ilvl check
+    -- Non-armor slots (jewellery, cloaks, weapons, shields, off-hands, ranged)
+    -- bypass armor-type subtype matching (weapons use weapon proficiencies).
+    local nonArmorSlots = {
+        INVTYPE_FINGER = 1, INVTYPE_TRINKET = 1, INVTYPE_NECK = 1, INVTYPE_CLOAK = 1,
+        INVTYPE_WEAPON = 1, INVTYPE_2HWEAPON = 1, INVTYPE_WEAPONMAINHAND = 1,
+        INVTYPE_WEAPONOFFHAND = 1, INVTYPE_SHIELD = 1, INVTYPE_HOLDABLE = 1,
+        INVTYPE_RANGED = 1, INVTYPE_RANGEDRIGHT = 1,
     }
-    if jewellery[equipLoc] then return true end
+    if nonArmorSlots[equipLoc] then return true end
 
     local _, classFile = UnitClass("player")
     local allowed = CLASS_ARMOUR[classFile]
     if not allowed then return true end  -- unknown class: allow
 
-    local _, _, _, _, _, _, itemSubType = GetItemInfo(itemLink)
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if type(getInfo) ~= "function" then return true end
+    local _, _, _, _, _, _, itemSubType = getInfo(itemLink)
     if not itemSubType then return true end  -- cache miss: allow (will re-check on BAG_UPDATE_DELAYED)
 
     for _, a in ipairs(allowed) do

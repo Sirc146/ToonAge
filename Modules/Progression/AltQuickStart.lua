@@ -555,7 +555,12 @@ function AQS:PopulatePanel()
     if spec.level >= gear.maxLevel then
         local Weekly = TA:GetModule("Weekly")
         if Weekly and C_WeeklyRewards and C_WeeklyRewards.GetActivities then
-            local vaultTypes = { {1, "Dungeons"}, {2, "Raid"}, {3, "Delves"} }
+            local e = Enum and Enum.WeeklyRewardChestThresholdType
+            local vaultTypes = {
+                { (e and (e.Activities or e.MythicPlus)) or 1, "Dungeons" },
+                { (e and e.Raid) or 3, "Raid" },
+                { (e and e.World) or 6, "Delves" },
+            }
             local vaultDone = 0
             local vaultNeeded = nil
             for _, vt in ipairs(vaultTypes) do

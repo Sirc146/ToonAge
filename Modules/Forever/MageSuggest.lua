@@ -1093,24 +1093,26 @@ end
 function M:ApplyFrame()
     local frame = self._frame
     if not frame then return end
-    if InCombat() then
-        self._deferred = true
-        return
-    end
-    self._deferred = nil
-    if not self._placed and TA.db then
-        self._placed = true
-        local db = TA.db.mageSuggest
-        if db and type(db.point) == "string" and M.ValueKnown(db.x) and M.ValueKnown(db.y)
-            and type(db.x) == "number" and type(db.y) == "number" then
-            frame:ClearAllPoints()
-            frame:SetPoint(db.point, UIParent, db.rel or "CENTER", db.x, db.y)
+    -- ToonAgeMageSuggestFrame is a plain non-secure Frame (never inherits
+    -- SecureActionButtonTemplate), so Show/Hide works safely during combat.
+    if not InCombat() then
+        self._deferred = nil
+        if not self._placed and TA.db then
+            self._placed = true
+            local db = TA.db.mageSuggest
+            if db and type(db.point) == "string" and M.ValueKnown(db.x) and M.ValueKnown(db.y)
+                and type(db.x) == "number" and type(db.y) == "number" then
+                frame:ClearAllPoints()
+                frame:SetPoint(db.point, UIParent, db.rel or "CENTER", db.x, db.y)
+            end
         end
+        self:ApplyLock()
+    else
+        self._deferred = true
     end
-    self:ApplyLock()
     if self._wantShow then
         if frame.IsShown and not frame:IsShown() then frame:Show() end
-    else
+    elseif not InCombat() then
         if frame.IsShown and frame:IsShown() then frame:Hide() end
     end
 end
@@ -1404,24 +1406,31 @@ end
 M.SlashCommands = {
     hud = function(self, arg)
         local cmd = type(arg) == "string" and arg:lower():match("^%s*(%S+)") or ""
+        local function Say(msg)
+            if TA.Print and TA.LOG then
+                TA:Print(TA.LOG.OUTPUT, "HUD", msg)
+            elseif type(print) == "function" then
+                print("|cFFFFD100[ToonAge]|r " .. tostring(msg))
+            end
+        end
         if cmd == "lock" then
             local locked = self:ToggleLock()
-            if TA.Print then TA:Print("Combat Suggest HUD " .. (locked and "locked." or "unlocked.")) end
+            Say("Combat Suggest HUD " .. (locked and "locked." or "unlocked."))
         elseif cmd == "st" or cmd == "aoe" then
             local m = self:SetMode(cmd)
-            if TA.Print then TA:Print("Combat Suggest HUD mode: " .. (m == "aoe" and "AoE." or "Single Target.")) end
+            Say("Combat Suggest HUD mode: " .. (m == "aoe" and "AoE." or "Single Target."))
         elseif cmd == "reset" then
             self:ResetPosition()
-            if TA.Print then TA:Print("Combat Suggest HUD position reset.") end
+            Say("Combat Suggest HUD position reset.")
         elseif cmd == "on" then
             self:SetEnabled(true)
-            if TA.Print then TA:Print("Combat Suggest HUD enabled.") end
+            Say("Combat Suggest HUD enabled.")
         elseif cmd == "off" then
             self:SetEnabled(false)
-            if TA.Print then TA:Print("Combat Suggest HUD hidden.") end
+            Say("Combat Suggest HUD hidden.")
         else
             local on = self:ToggleEnabled()
-            if TA.Print then TA:Print("Combat Suggest HUD " .. (on and "enabled." or "hidden.")) end
+            Say("Combat Suggest HUD " .. (on and "enabled." or "hidden."))
         end
     end,
 }

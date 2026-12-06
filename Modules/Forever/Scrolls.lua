@@ -900,8 +900,9 @@ function M:Render(content, side)
     y = L:Divider(content, y)
     y = L:Paragraph(content, y,
         "Read from each item's own tooltip (its Classes: and Requires lines), not from a list, "
-        .. "so new scrolls classify correctly the first time you loot them. Hover any item for "
-        .. "the same answer on its tooltip.", { color = L.C_DIM })
+        .. "so new scrolls classify correctly the first time you loot them."
+        .. (self._tooltipOn and " Hover any item for the same answer on its tooltip." or ""),
+        { color = L.C_DIM })
     y = L:Paragraph(content, y,
         "\"For you\" uses Classic Era conversions -- 15 mana per Intellect, 10 health per "
         .. "Stamina, 2 or 1 attack power per Strength by class, Spirit / 4 (Mage, Priest) or / 5 "

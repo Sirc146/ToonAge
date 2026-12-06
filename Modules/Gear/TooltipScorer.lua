@@ -161,10 +161,12 @@ function TooltipScorer:EvaluateItem(tooltip, itemLink)
         return
     end
 
-    -- Get equip location
-    local ok, itemName, _, _, _, _, _, _, equipLoc = pcall(GetItemInfo, itemLink)
+    -- Get equip location (9th return of GetItemInfo; 8th is itemStackCount)
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if type(getInfo) ~= "function" then return end
+    local ok, itemName, _, _, _, _, _, _, _, equipLoc = pcall(getInfo, itemLink)
     if not ok then return end
-    if not equipLoc or equipLoc == "" then return end
+    if type(equipLoc) ~= "string" or equipLoc == "" then return end
 
     local slots = EQUIP_LOC_TO_SLOT[equipLoc]
     if not slots then return end

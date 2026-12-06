@@ -95,7 +95,7 @@ TA.Data.VanillaStats = {
                 ITEM_MOD_DODGE_RATING_SHORT = 8,
                 ITEM_MOD_PARRY_RATING_SHORT = 8,
                 ITEM_MOD_BLOCK_RATING_SHORT = 5,
-                ITEM_MOD_ARMOR_SHORT = 0.15,
+                RESISTANCE0_NAME = 0.15,
             },
         },
     },

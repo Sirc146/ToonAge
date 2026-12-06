@@ -62,6 +62,7 @@ end
 function PP:ScanAndCluster()
     wipe(self.clusters)
     if not next(self.objectiveCreatures) then
+        self:ShowClusterIndicators()
         return
     end
 
@@ -69,6 +70,7 @@ function PP:ScanAndCluster()
     local mobs = {} -- { { unit, name, x, y } }
     local playerMap = C_Map.GetBestMapForUnit("player")
     if not playerMap then
+        self:ShowClusterIndicators()
         return
     end
 
@@ -76,15 +78,10 @@ function PP:ScanAndCluster()
         local unit = "nameplate" .. i
         if UnitExists(unit) and not UnitIsDead(unit) and UnitCanAttack("player", unit) then
             local name = UnitName(unit)
-            -- UnitName can return a "secret" opaque value under WoW's execution-taint
-            -- sandboxing (nameplate scans run in a tainted context). Indexing/lower()'ing
-            -- such a value throws "attempt to index ... a secret string value" — pcall
-            -- catches that instead of erroring out ScanAndCluster every tick.
             local ok, lname = pcall(string.lower, name)
             if ok and lname and self.objectiveCreatures[lname] then
-                -- Get position relative to player (use nameplate position as proxy)
                 local plate = C_NamePlate.GetNamePlateForUnit(unit)
-                if plate then
+                if plate and not (plate.IsForbidden and plate:IsForbidden()) then
                     table.insert(mobs, { unit = unit, name = name, plate = plate })
                 end
             end
@@ -92,6 +89,7 @@ function PP:ScanAndCluster()
     end
 
     if #mobs < 2 then
+        self:ShowClusterIndicators()
         return
     end -- need at least 2 mobs to form a cluster
 
@@ -112,16 +110,18 @@ function PP:ScanAndCluster()
             -- use frame distance as a proxy
             local plateA = mob.plate
             local ax, ay = plateA:GetCenter()
-
-            for j = i + 1, #mobs do
-                if not assigned[j] and #cluster < MAX_PULL_SIZE then
-                    local plateB = mobs[j].plate
-                    local bx, by = plateB:GetCenter()
-                    -- Screen distance in pixels — roughly correlates with world distance
-                    local screenDist = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
-                    if screenDist < 200 then -- ~200px = roughly CLUSTER_RANGE at normal zoom
-                        table.insert(cluster, mobs[j])
-                        assigned[j] = true
+            if ax and ay then
+                for j = i + 1, #mobs do
+                    if not assigned[j] and #cluster < MAX_PULL_SIZE then
+                        local plateB = mobs[j].plate
+                        local bx, by = plateB:GetCenter()
+                        if bx and by then
+                            local screenDist = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+                            if screenDist < 200 then
+                                table.insert(cluster, mobs[j])
+                                assigned[j] = true
+                            end
+                        end
                     end
                 end
             end
@@ -148,33 +148,34 @@ function PP:ShowClusterIndicators()
 
     for i, cluster in ipairs(self.clusters) do
         if #cluster >= 2 then
-            -- Show "Pull x3" indicator on the first mob's nameplate
             local plate = cluster[1].plate
-            local ind = self._indicators[i]
+            if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+                local ind = self._indicators[i]
 
-            if not ind then
-                ind = CreateFrame("Frame", nil, UIParent)
-                ind:SetSize(40, 16)
-                ind:SetFrameStrata("HIGH")
+                if not ind then
+                    ind = CreateFrame("Frame", nil, UIParent)
+                    ind:SetSize(40, 16)
+                    ind:SetFrameStrata("HIGH")
 
-                local bg = ind:CreateTexture(nil, "BACKGROUND")
-                bg:SetAllPoints()
-                bg:SetColorTexture(PULL_COLOR[1], PULL_COLOR[2], PULL_COLOR[3], 0.7)
+                    local bg = ind:CreateTexture(nil, "BACKGROUND")
+                    bg:SetAllPoints()
+                    bg:SetColorTexture(PULL_COLOR[1], PULL_COLOR[2], PULL_COLOR[3], 0.7)
 
-                local text = ind:CreateFontString(nil, "OVERLAY")
-                text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-                text:SetAllPoints()
-                text:SetJustifyH("CENTER")
-                ind.text = text
+                    local text = ind:CreateFontString(nil, "OVERLAY")
+                    text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                    text:SetAllPoints()
+                    text:SetJustifyH("CENTER")
+                    ind.text = text
 
-                self._indicators[i] = ind
+                    self._indicators[i] = ind
+                end
+
+                ind:SetParent(plate)
+                ind:ClearAllPoints()
+                ind:SetPoint("TOP", plate, "TOP", 0, 18)
+                ind.text:SetText(string.format(("|cFF1EBCFF" .. ToonAge.Utils.Glyph("swords", "1EBCFF") .. " Pull %d|r"), #cluster))
+                ind:Show()
             end
-
-            ind:SetParent(plate)
-            ind:ClearAllPoints()
-            ind:SetPoint("TOP", plate, "TOP", 0, 18)
-            ind.text:SetText(string.format(("|cFF1EBCFF" .. ToonAge.Utils.Glyph("swords", "1EBCFF") .. " Pull %d|r"), #cluster))
-            ind:Show()
         end
     end
 end

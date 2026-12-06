@@ -162,6 +162,11 @@ local function HeroNodes(specNode)
     return heroes
 end
 
+local SPEC_ALIAS = {
+    feralcombat = "feral",
+    guardian    = "feral",
+}
+
 local function SpecNode(classNode, specName)
     if type(classNode) ~= "table" then return nil, nil end
     if specName then
@@ -170,6 +175,15 @@ local function SpecNode(classNode, specName)
             if type(key) == "string" and type(node) == "table" and not SKIP_KEY[key]
                 and Soft(key) == want then
                 return node, key
+            end
+        end
+        local alias = SPEC_ALIAS[want]
+        if alias then
+            for key, node in pairs(classNode) do
+                if type(key) == "string" and type(node) == "table" and not SKIP_KEY[key]
+                    and Soft(key) == alias then
+                    return node, key
+                end
             end
         end
         return nil, nil

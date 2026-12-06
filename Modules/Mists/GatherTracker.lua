@@ -148,7 +148,7 @@ function GatherTracker:UpdateDotsOnNavHud()
             local dy = node.y - playerY
             local dist = math.sqrt(dSq)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
 
             local normDist = math.min(dist / DISPLAY_RANGE, 1.0)
             local hudDist  = normDist * hudRadius * 0.85

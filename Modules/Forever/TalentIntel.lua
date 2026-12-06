@@ -178,8 +178,8 @@ function TI.FilterInfo(filterKey, nodes, descByID)
             local d = (type(descByID) == "table" and descByID[n.id]) or n.desc or ""
             if TI.NodeMatchesFilter(n, d, filterKey) then
                 matchCount = matchCount + 1
-                local cur = tonumber(n.ranksPurchased) or 0
-                local mx  = tonumber(n.maxRanks) or 1
+                local cur = tonumber(n.rank or n.ranksPurchased) or 0
+                local mx  = tonumber(n.max or n.maxRanks) or 1
                 if cur < mx then
                     unmaxedCount = unmaxedCount + 1
                     if not firstUnmaxed

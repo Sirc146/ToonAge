@@ -149,9 +149,17 @@ function M:Render(content, side)
         if nTabs > 0 then
             local parts = {}
             for i = 1, nTabs do
-                local tName, _, pts = Try(GetTalentTabInfo, i)
+                -- Classic 1.15.x returns (id, name, desc, icon, pointsSpent, ...);
+                -- older 3-return shape returns (name, icon, pointsSpent).
+                local a, b, c, _, e = Try(GetTalentTabInfo, i)
+                local tName, pts
+                if type(a) == "number" and type(b) == "string" then
+                    tName, pts = b, tonumber(e) or 0
+                elseif type(a) == "string" then
+                    tName, pts = a, tonumber(c) or 0
+                end
                 if type(tName) == "string" then
-                    parts[#parts + 1] = string.format("%s %d", tName, tonumber(pts) or 0)
+                    parts[#parts + 1] = string.format("%s %d", tName, pts)
                 end
             end
             if #parts > 0 then

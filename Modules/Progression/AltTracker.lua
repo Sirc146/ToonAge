@@ -68,7 +68,12 @@ function AltTracker:SnapshotCurrentCharacter()
 
     -- Auto-detect vault progress
     if C_WeeklyRewards and C_WeeklyRewards.GetActivities then
-        local actTypes = { 1, 2, 3 }  -- dungeon, raid, world
+        local e = Enum and Enum.WeeklyRewardChestThresholdType
+        local actTypes = {
+            (e and (e.Activities or e.MythicPlus)) or 1,
+            (e and e.Raid) or 3,
+            (e and e.World) or 6,
+        }
         local taskIDs  = { "vault_dungeons", "vault_raid", "vault_world" }
         for i, typeID in ipairs(actTypes) do
             local ok, activities = pcall(C_WeeklyRewards.GetActivities, typeID)

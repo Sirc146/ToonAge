@@ -404,7 +404,8 @@ function B:GuideDeferEnabled(key)
 end
 
 function B:ToggleGuideDefer(key)
-    if not (TA.charDB and TA.charDB.tracker) then return false end
+    if not TA.charDB then return false end
+    TA.charDB.tracker = TA.charDB.tracker or {}
     local on = not (TA.charDB.tracker[key] == false)
     TA.charDB.tracker[key] = not on
     return true

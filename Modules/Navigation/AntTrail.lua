@@ -203,7 +203,7 @@ function AntTrail:PositionLine(line, x1, y1, x2, y2, parent)
     -- WoW doesn't support texture rotation directly on textures attached to frames,
     -- so we use SetRotation on the texture (available since 8.0)
     if line.SetRotation then
-        line:SetRotation(-angle)
+        line:SetRotation(angle)
     end
 end
 

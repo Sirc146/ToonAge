@@ -85,7 +85,7 @@ function Arrow.MapIDForZone(name)
         for id, n in pairs(Arrow.MAP_NAMES) do consider(id, n, 3) end
     end
     if C_Map and type(C_Map.GetMapInfo) == "function" then
-        for id = 1, 2500 do
+        for id = 1, 2700 do
             local ok, info = pcall(C_Map.GetMapInfo, id)
             if ok and type(info) == "table" then
                 consider(id, info.name, info.mapType)
@@ -255,9 +255,9 @@ end
 local function ResolveFacing(self, px, py, north, west)
     if type(GetPlayerFacing) == "function" then
         local ok, raw = pcall(GetPlayerFacing)
-        if ok and raw ~= nil then
-            local n = tonumber(tostring(raw))
-            if n then return n end
+        if ok and raw ~= nil and not (U.IsSecret and U.IsSecret(raw)) then
+            local nOk, n = pcall(function() return tonumber(tostring(raw)) end)
+            if nOk and n then return n end
         end
     end
     if north ~= nil and west ~= nil and self._lastNorth ~= nil and self._lastWest ~= nil then
@@ -329,7 +329,8 @@ local function GetEffectiveCoord(step)
             local ok, tasks = pcall(C_TaskQuest.GetQuestsForPlayerByMapID, currentMap)
             if ok and tasks then
                 for _, task in ipairs(tasks) do
-                    if task.questId == step.questID and task.x and task.y then
+                    local tid = task.questID or task.questId
+                    if tid == step.questID and task.x and task.y then
                         return currentMap, task.x, task.y
                     end
                 end
@@ -718,9 +719,14 @@ function Arrow:Tick(f)
     -- 12.0 PTR: GetXY() can return tainted "secret number" values.
     -- Force through tonumber(tostring()) to strip the secret flag.
     local rawPx, rawPy = pos:GetXY()
-    local px = tonumber(tostring(rawPx))
-    local py = tonumber(tostring(rawPy))
-    if not px or not py or (px == 0 and py == 0) then
+    if (U.IsSecret and (U.IsSecret(rawPx) or U.IsSecret(rawPy))) then
+        U.RevealWaypoint(f, false)
+        return
+    end
+    local okXY, px, py = pcall(function()
+        return tonumber(tostring(rawPx)), tonumber(tostring(rawPy))
+    end)
+    if not okXY or not px or not py or (px == 0 and py == 0) then
         U.RevealWaypoint(f, false)
         return
     end

@@ -45,12 +45,12 @@ if Enum and Enum.WeeklyRewardChestThresholdType then
     ACTIVITY_TYPE.DUNGEON = Enum.WeeklyRewardChestThresholdType.Activities
                          or Enum.WeeklyRewardChestThresholdType.MythicPlus
                          or 1
-    ACTIVITY_TYPE.RAID    = Enum.WeeklyRewardChestThresholdType.Raid    or 2
-    ACTIVITY_TYPE.WORLD   = Enum.WeeklyRewardChestThresholdType.World   or 3
+    ACTIVITY_TYPE.RAID    = Enum.WeeklyRewardChestThresholdType.Raid    or 3
+    ACTIVITY_TYPE.WORLD   = Enum.WeeklyRewardChestThresholdType.World   or 6
 else
     ACTIVITY_TYPE.DUNGEON = 1
-    ACTIVITY_TYPE.RAID    = 2
-    ACTIVITY_TYPE.WORLD   = 3
+    ACTIVITY_TYPE.RAID    = 3
+    ACTIVITY_TYPE.WORLD   = 6
 end
 
 -- ── Per-activity-type metadata ────────────────────────────────────────────────

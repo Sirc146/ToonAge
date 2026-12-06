@@ -840,7 +840,10 @@ end
 local function RenderTally(content, y, title, fn, hasHonorCurrency)
     local hk, arg2, arg3 = Try(fn)
     hk = Num(hk)
-    local honor = Num(arg3) or Num(arg2)
+    -- GetPVPLifetimeStats returns (hk, dk, highestRank) -- NOT Honor!
+    -- Only session/yesterday stats return Honor in arg2/arg3.
+    local isLifetime = (fn == GetPVPLifetimeStats)
+    local honor = isLifetime and nil or (Num(arg3) or Num(arg2))
     if hk == nil and honor == nil then return y, false end
 
     y = L:SectionHeader(content, y, title)

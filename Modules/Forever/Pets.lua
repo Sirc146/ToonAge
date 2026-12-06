@@ -171,7 +171,6 @@ M.Events = {
     "PET_UI_UPDATE",
     "UNIT_HAPPINESS",
     "PET_BAR_UPDATE",
-    "PLAYER_PET_CHANGED",
 }
 
 return M

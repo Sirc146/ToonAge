@@ -30,8 +30,8 @@ M.selectedKey = nil
 -- Exact same Media/frame textures as Modules/Forever/Talents.lua
 local FRAME_DIR = "Interface\\AddOns\\ToonAge\\Media\\frame\\"
 M.TEX = {
-    square      = FRAME_DIR .. "talent_frame_square.tga",
-    circle      = FRAME_DIR .. "talent_frame_circle.tga",
+    square      = FRAME_DIR .. "talent_square.tga",
+    circle      = FRAME_DIR .. "talent_circle.tga",
     badgeFill   = FRAME_DIR .. "talent_badge_fill.tga",
     badgeBorder = FRAME_DIR .. "talent_badge_border.tga",
     glow        = FRAME_DIR .. "talent_glow_circle.tga",
@@ -295,6 +295,7 @@ function M.DiscoverLive()
                         totalSpent = totalSpent + rank
 
                         local entryID = nInfo.activeEntry and not Secret(nInfo.activeEntry) and PlainNum(nInfo.activeEntry.entryID)
+                        local isChoice = (type(nInfo.entryIDs) == "table" and #nInfo.entryIDs > 1)
                         if not entryID and type(nInfo.entryIDs) == "table" then
                             entryID = PlainNum(nInfo.entryIDs[1])
                         end
@@ -307,13 +308,34 @@ function M.DiscoverLive()
                                 if type(dInfo) == "table" then
                                     spellID = PlainNum(dInfo.spellID)
                                     nName, icon = SpellNameAndIcon(spellID)
-                                    if not nName and not Secret(dInfo.overrideName) and type(dInfo.overrideName) == "string" then
+                                    if not Secret(dInfo.overrideName) and type(dInfo.overrideName) == "string" and dInfo.overrideName ~= "" then
                                         nName = dInfo.overrideName
                                     end
-                                    if not icon and not Secret(dInfo.overrideIcon) then
+                                    if not Secret(dInfo.overrideIcon) and dInfo.overrideIcon and dInfo.overrideIcon ~= 0 then
                                         icon = dInfo.overrideIcon
                                     end
-                                    desc = SpellDesc(spellID)
+                                    if not Secret(dInfo.overrideDescription) and type(dInfo.overrideDescription) == "string" and dInfo.overrideDescription ~= "" then
+                                        desc = dInfo.overrideDescription
+                                    else
+                                        desc = SpellDesc(spellID)
+                                    end
+                                end
+                            end
+                        end
+                        -- If still nameless/iconless on a choice node, probe remaining entries.
+                        if isChoice and (not icon or not nName) and type(ct.GetEntryInfo) == "function" then
+                            for ei = 2, #nInfo.entryIDs do
+                                local altID = PlainNum(nInfo.entryIDs[ei])
+                                local ae = altID and Try(ct.GetEntryInfo, best.configID, altID)
+                                local ad = type(ae) == "table" and PlainNum(ae.definitionID) and Try(ct.GetDefinitionInfo, PlainNum(ae.definitionID))
+                                if type(ad) == "table" then
+                                    local aSpell = PlainNum(ad.spellID)
+                                    local an, ai = SpellNameAndIcon(aSpell)
+                                    if not nName and an then nName = an end
+                                    if not icon and not Secret(ad.overrideIcon) and ad.overrideIcon and ad.overrideIcon ~= 0 then icon = ad.overrideIcon end
+                                    if not icon and ai then icon = ai end
+                                    if not desc then desc = SpellDesc(aSpell) end
+                                    if nName and icon then break end
                                 end
                             end
                         end
@@ -337,6 +359,7 @@ function M.DiscoverLive()
                             icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark",
                             rank = rank,
                             max = maxR,
+                            isChoice = isChoice,
                             canPurchase = (nInfo.canPurchaseRank == true),
                             posX = posX,
                             posY = posY,
@@ -617,7 +640,7 @@ local function PaintTile(btn, node, selected, presetMatch)
         or presetMatch and M.COLORS.preset
         or (node.canPurchase and M.COLORS.available or M.COLORS.locked)
 
-    btn.frame:SetTexture(M.TEX.square)
+    btn.frame:SetTexture(node.isChoice and M.TEX.circle or M.TEX.square)
     Tint(btn.frame, selected and accent or col, 1)
     btn.icon:SetTexture(node.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     if btn.icon.SetDesaturated then
@@ -654,6 +677,7 @@ local function EnsureDetailDock(parent)
         dock.title = dock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         dock.title:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
         dock.title:SetPoint("TOPLEFT", dock, "TOPLEFT", 12, -10)
+        dock.title:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -140, -10)
         dock.title:SetJustifyH("LEFT")
 
         dock.meta = dock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -663,9 +687,10 @@ local function EnsureDetailDock(parent)
 
         dock.desc = dock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         dock.desc:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "")
-        dock.desc:SetPoint("TOPLEFT", dock, "TOPLEFT", 12, -30)
-        dock.desc:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -12, -30)
+        dock.desc:SetPoint("TOPLEFT", dock, "TOPLEFT", 12, -28)
+        dock.desc:SetPoint("BOTTOMRIGHT", dock, "BOTTOMRIGHT", -12, 26)
         dock.desc:SetJustifyH("LEFT")
+        if dock.desc.SetJustifyV then dock.desc:SetJustifyV("TOP") end
         if dock.desc.SetWordWrap then dock.desc:SetWordWrap(true) end
 
         dock.links = dock:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -941,9 +966,19 @@ function M:Render(content, side)
 
     y = y - gridH - 8
 
+    -- If switching tree filter pills left M.selectedKey on a hidden tree,
+    -- select the first visible node so the Detail Dock stays in sync.
+    if not selectedNode and visibleTrees[1] and visibleTrees[1].nodes and visibleTrees[1].nodes[1] then
+        selectedNode = visibleTrees[1].nodes[1]
+        M.selectedKey = selectedNode.key
+        if allTiles[1] then
+            PaintTile(allTiles[1], selectedNode, true, allTiles[1]._presetMatch)
+        end
+    end
+
     -- Bottom Detail Dock (reused, matching Talents Detail Dock)
     local dock = EnsureDetailDock(content)
-    local dockH = 86
+    local dockH = 104
     dock:SetPoint("TOPLEFT", content, "TOPLEFT", pad, y)
     dock:SetSize(availW, dockH)
 

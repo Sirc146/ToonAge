@@ -1266,6 +1266,7 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         cName:SetPoint("TOPLEFT", curBox, "TOPLEFT", 8, -20)
         cx = cx + 122
     end
+    y = y - 44
     -- ── Dungeon Gear Suggestions ─────────────────────────────────────────────
     local DG = TA:GetModule("DungeonGear")
     if DG and DG.GetFormattedSuggestions then
@@ -1306,9 +1307,12 @@ end
 
 -- ── Target Grid ───────────────────────────────────────────────────────
 function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
-    local tName  = UnitName("target")
-    local _, tClass = UnitClass("target")
-    local tLevel = UnitLevel("target")
+    local rawName  = UnitName("target")
+    local _, rawClass = UnitClass("target")
+    local rawLevel = UnitLevel("target")
+    local tName  = (rawName ~= nil and not (U.IsSecret and U.IsSecret(rawName))) and tostring(rawName) or "Target"
+    local tClass = (rawClass ~= nil and not (U.IsSecret and U.IsSecret(rawClass))) and tostring(rawClass) or "UNKNOWN"
+    local tLevel = (U.SafeNum and U.SafeNum(rawLevel)) or tonumber(rawLevel) or 0
 
     local statText = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     statText:SetFont(STANDARD_TEXT_FONT, 12, "")
@@ -1493,7 +1497,8 @@ function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, up
         y = y - 4
         local isOk, auditStr = AuditItemEnchants(curLink, IsEnchantableSlot(slotID, curLink))
         SLabel(auditStr ~= "" and auditStr or "|cFF555555[OK] No enchant slot|r", 9)
-        local sock = AuditItemSockets(curLink, specID)
+        local activeSpecID = (U.GetPlayerSpec and U.GetPlayerSpec()) or nil
+        local sock = AuditItemSockets(curLink, activeSpecID)
         if sock.total > 0 then
             if sock.empty > 0 then
                 local typeStr = (#sock.types > 0) and (" (" .. table.concat(sock.types, ", ") .. ")") or ""

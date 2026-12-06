@@ -397,24 +397,6 @@ function Settings:Render(content, sidebar)
             end
         end)
 
-        y = MakeToggleRow(content, y, w, "Reduced motion (disable UI transitions)", function()
-            if TA.Theme and TA.Theme.IsReducedMotion then
-                return TA.Theme:IsReducedMotion()
-            end
-            return TA.db and TA.db.reducedMotion == true
-        end, function()
-            local cur = (TA.Theme and TA.Theme.IsReducedMotion and TA.Theme:IsReducedMotion())
-                or (TA.db and TA.db.reducedMotion == true)
-            if TA.ApplyTheme then
-                TA:ApplyTheme(nil, nil, not cur)
-            else
-                if TA.db then TA.db.reducedMotion = not cur end
-                if TA.Theme and TA.Theme.SetReducedMotion then
-                    TA.Theme:SetReducedMotion(not cur)
-                end
-            end
-        end)
-
         y = MakeSliderRow(content, y, w, "Background Opacity", 0.15, 1.00, 0.05,
             function() return (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00 end,
             function(v) if TA.SetBgOpacity then TA:SetBgOpacity(v) end end)
@@ -440,7 +422,11 @@ function Settings:Render(content, sidebar)
 
             y = MakeActionRow(content, y, w, "Clear waypoint", function()
                 local A = TA:GetModule("Arrow")
-                if A and A.ClearActiveWaypoint then A:ClearActiveWaypoint("settings") end
+                if A and A.ClearActiveWaypoint then
+                    A:ClearActiveWaypoint("settings")
+                elseif A and A.ClearWaypoint then
+                    A:ClearWaypoint()
+                end
             end)
         end
 
@@ -504,7 +490,7 @@ function Settings:Render(content, sidebar)
                 return TA.db and TA.db.modules and TA.db.modules.MapPins ~= false
             end, function()
                 if TA.db and TA.db.modules then
-                    TA.db.modules.MapPins = not TA.db.modules.MapPins
+                    TA.db.modules.MapPins = (TA.db.modules.MapPins == false)
                 end
             end)
         end
@@ -514,7 +500,7 @@ function Settings:Render(content, sidebar)
                 return TA.db and TA.db.modules and TA.db.modules.TravelRouter ~= false
             end, function()
                 if TA.db and TA.db.modules then
-                    TA.db.modules.TravelRouter = not TA.db.modules.TravelRouter
+                    TA.db.modules.TravelRouter = (TA.db.modules.TravelRouter == false)
                 end
             end)
         end
@@ -523,21 +509,19 @@ function Settings:Render(content, sidebar)
     end
 
 
-    -- ═══════════════════════════════════════════════════════════════════
-    -- QUEST AUTOMATION
-    -- ═══════════════════════════════════════════════════════════════════
-    y = MakeToggleRow(content, y, w,
-        "Share anonymous usage stats (off unless you turn this on; needs the Wago App)",
-        function()
-            return TA.Analytics and TA.Analytics:IsOptedIn()
-        end,
-        function()
-            if TA.Analytics then
+    -- Show Wago usage-stats opt-in only when the Wago App's analytics addon is installed.
+    if _G.WagoAnalytics ~= nil and TA.Analytics then
+        y = MakeSection(content, y, w, "PRIVACY")
+        y = MakeToggleRow(content, y, w,
+            "Share anonymous usage stats (off unless you turn this on; uses the Wago App)",
+            function()
+                return TA.Analytics:IsOptedIn()
+            end,
+            function()
                 TA.Analytics:SetOptIn(not TA.Analytics:IsOptedIn())
-            end
-        end)
-
-    y = y - 8
+            end)
+        y = y - 8
+    end
 
     if Has("BagTriage") then
         y = MakeSection(content, y, w, "BAG TRIAGE (KEEP / SELL / ALT)")
@@ -623,7 +607,8 @@ function Settings:Render(content, sidebar)
             local t = TA.charDB and TA.charDB.tracker
             return not (t and t.deferToZygor == false)
         end, function()
-            if TA.charDB and TA.charDB.tracker then
+            if TA.charDB then
+                TA.charDB.tracker = TA.charDB.tracker or {}
                 local on = TA.charDB.tracker.deferToZygor ~= false
                 TA.charDB.tracker.deferToZygor = not on
             end
@@ -638,7 +623,8 @@ function Settings:Render(content, sidebar)
             y = MakeToggleRow(content, y, w, "Auto-pick quest rewards (off = pause on the choice and show the best pick)", function()
                 return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoRewardPick == true
             end, function()
-                if TA.charDB and TA.charDB.tracker then
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
                     TA.charDB.tracker.autoRewardPick = not (TA.charDB.tracker.autoRewardPick == true)
                 end
             end)
@@ -648,98 +634,7 @@ function Settings:Render(content, sidebar)
     end
 
 
-    -- Guide display: nothing to display without the guide stack.
-    if Has("GuideBrowser", "GuideParser", "QuestTracker", "MapPins") then
-        -- ═══════════════════════════════════════════════════════════════════
-        -- GUIDE DISPLAY
-        -- ═══════════════════════════════════════════════════════════════════
-        y = MakeSection(content, y, w, "GUIDE DISPLAY")
-
-        y = MakeToggleRow(content, y, w, "Show available quests (unstarted quests from guide on map)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.showAvailableQuests
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.showAvailableQuests = not TA.charDB.tracker.showAvailableQuests
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Use small icons for map pins", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.smallMapPins
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.smallMapPins = not TA.charDB.tracker.smallMapPins
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Show category as grid (compact guide browser layout)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.showCategoryGrid
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.showCategoryGrid = not TA.charDB.tracker.showCategoryGrid
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Show category headers in guide browser", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.showCategoryHeaders
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.showCategoryHeaders = not TA.charDB.tracker.showCategoryHeaders
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Group completed quests together", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.groupCompleted
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.groupCompleted = not TA.charDB.tracker.groupCompleted
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Group ignored/skipped quests together", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.groupIgnored
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.groupIgnored = not TA.charDB.tracker.groupIgnored
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Show quest chain tooltip (prerequisite info on hover)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.showQuestChainTooltip
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.showQuestChainTooltip = not TA.charDB.tracker.showQuestChainTooltip
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Spoiler free (hide quest text/objectives until accepted)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.spoilerFree
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.spoilerFree = not TA.charDB.tracker.spoilerFree
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Use TomTom waypoints (set waypoints via TomTom if installed)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.useTomTomWaypoints
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.useTomTomWaypoints = not TA.charDB.tracker.useTomTomWaypoints
-            end
-        end)
-
-        y = MakeToggleRow(content, y, w, "Account-Bound settings (share guide progress across characters)", function()
-            return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.accountBound
-        end, function()
-            if TA.charDB and TA.charDB.tracker then
-                TA.charDB.tracker.accountBound = not TA.charDB.tracker.accountBound
-            end
-        end)
-
-        y = y - 8
-    end
-
-
-    if Has("ContextAction") then
+    if Has("ContextAction") and Has("QuestContext", "ProfessionOverload") then
         y = MakeSection(content, y, w, "CONTEXT ACTION")
         local CA = TA.ContextAction
         if CA and CA.DrawKeybindRow then
@@ -788,7 +683,7 @@ function Settings:Render(content, sidebar)
             return TA.db and TA.db.modules and TA.db.modules.CombatState ~= false
         end, function()
             if TA.db and TA.db.modules then
-                TA.db.modules.CombatState = not TA.db.modules.CombatState
+                TA.db.modules.CombatState = (TA.db.modules.CombatState == false)
             end
         end)
 
@@ -842,7 +737,7 @@ function Settings:Render(content, sidebar)
             return TA.db and TA.db.modules and TA.db.modules.DungeonGear ~= false
         end, function()
             if TA.db and TA.db.modules then
-                TA.db.modules.DungeonGear = not TA.db.modules.DungeonGear
+                TA.db.modules.DungeonGear = (TA.db.modules.DungeonGear == false)
             end
         end)
 
@@ -888,32 +783,9 @@ function Settings:Render(content, sidebar)
         y = y - 8
     end
 
-    if Has("VersionCheck") and TA.VersionCheck then
-        y = MakeSection(content, y, w, "UPDATES")
-        local vc = TA.VersionCheck
-        local info = vc.GetUpdateInfo and vc:GetUpdateInfo()
-        if info then
-            y = MakeInfoRow(content, y, w, "Status",
-                "|cFF4AFF7AUpdate available: v" .. tostring(info.latest) .. "|r (installed v" .. tostring(info.current) .. ")")
-        else
-            y = MakeInfoRow(content, y, w, "Status",
-                "v" .. tostring(TA.version or "?") .. " (no newer version seen from group/guild)")
-        end
-        y = MakeActionRow(content, y, w, "Get Update Link & 1-Click Updater Instructions", function()
-            if vc.ShowUpdateDialog then vc:ShowUpdateDialog() end
-        end)
-        y = MakeActionRow(content, y, w, "Check Group / Guild for Newer Version", function()
-            if vc.Broadcast then vc:Broadcast(true) end
-            if TA.Raw and TA.LOG then
-                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Pinged group/guild for ToonAge versions.")
-            end
-        end)
-        y = y - 8
-    end
-
-    -- Developer Tools (all flavors): hides Harvest tab & Self-test button by default.
+    -- Developer Tools (all flavors): hides Harvest tab & dev buttons by default.
     y = MakeSection(content, y, w, "DEVELOPER TOOLS")
-    y = MakeToggleRow(content, y, w, "Developer Tools (show Harvest tab & Self-test title-bar button)", function()
+    y = MakeToggleRow(content, y, w, "Developer Tools (show debug buttons & Harvest tab)", function()
         return (TA.IsDevMode and TA:IsDevMode()) or false
     end, function()
         if TA.SetDevMode then
@@ -921,11 +793,12 @@ function Settings:Render(content, sidebar)
         elseif TA.db then
             TA.db.devMode = not (TA.db.devMode == true)
         end
+        if TA.RefreshSettingsDrawer then TA:RefreshSettingsDrawer() end
     end)
     y = y - 8
 
-    -- Layout: both rows describe the arrow/tracker windows.
-    if Has("Arrow", "QuestTracker") then
+    -- Layout: only meaningful when QuestTracker ships on this flavor.
+    if Has("QuestTracker") then
         -- ═══════════════════════════════════════════════════════════════════
         -- UI & LAYOUT
         -- ═══════════════════════════════════════════════════════════════════
@@ -1120,24 +993,6 @@ function Settings:Render(content, sidebar)
         end
     end
 
-    -- Module switches, the same list /ta toggle prints. As rows here they can
-    -- be clicked; as a list in the copy window they could not (the window
-    -- shows plain text, so /ta toggle's links were dead there).
-    do
-        local names = {}
-        for name in pairs((TA.db and TA.db.modules) or {}) do names[#names + 1] = name end
-        table.sort(names)
-        if #names > 0 then
-            y = y - 8
-            y = MakeSection(content, y, w, "MODULES (reload to apply)")
-            for _, name in ipairs(names) do
-                y = MakeToggleRow(content, y, w, name,
-                    function() return TA.db.modules[name] and true or false end,
-                    function() TA.db.modules[name] = not TA.db.modules[name] end)
-            end
-        end
-    end
-
     y = y - 8
     y = MakeSection(content, y, w, "ABOUT")
     y = MakeInfoRow(content, y, w, "Version", TA.version or "1.0.0")
@@ -1282,7 +1137,7 @@ function Settings:RenderSidebar(parent)
         end)
     end
 
-    if Has("Arrow", "QuestTracker") then
+    if Has("QuestTracker") then
         AddBtn("Switch Layout", function()
             if TA.db then
                 TA.db.useUnifiedUI = not TA.db.useUnifiedUI
@@ -1302,7 +1157,11 @@ function Settings:RenderSidebar(parent)
         AddBtn("Chat: " .. cur, function()
             local i = (TA.logLevel or 2) % #ORDER + 1
             TA:SlashCommand("verbose " .. ORDER[i])
-            if TA.ToggleOptionsPanel then TA:ToggleOptionsPanel(); TA:ToggleOptionsPanel() end
+            if TA.RefreshSettingsDrawer then
+                TA:RefreshSettingsDrawer()
+            elseif TA.ToggleOptionsPanel then
+                TA:ToggleOptionsPanel(); TA:ToggleOptionsPanel()
+            end
         end)
     end
     AddBtn("Safe Mode", function() TA:SlashCommand("safemode") end)
@@ -1312,17 +1171,18 @@ function Settings:RenderSidebar(parent)
 
     -- ── Debug ─────────────────────────────────────────────────────
     AddHdr("DEBUG")
-    AddBtn("Module Health", function() TA:SlashCommand("health") end)
     if TA.TestHarness and TA.TestHarness.Run then
         AddBtn("Run Self-test", function() TA.TestHarness:Run() end)
         AddBtn("Test for Discord", function() TA.TestHarness:Run("discord") end)
     end
     AddBtn("Error Log", function() TA:SlashCommand("errors copy") end)
-    AddBtn("Debug Mode", function() TA:SlashCommand("debug") end)
-    AddBtn("State Keys", function() TA:SlashCommand("state") end)
-    -- Forever only (ToonAge_Camelot.toc). The label is a literal, like the buttons above.
-    if TA.ScrollProbe and TA.ScrollProbe.Open and (TA.IsForever or TA.flavor == "forever") then
-        AddBtn("Scroll Probe", function() TA.ScrollProbe:Open() end)
+    if (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true) then
+        AddBtn("Module Health", function() TA:SlashCommand("health") end)
+        AddBtn("Debug Mode", function() TA:SlashCommand("debug") end)
+        AddBtn("State Keys", function() TA:SlashCommand("state") end)
+        if TA.ScrollProbe and TA.ScrollProbe.Open and (TA.IsForever or TA.flavor == "forever") then
+            AddBtn("Scroll Probe", function() TA.ScrollProbe:Open() end)
+        end
     end
 
     -- ── System ────────────────────────────────────────────────────
@@ -1435,6 +1295,7 @@ function Settings:ImportProfile(str)
     if not str or str == "" then return false, "Empty profile string." end
     if not TA.charDB then return false, "Character data not loaded." end
 
+    str = str:gsub("\r\n", "\n"):gsub("\r", "\n")
     local lines = { strsplit("\n", str) }
     if lines[1] ~= "TOONAGE_PROFILE_V1" then
         return false, "Invalid profile format (missing header)."
@@ -1479,6 +1340,10 @@ function Settings:ShowExportFrame()
         return
     end
 
+    if TA.ShowCopyWindow then
+        TA:ShowCopyWindow("ToonAge Profile Export", text)
+        return
+    end
     -- Reuse ErrorLog's copy frame pattern
     local EL = TA:GetModule("ErrorLog")
     if EL and EL.ShowCopyFrame then
@@ -1543,9 +1408,12 @@ function Settings:ShowImportFrame()
     editBox:SetAutoFocus(false)
     editBox:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
     editBox:SetTextColor(0.9, 0.9, 0.9, 1)
-    editBox:SetWidth(scroll:GetWidth())
+    editBox:SetWidth(math.max((scroll:GetWidth() or 0) - 10, 440))
     editBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     scroll:SetScrollChild(editBox)
+    if type(UISpecialFrames) == "table" then
+        tinsert(UISpecialFrames, "TAProfileImportFrame")
+    end
 
     local importBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     importBtn:SetSize(120, 28)

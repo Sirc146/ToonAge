@@ -55,8 +55,10 @@ local EQUIP_LOC_TO_SLOT = {
     INVTYPE_WEAPONMAINHAND = { INVSLOT_MAINHAND },
     INVTYPE_WEAPONOFFHAND  = { INVSLOT_OFFHAND },
     INVTYPE_HOLDABLE   = { INVSLOT_OFFHAND },
-    INVTYPE_RANGED     = { INVSLOT_MAINHAND },
-    INVTYPE_RANGEDRIGHT = { INVSLOT_MAINHAND },
+    INVTYPE_RANGED     = { INVSLOT_RANGED or 18 },
+    INVTYPE_RANGEDRIGHT = { INVSLOT_RANGED or 18 },
+    INVTYPE_THROWN     = { INVSLOT_RANGED or 18 },
+    INVTYPE_RELIC      = { INVSLOT_RANGED or 18 },
 }
 
 -- ── Helpers ───────────────────────────────────────────────────────────────────
@@ -141,16 +143,29 @@ local CLASS_ARMOUR = {
 }
 
 local function ItemIsWearableByClass(itemLink, equipLoc)
-    -- Jewellery is universal
-    local jewellery = {
-        INVTYPE_FINGER=1, INVTYPE_TRINKET=1, INVTYPE_NECK=1,
-        INVTYPE_CLOAK=1,
+    -- Universal slots (jewellery, cloaks, weapons, shields, off-hands, ranged/relics)
+    -- Weapons/shields use weapon proficiencies rather than armor subtypes.
+    local nonArmorSlots = {
+        INVTYPE_FINGER = 1, INVTYPE_TRINKET = 1, INVTYPE_NECK = 1, INVTYPE_CLOAK = 1,
+        INVTYPE_WEAPON = 1, INVTYPE_2HWEAPON = 1, INVTYPE_WEAPONMAINHAND = 1,
+        INVTYPE_WEAPONOFFHAND = 1, INVTYPE_SHIELD = 1, INVTYPE_HOLDABLE = 1,
+        INVTYPE_RANGED = 1, INVTYPE_RANGEDRIGHT = 1, INVTYPE_THROWN = 1, INVTYPE_RELIC = 1,
     }
-    if jewellery[equipLoc] then return true end
+    if nonArmorSlots[equipLoc] then return true end
 
     local _, classFile = UnitClass("player")
+    local level = (type(UnitLevel) == "function" and tonumber(UnitLevel("player"))) or 70
     local allowed = CLASS_ARMOUR[classFile]
     if not allowed then return true end  -- unknown class: allow
+    -- Pre-40 TBC armor progression: Warriors/Paladins wear Mail until 40;
+    -- Hunters/Shamans wear Leather until 40.
+    if level < 40 then
+        if classFile == "WARRIOR" or classFile == "PALADIN" then
+            allowed = { "Mail" }
+        elseif classFile == "HUNTER" or classFile == "SHAMAN" then
+            allowed = { "Leather" }
+        end
+    end
 
     local _, _, _, _, _, _, itemSubType = GetItemInfo(itemLink)
     if not itemSubType then return true end  -- cache miss: allow

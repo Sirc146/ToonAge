@@ -53,7 +53,8 @@ local function ReadArenaTeams()
     -- games this week to be paid" qualifies check further down.
     for i = 1, count do
         local ok, name, size, rating, weekPlayed, weekWins,
-              seasonPlayed, seasonWins, playerPlayed, playerRating = pcall(GetArenaTeam, i)
+              seasonPlayed, seasonWins, playerPlayed, _, _, personalRating = pcall(GetArenaTeam, i)
+        local playerRating = personalRating or rating
         if ok and name then
             teams[#teams + 1] = {
                 name         = name,

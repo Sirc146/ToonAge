@@ -678,9 +678,12 @@ local ENGINE_MODULES = {
 }
 
 local SAFE_MODE_KEEP = {
-    ErrorLog = true,
+    ApiGuard = true, State = true, SkillScan = true, TBCStats = true,
+    ErrorLog = true, Settings = true,
     Character = true, Gear = true, Talents = true, Rotation = true,
     QuestTracker = true, Arrow = true, GuideParser = true,
+    ForeverNow = true, ForeverCharacter = true, ForeverGear = true,
+    ForeverTalents = true, ForeverLegacy = true, ForeverRotation = true,
 }
 
 function TA:InitModules()
@@ -1366,7 +1369,8 @@ local COMMAND_ALIAS = { copychat = true }
 --- that reports it does not exist.
 function TA:TabCommandNames()
     local out = {}
-    for _, tab in ipairs((self.ProfileTabs and self:ProfileTabs()) or {}) do
+    local tabs = (self.ProfileTabs and self:ProfileTabs()) or self.DEFAULT_TABS or {}
+    for _, tab in ipairs(tabs) do
         if tab.id ~= "character"
            and (not self.IsTabAvailable or self:IsTabAvailable(tab.id)) then
             out[#out + 1] = tab.id

@@ -66,15 +66,16 @@ local ENGINE = { ApiGuard = true, State = true, SkillScan = true, TBCStats = tru
 
 -- Mirror of UI.lua's local DEFAULT_TABS (retail has no profile tab list).
 local RETAIL_TABS = {
-    { id = "character",   label = "Character",   module = "Character"    },
-    { id = "guide",       label = "Guide",       module = "QuestTracker" },
-    { id = "gear",        label = "Gear",        module = "Gear"         },
-    { id = "talents",     label = "Talents",     module = "Talents"      },
-    { id = "rotation",    label = "Rotation",    module = "Rotation"     },
-    { id = "delves",      label = "Delves",      module = "Delves"       },
-    { id = "weekly",      label = "Weekly",      module = "Weekly"       },
-    { id = "professions", label = "Professions", module = "Professions"  },
-    { id = "pets",        label = "Pets",        module = "Pets"         },
+    { id = "character",   label = "Character",   module = "Character"      },
+    { id = "guide",       label = "Guide",       module = "QuestTracker"   },
+    { id = "reputations", label = "Reputation",  module = "FactionTracker" },
+    { id = "gear",        label = "Gear",        module = "Gear"           },
+    { id = "talents",     label = "Talents",     module = "Talents"        },
+    { id = "rotation",    label = "Rotation",    module = "Rotation"       },
+    { id = "delves",      label = "Delves",      module = "Delves"         },
+    { id = "weekly",      label = "Weekly",      module = "Weekly"         },
+    { id = "professions", label = "Professions", module = "Professions"    },
+    { id = "pets",        label = "Pets",        module = "Pets"           },
 }
 
 -- Data tables only Data/Retail/*.lua defines (shared names such as Rotations,
@@ -133,7 +134,7 @@ local API_CHECKS = {
     { "CreateFrame",                            "all" },
     { "BackdropTemplateMixin",                  "all",          "every panel uses BackdropTemplate" },
     { "UISpecialFrames",                        "all" },
-    { "GetProfessions",                         "retail mists tbc forever", "guarded; Era returns an empty list" },
+    { "GetProfessions",                         "retail mists forever", "guarded; TBC & Era use SkillScan" },
     { "GetProfessionInfo",                      "all" },
     -- Informational: AutoEquip tries C_Container.PickupContainerItem first and the
     -- global only as a guarded fallback. The real requirement ("some pickup API")
@@ -1642,7 +1643,7 @@ function H:_Finish(stamp, build)
     run = nil
 
     -- Always a selectable window (S7); the chat line only says where it went.
-    TA._pendingCopyOpts = { showSaveReload = true, splitDiscord = wantSplit }
+    TA._pendingCopyOpts = { splitDiscord = wantSplit }
     local where = ShowReport("ToonAge Self-Test", concat(lines, "\n"))
     local colour = ((c.FAIL or 0) > 0 and "FFFF4444") or ((c.WARN or 0) > 0 and "FFFF9A1A") or "FF4AFF7A"
     print(format("|cFFFFD100[ToonAge]|r Self-test: |c%s%s|r -- %s; also saved to ToonAgeDB.selfTest.",

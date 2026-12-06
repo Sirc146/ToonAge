@@ -105,7 +105,10 @@ function M.Collect()
     end
 
     if role == "RANGED" then
-        local target = has305 and C.rangedHitAt305 or C.rangedHitAt300
+        local rBase, rMod = Try(UnitRangedAttack, "player")
+        local rangedSkill = (tonumber(rBase) or 0) + (tonumber(rMod) or 0)
+        local rangedHas305 = (rangedSkill >= C.weaponSkillSweet)
+        local target = rangedHas305 and C.rangedHitAt305 or C.rangedHitAt300
         local need = math.max(0, target - meleeHit)
         caps.meleeHit = {
             label = "Ranged Hit",
@@ -114,7 +117,7 @@ function M.Collect()
             needed = need,
             capped = need <= 0.01,
             unit = "pct",
-            note = has305
+            note = rangedHas305
                 and "305+ ranged weapon skill (Troll Bow / Dwarf Gun): 6% hit cap vs Lv 63 boss."
                 or "Base 300 ranged skill: 9% hit cap vs Lv 63 raid boss.",
         }
@@ -196,8 +199,7 @@ function M:Render(content, side)
 
     y = L:Divider(content, y)
     y = L:Paragraph(content, y,
-        "Classic Era uses percentage hit and flat Defense / Weapon Skill (no Expertise, Resilience, or rating conversion). "
-        .. "Type /ta role <melee|ranged|caster|healer|tank> to override your detected role.",
+        "Classic Era uses percentage hit and flat Defense / Weapon Skill (no Expertise, Resilience, or rating conversion).",
         { size = 9, color = L.C_DIM })
 
     L:Finish(content, y)

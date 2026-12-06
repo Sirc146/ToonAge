@@ -68,14 +68,15 @@ local function Show(value, formatter)
     return (formatter or U.Rating)(value)
 end
 
--- The seven TBC magic schools, in the order UnitResistance indexes them.
+-- Magic schools: UnitResistance uses 1..6 (Holy..Arcane), while
+-- GetSpellBonusDamage / GetSpellCritChance use 2..7 (1 is Physical).
 local SCHOOLS = {
-    { index = 1, key = "Holy",   label = "Holy"   },
-    { index = 2, key = "Fire",   label = "Fire"   },
-    { index = 3, key = "Nature", label = "Nature" },
-    { index = 4, key = "Frost",  label = "Frost"  },
-    { index = 5, key = "Shadow", label = "Shadow" },
-    { index = 6, key = "Arcane", label = "Arcane" },
+    { index = 1, spellIdx = 2, key = "Holy",   label = "Holy"   },
+    { index = 2, spellIdx = 3, key = "Fire",   label = "Fire"   },
+    { index = 3, spellIdx = 4, key = "Nature", label = "Nature" },
+    { index = 4, spellIdx = 5, key = "Frost",  label = "Frost"  },
+    { index = 5, spellIdx = 6, key = "Shadow", label = "Shadow" },
+    { index = 6, spellIdx = 7, key = "Arcane", label = "Arcane" },
 }
 
 -- ─── RENDER ──────────────────────────────────────────────────────────────────
@@ -235,7 +236,7 @@ local function RenderOffense(content, y, role)
             local best, bestSchool = -1, nil
             local lines = {}
             for _, school in ipairs(SCHOOLS) do
-                local v = Try(GetSpellBonusDamage, school.index)
+                local v = Try(GetSpellBonusDamage, school.spellIdx)
                 if v then
                     lines[#lines + 1] = { label = school.label, value = v }
                     if v > best then best, bestSchool = v, school.label end
@@ -271,7 +272,7 @@ local function RenderOffense(content, y, role)
         -- show a Fire mage their Holy crit; take the highest instead and name it.
         local bestCrit, bestCritSchool
         for _, school in ipairs(SCHOOLS) do
-            local v = Try(GetSpellCritChance, school.index)
+            local v = Try(GetSpellCritChance, school.spellIdx)
             if v and (not bestCrit or v > bestCrit) then
                 bestCrit, bestCritSchool = v, school.label
             end
@@ -343,8 +344,8 @@ local function RenderDefense(content, y, role)
     local resistRows = {}
     if UnitResistance then
         for _, school in ipairs(SCHOOLS) do
-            local ok, base = pcall(UnitResistance, "player", school.index)
-            local value = ok and U.SafeNum(base) or 0
+            local ok, base, total = pcall(UnitResistance, "player", school.index)
+            local value = ok and U.SafeNum(total or base) or 0
             if value > 0 then
                 resistRows[#resistRows + 1] = { label = school.label, value = value }
             end

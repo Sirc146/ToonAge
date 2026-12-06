@@ -1139,7 +1139,8 @@ end
 function C.PlayerFaction()
     if TA.HasAPI and not TA:HasAPI("UnitFactionGroup") then return nil end
     if type(UnitFactionGroup) ~= "function" then return nil end
-    local ok, _, token = pcall(function() return UnitFactionGroup("player") end)
+    -- UnitFactionGroup returns (englishFaction, localizedFaction); check #1.
+    local ok, token = pcall(UnitFactionGroup, "player")
     if not ok or type(token) ~= "string" then return nil end
     if token ~= "Horde" and token ~= "Alliance" then return nil end
     return token

@@ -1118,7 +1118,7 @@ function QT:HandleAutoQuest(event)
         end
 
         AcceptQuest()
-        if QuestFrame and QuestFrame:IsShown() then
+        if QuestFrame and QuestFrame:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
             HideUIPanel(QuestFrame)
         end
 
@@ -1292,6 +1292,7 @@ end
 
 function QT:UpdateBlizzardTrackerVisibility()
     if not (TA.charDB and TA.charDB.tracker) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
     local shouldHide = TA.charDB.tracker.replaceBlizzTracker
                     and self.window and self.window:IsVisible()
     if ObjectiveTrackerFrame then
@@ -2958,8 +2959,8 @@ function QT:ClassifyGuideExpansion(guide)
 
     if minLvl >= 80 then return "midnight" end
     if minLvl >= 70 then return "warwithin" end
-    if minLvl >= 60 and maxLvl <= 70 then return "df" end
-    if minLvl >= 50 and maxLvl <= 60 then return "sl" end
+    if minLvl >= 60 and maxLvl <= 70 then return "dragonflight" end
+    if minLvl >= 50 and maxLvl <= 60 then return "shadowlands" end
     if minLvl >= 45 and maxLvl <= 50 then return "bfa" end
     if maxLvl <= 20 then return "starter" end
 
@@ -2977,8 +2978,8 @@ function QT:ClassifyGuideExpansion(guide)
     local mid = (minLvl + maxLvl) / 2
     if mid >= 80 then return "midnight" end
     if mid >= 70 then return "warwithin" end
-    if mid >= 60 then return "df" end
-    if mid >= 50 then return "sl" end
+    if mid >= 60 then return "dragonflight" end
+    if mid >= 50 then return "shadowlands" end
     if mid >= 40 then return "bfa" end
     return "starter"
 end
@@ -3599,10 +3600,10 @@ function QT:ShowTrackerMenuModern(anchor)
         rootDescription:CreateTitle("View")
 
         rootDescription:CreateButton("Toggle Settings", function()
-            if self.optionsFrame:IsShown() then
-                self.optionsFrame:Hide()
-            else
-                self.optionsFrame:Show()
+            if TA.ToggleOptionsPanel then
+                TA:ToggleOptionsPanel()
+            elseif self.optionsFrame then
+                if self.optionsFrame:IsShown() then self.optionsFrame:Hide() else self.optionsFrame:Show() end
             end
         end)
 

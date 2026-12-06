@@ -409,10 +409,16 @@ local MANA_ONLY = {
     ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = true, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = true,
     ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = true, ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = true,
 }
+local NON_MANA_CLASSES = { WARRIOR = true, ROGUE = true }
 local function ManaIgnore()
     local maxMana = Try(UnitPowerMax, "player", 0)
-    if maxMana == nil or (issecretvalue and issecretvalue(maxMana)) then return nil end
-    return (tonumber(maxMana) or 0) == 0 and MANA_ONLY or nil
+    if maxMana ~= nil and not (issecretvalue and issecretvalue(maxMana)) then
+        return (tonumber(maxMana) or 0) == 0 and MANA_ONLY or nil
+    end
+    -- Forever 1.60.1 marks UnitPowerMax secret even out of combat; fall back
+    -- to English class token so Warriors/Rogues still ignore caster stats.
+    local _, cls = Try(UnitClass, "player")
+    return (cls and NON_MANA_CLASSES[cls]) and MANA_ONLY or nil
 end
 
 --- Verdict for putting `newStats` in place of `curStats`. No weights: an item
@@ -1527,6 +1533,17 @@ RenderEnchants = function(content, y)
     local missing = 0
     local missingRows = {}
     local hasEnchanting = recipes["Enchanting"] ~= nil
+    if not hasEnchanting and type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+        local ep1, ep2, ep3, ep4, ep5, ep6 = Try(GetProfessions)
+        local eSlots = { ep1, ep2, ep3, ep4, ep5, ep6 }
+        for ei = 1, 6 do
+            local idx = eSlots[ei]
+            if idx and Try(GetProfessionInfo, idx) == "Enchanting" then
+                hasEnchanting = true
+                break
+            end
+        end
+    end
     local checkSlots = { 2, 15, 5, 9, 10, 8, 16, 17 }
     if hasEnchanting then
         checkSlots[#checkSlots + 1] = 11
@@ -1534,7 +1551,13 @@ RenderEnchants = function(content, y)
     end
     for _, slot in ipairs(checkSlots) do
         local link = Try(GetInventoryItemLink, "player", slot)
-        local relevant = link and (slot ~= 17 or hasShield or hasHoldable)
+        -- Slot 17 is enchantable when wearing a shield OR a dual-wield weapon (classID 2).
+        local ohWeapon = false
+        if slot == 17 and link then
+            local ohInfo = ItemInfo(link)
+            ohWeapon = (ohInfo and ohInfo.classID == 2) or false
+        end
+        local relevant = link and (slot ~= 17 or hasShield or ohWeapon)
         if relevant then
             local enchanted = (EnchantID(link) or 0) > 0
             if not enchanted then
@@ -1656,8 +1679,10 @@ RenderEnchants = function(content, y)
 
     -- What crafting windows have not been opened yet (skip gathering professions).
     local unread = {}
-    local p1, p2, _, fishing, cooking = Try(GetProfessions)
-    for _, idx in ipairs({ p1, p2, cooking, fishing }) do
+    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+    local pSlots = { p1, p2, p3, p4, p5, p6 }
+    for i = 1, 6 do
+        local idx = pSlots[i]
         local name = idx and Try(GetProfessionInfo, idx)
         if name and not recipes[name] and not GATHERING_PROFS[name] then
             unread[#unread + 1] = name

@@ -341,8 +341,9 @@ function M:BuildItems()
 end
 
 local function StatusColor(status)
+    if status == "alert" then return L.C_DANGER end
     if status == "warning" then return L.C_WARNING end
-    if status == "ok" then return L.C_OK end
+    if status == "ok" then return L.C_SUCCESS end
     return L.C_PRIMARY
 end
 

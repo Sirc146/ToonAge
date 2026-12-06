@@ -117,8 +117,10 @@ local function CalculateItemScore(itemLink, specID, mode)
         EXP     = CleanProxyValue(rawStats["ITEM_MOD_EXPERTISE_RATING_SHORT"]),
         DODGE   = CleanProxyValue(rawStats["ITEM_MOD_DODGE_RATING_SHORT"]),
         PARRY   = CleanProxyValue(rawStats["ITEM_MOD_PARRY_RATING_SHORT"]),
-        RESIL   = CleanProxyValue(rawStats["ITEM_MOD_RESILIENCE_RATING_SHORT"]),
+        RESIL    = CleanProxyValue(rawStats["ITEM_MOD_RESILIENCE_RATING_SHORT"]),
         PVPPOWER = CleanProxyValue(rawStats["ITEM_MOD_PVP_POWER_SHORT"]),
+        SP       = CleanProxyValue(rawStats["ITEM_MOD_SPELL_POWER_SHORT"]),
+        DPS      = CleanProxyValue(rawStats["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"]),
     }
 
     local total = 0
@@ -231,7 +233,11 @@ local function ScheduleBagRender()
     bagRenderTimer = C_Timer.After(0.3, function()
         bagRenderTimer = nil
         if TA.UI and TA.UI.activeTab == "gear" and Gear.viewMode == "player" then
-            Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh("BAG_UPDATE")
+            elseif TA.UI.SetTab then
+                TA.UI:SetTab("gear")
+            end
         end
     end)
 end

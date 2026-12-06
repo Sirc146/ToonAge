@@ -131,7 +131,7 @@ function A:RecordSession()
     end
 
     -- Product shape: which optional behaviors people actually run with.
-    self:Switch("layout:unified",      db.layout ~= "fragmented")
+    self:Switch("layout:unified",      db.useUnifiedUI ~= false)
     self:Switch("safeMode",            db.safeMode == true)
 
     self:Switch("zygor:installed",     (TA.Utils and TA.Utils.ZygorLoaded and TA.Utils.ZygorLoaded()) or false)
@@ -152,7 +152,10 @@ end
 --- One line for /ta health, so the state is inspectable rather than magic.
 function A:StatusLine()
     if self.enabled and OptedIn() then
-        return "Usage reporting: on (Wago App present, opted in)."
+        local realApp = (_G.WagoAnalytics ~= nil)
+        return realApp
+            and "Usage reporting: on (Wago App present, opted in)."
+            or  "Usage reporting: opted in (waiting for Wago App)."
     end
     if not OptedIn() then
         return "Usage reporting: off unless you turn it on in Settings."

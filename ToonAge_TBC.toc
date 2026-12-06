@@ -84,7 +84,6 @@ Modules\Infrastructure\Harvester.lua
 Modules\Infrastructure\Settings.lua
 # Detect other addons and coexist. No reskin.
 Modules\Infrastructure\AddonBridge.lua
-Modules\Infrastructure\VersionCheck.lua
 # Shared spell/item button above the action bars. Overload is retail-only.
 Modules\Infrastructure\ContextAction.lua
 Modules\Infrastructure\RotationLists.lua

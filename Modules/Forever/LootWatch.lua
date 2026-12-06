@@ -50,6 +50,7 @@ local MAX_ARMOR_CLASS = {
 
 local PURE_MELEE_NON_MANA = { WARRIOR = true, ROGUE = true }
 local PURE_CASTER_CLOTH   = { MAGE = true, PRIEST = true, WARLOCK = true }
+local SHIELD_USERS        = { WARRIOR = true, PALADIN = true, SHAMAN = true }
 
 local function Try(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -215,10 +216,13 @@ function LW.EvaluateNeed(rollerName, rollerClass, item, myRolledNeed, runCount)
     local reasons = {}
     local isGoblin = false
 
-    -- 1. Armor class impossible to wear (e.g. Cloth caster needing Leather/Mail/Plate)
+    -- 1. Armor class impossible to wear (e.g. Cloth caster needing Leather/Mail/Plate or non-shield class needing Shield)
     if isArmor and maxArmor and armorSub >= 1 and armorSub <= 4 and armorSub > maxArmor then
         isGoblin = true
         reasons[#reasons + 1] = "cannot wear " .. tostring(armorName or "armor")
+    elseif isArmor and armorSub == 6 and rollerClass and not SHIELD_USERS[rollerClass] then
+        isGoblin = true
+        reasons[#reasons + 1] = "cannot use Shields"
     end
 
     -- 2. Non-mana melee (Warrior / Rogue) needing Cloth or pure caster stats
@@ -573,7 +577,11 @@ function LW:OnEvent(event, arg1)
         local link = (type(GetLootRollItemLink) == "function") and Try(GetLootRollItemLink, arg1) or nil
         if PlainStr(link) then
             local info = LW.InspectItem(link)
-            if info then LW.activeRolls[info.link] = info end
+            if info then
+                LW.activeRolls[info.link] = info
+                LW.myNeeds[info.link] = nil
+                LW.itemNeeders[info.link] = nil
+            end
         end
     elseif event == "CHAT_MSG_LOOT" then
         self:HandleLootMessage(arg1)

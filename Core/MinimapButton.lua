@@ -94,15 +94,16 @@ function TA:InitMinimap()
         if button == "LeftButton" then
             TA:ToggleUI()
         elseif button == "RightButton" then
-            -- Right-click: instantly swap between Unified HUD and Fragmented layout.
-            -- This is the fastest access point — no menus needed.
-            TA.db.useUnifiedUI = not TA.db.useUnifiedUI
-            TA:ApplyLayout()
-            local mode = TA.db.useUnifiedUI and "|cFF4AFF7AUnified HUD|r" or "|cFFFF9A1AFragmented Windows|r"
-            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Layout: " .. mode)
+            if TA.GetModule and TA:GetModule("QuestTracker") then
+                TA.db.useUnifiedUI = not TA.db.useUnifiedUI
+                TA:ApplyLayout()
+                local mode = TA.db.useUnifiedUI and "|cFF4AFF7AUnified HUD|r" or "|cFFFF9A1AFragmented Windows|r"
+                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Layout: " .. mode)
+            elseif TA.ToggleOptionsPanel then
+                TA:ToggleOptionsPanel()
+            end
         elseif button == "MiddleButton" then
-            -- Middle-click: hide / show button icon (minimized mode).
-            -- Keeps the 31×31 hit area alive so the button can be found again.
+            if not (TA.db and TA.db.minimap) then return end
             local minimized = not (TA.db.minimap.minimized or false)
             TA.db.minimap.minimized = minimized
             if minimized then
@@ -120,8 +121,12 @@ function TA:InitMinimap()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("|cFFFFD100ToonAge|r", 1, 1, 1)
         GameTooltip:AddLine("Left-click: open / close main panel", 0, 1, 0)
-        local layoutMode = (TA.db and TA.db.useUnifiedUI) and "Unified HUD" or "Fragmented Windows"
-        GameTooltip:AddLine("Right-click: swap layout  (now: " .. layoutMode .. ")", 1, 0.82, 0)
+        if TA.GetModule and TA:GetModule("QuestTracker") then
+            local layoutMode = (TA.db and TA.db.useUnifiedUI) and "Unified HUD" or "Fragmented Windows"
+            GameTooltip:AddLine("Right-click: swap layout  (now: " .. layoutMode .. ")", 1, 0.82, 0)
+        else
+            GameTooltip:AddLine("Right-click: open Settings", 1, 0.82, 0)
+        end
         GameTooltip:AddLine("Middle-click: hide / show button icon", 0.5, 0.5, 0.5)
         GameTooltip:AddLine("Drag: reposition button", 0.5, 0.5, 0.5)
         if TA.db and TA.db.minimap and TA.db.minimap.minimized then
@@ -152,7 +157,7 @@ function TA:InitMinimap()
     end
 
     -- Restore minimized state from SavedVariables
-    if TA.db.minimap.minimized then
+    if TA.db and TA.db.minimap and TA.db.minimap.minimized then
         icon:Hide()
         border:Hide()
     end

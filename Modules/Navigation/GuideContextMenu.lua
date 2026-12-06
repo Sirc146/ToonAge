@@ -171,6 +171,8 @@ StaticPopupDialogs[POPUP_NAME] = {
 -- SECTION 2 — CONTEXT MENU HOOK (Quest Right-Click Menus)
 -- ══════════════════════════════════════════════════════════════════════════════
 
+local SetupLegacyMenuHook
+
 --- Hook into Blizzard's modern Menu API (10.0+) to add a ToonAge button
 --- to quest context menus in the Objective Tracker and Quest Map.
 local function SetupMenuHooks()
@@ -233,26 +235,20 @@ local function SetupMenuHooks()
         end
     end
 
-    -- Hook both quest tracking menus
+    -- Hook both quest tracking menus (modern 11.x/12.x tags + legacy fallbacks)
     local ok1, err1 = pcall(function()
-        Menu.ModifyMenu("MENU_QUEST_TRACKING", AddToonAgeButton)
+        Menu.ModifyMenu("MENU_QUEST_OBJECTIVE_TRACKER", AddToonAgeButton)
     end)
 
     local ok2, err2 = pcall(function()
-        Menu.ModifyMenu("MENU_QUEST_MAP_LOG", AddToonAgeButton)
+        Menu.ModifyMenu("MENU_QUEST_MAP_LOG_TITLE", AddToonAgeButton)
     end)
 
-    -- Also try the older tag names used in some builds
     if not ok1 then
-        pcall(function()
-            Menu.ModifyMenu("MENU_QUEST_TRACKER", AddToonAgeButton)
-        end)
+        pcall(function() Menu.ModifyMenu("MENU_QUEST_TRACKING", AddToonAgeButton) end)
     end
-
     if not ok2 then
-        pcall(function()
-            Menu.ModifyMenu("MENU_QUEST_LOG", AddToonAgeButton)
-        end)
+        pcall(function() Menu.ModifyMenu("MENU_QUEST_MAP_LOG", AddToonAgeButton) end)
     end
 
     if TA.debug then
@@ -263,7 +259,7 @@ local function SetupMenuHooks()
 end
 
 --- Legacy fallback for pre-11.0 builds using UIDropDownMenu.
-local function SetupLegacyMenuHook()
+SetupLegacyMenuHook = function()
     -- In older builds (pre-11.0), we can hook QuestMapQuestOptions_Show
     -- or hooksecurefunc the dropdown initialization. However, this is
     -- increasingly deprecated. We attempt it but don't error if it fails.

@@ -512,8 +512,10 @@ function CA:ApplyBinding()
     local key = TA.db and TA.db.contextActionKey
     if type(key) ~= "string" or key == "" then key = nil end
     if self._boundKey ~= key then
-        if type(ClearOverrideBinding) == "function" then
-            ClearOverrideBinding(btn)
+        if type(ClearOverrideBindings) == "function" then
+            ClearOverrideBindings(btn)
+        elseif self._boundKey and type(ClearOverrideBinding) == "function" then
+            ClearOverrideBinding(btn, self._boundKey)
         end
         if key and type(SetOverrideBindingClick) == "function" then
             SetOverrideBindingClick(btn, true, key, CA.BUTTON_NAME, "LeftButton")
@@ -590,6 +592,10 @@ function CA:DrawKeybindRow(parent, y, width, remember)
             btn:SetScript("OnKeyDown", nil)
             Show()
         end)
+    end)
+    row:SetScript("OnHide", function(self)
+        if self.EnableKeyboard then self:EnableKeyboard(false) end
+        self:SetScript("OnKeyDown", nil)
     end)
     if remember then
         remember(row)

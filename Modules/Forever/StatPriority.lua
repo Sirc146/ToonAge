@@ -291,12 +291,13 @@ end
 function M:ToneForItemKey(classFile, specKey, key)
     local stat = ITEM_KEY[key]
     if not stat then return nil end
-    local tone = self:Tone(classFile, specKey, stat)
-    if tone then return tone end
     local entry = self:Get(classFile, specKey)
     local parent = entry and entry.sameAs and entry.sameAs[stat]
-    if parent then return self:Tone(classFile, specKey, parent) end
-    return nil
+    if parent then
+        local pt = self:Tone(classFile, specKey, parent)
+        if pt then return pt end
+    end
+    return self:Tone(classFile, specKey, stat)
 end
 
 return M

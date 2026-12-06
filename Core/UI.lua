@@ -28,6 +28,7 @@ local DEFAULT_TABS = {
     { id = "professions", label = "Professions", module = "Professions" },
     { id = "pets",        label = "Pets",        module = "Pets"        },
 }
+TA.DEFAULT_TABS = DEFAULT_TABS
 
 local ICON_DIR  = "Interface\\AddOns\\ToonAge\\Media\\icons\\"
 local GLASS_DIR = "Interface\\AddOns\\ToonAge\\Media\\glass\\"
@@ -173,10 +174,13 @@ local function RebuildChild(scrollFrame, width, preserveScroll)
             region:Hide()
             if region.SetText then region:SetText("") end
         end
-        -- Hide all child frames
+        -- Hide all child frames (skip _laSecure frames during combat lockdown)
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
         for _, child in ipairs({ old:GetChildren() }) do
-            child:Hide()
-            child:SetParent(nil)
+            if not (child._laSecure and inCombat) then
+                child:Hide()
+                child:SetParent(nil)
+            end
         end
         old:SetParent(nil)
         -- Return to pool based on width heuristic
@@ -619,68 +623,9 @@ function TA:InitUI()
             TA:SlashCommand("help")
         end
     end)
-    local copyBtn = TitleButton(helpBtn, "Copy", 48, "Copy chat", "copy")
     frame.helpBtn = helpBtn
-    frame.copyBtn = copyBtn
 
-    -- Gold Update pill: hidden while up to date (zero clutter), shown when
-    -- VersionCheck sees a newer ToonAge version from a group or guild peer.
-    local updateBtn = CreateFrame("Button", nil, titleBar, "BackdropTemplate")
-    updateBtn:SetSize(74, 22)
-    updateBtn:SetPoint("RIGHT", copyBtn, "LEFT", -6, 0)
-    if TA._ApplyBackdrop then
-        TA._ApplyBackdrop(updateBtn, 0.22, 0.16, 0.04, 0.96, 0.910, 0.702, 0.353, 0.95)
-    end
-    local ufs = updateBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ufs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    ufs:SetText("Update")
-    ufs:SetTextColor(1.00, 0.86, 0.35, 1)
-    ufs:SetAllPoints(updateBtn)
-    ufs:SetJustifyH("CENTER")
-    updateBtn.label = ufs
-    updateBtn:SetScript("OnEnter", function(self)
-        if TA._ApplyBackdrop then
-            TA._ApplyBackdrop(self, 0.30, 0.22, 0.06, 0.98, 1.00, 0.86, 0.35, 1.00)
-        end
-        ufs:SetTextColor(1, 0.96, 0.72, 1)
-        if GameTooltip then
-            local info = TA.VersionCheck and TA.VersionCheck.GetUpdateInfo and TA.VersionCheck:GetUpdateInfo()
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:SetText(info and ("Update Available: v" .. tostring(info.latest)) or "ToonAge Update", 1, 0.82, 0)
-            GameTooltip:AddLine("Click to copy download links & 1-click updater instructions.", 0.85, 0.88, 0.92, true)
-            GameTooltip:Show()
-        end
-    end)
-    updateBtn:SetScript("OnLeave", function(self)
-        if TA._ApplyBackdrop then
-            TA._ApplyBackdrop(self, 0.22, 0.16, 0.04, 0.96, 0.910, 0.702, 0.353, 0.95)
-        end
-        ufs:SetTextColor(1.00, 0.86, 0.35, 1)
-        if GameTooltip then GameTooltip:Hide() end
-    end)
-    updateBtn:SetScript("OnClick", function()
-        if TA.VersionCheck and TA.VersionCheck.ShowUpdateDialog then
-            TA.VersionCheck:ShowUpdateDialog()
-        end
-    end)
-    updateBtn:Hide()
-    frame.updateBtn = updateBtn
-
-    function TA:RefreshUpdateButton()
-        if not (self.UI and self.UI.updateBtn and versionLabel) then return end
-        local info = self.VersionCheck and self.VersionCheck.GetUpdateInfo and self.VersionCheck:GetUpdateInfo()
-        versionLabel:ClearAllPoints()
-        if info then
-            self.UI.updateBtn.label:SetText("Update")
-            self.UI.updateBtn:Show()
-            versionLabel:SetPoint("RIGHT", self.UI.updateBtn, "LEFT", -8, 0)
-        else
-            self.UI.updateBtn:Hide()
-            versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
-        end
-    end
-
-    versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
+    versionLabel:SetPoint("RIGHT", helpBtn, "LEFT", -10, 0)
     local verMeasured = (versionLabel.GetStringWidth and versionLabel:GetStringWidth()) or 200
     versionLabel:SetWidth(math.max(185, math.min(260, math.ceil(verMeasured + 12))))
     versionLabel:SetJustifyH("RIGHT")
@@ -854,8 +799,11 @@ function TA:InitUI()
 
         -- Rebuild content panes fresh — this is the key fix.
         -- Destroying and recreating avoids FontString/Texture bleed-through
-        -- that GetChildren() misses. When refreshing the SAME tab, keep the
-        -- scroll position intact so the pane never flashes to scroll=0.
+        -- that GetChildren() misses. Remember each tab's expected width so
+        -- switching between sidebar and full-width tabs never clips by 210px.
+        self._tabWidths = self._tabWidths or {}
+        local initW = self._tabWidths[tabID] or (FRAME_WIDTH - (SIDEBAR_WIDTH + 1) - 22)
+        self.contentWidth = initW
         self.contentChild = RebuildChild(self.contentScroll, self.contentWidth, sameTab)
         self.sideChild    = RebuildChild(self.sideScroll,    self.sideWidth,    sameTab)
 
@@ -926,6 +874,9 @@ function TA:InitUI()
                 end
             end
             local topY = -(TITLEBAR_H + ActiveTabHeight())
+            local targetW = sideEmpty and (FRAME_WIDTH - 1 - 22) or (FRAME_WIDTH - (SIDEBAR_WIDTH + 1) - 22)
+            local widthChanged = (math.abs((self.contentWidth or 0) - targetW) > 10)
+            self._tabWidths[tabID] = targetW
             if sideEmpty then
                 self.sidebar:Hide()
                 self.contentScroll:ClearAllPoints()
@@ -936,10 +887,8 @@ function TA:InitUI()
                     self.contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     1, topY)
                     self.contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
                 end
-                -- Update content child width for the wider area
-                local fullW = FRAME_WIDTH - 1 - 22
-                self.contentChild:SetWidth(fullW)
-                self.contentWidth = fullW
+                self.contentChild:SetWidth(targetW)
+                self.contentWidth = targetW
             else
                 -- Restore standard sidebar + content layout
                 self.sidebar:Show()
@@ -952,9 +901,19 @@ function TA:InitUI()
                     self.contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, topY)
                     self.contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
                 end
-                local normalW = FRAME_WIDTH - contentLeft - 22
-                self.contentChild:SetWidth(normalW)
-                self.contentWidth = normalW
+                self.contentChild:SetWidth(targetW)
+                self.contentWidth = targetW
+            end
+            -- First time a full-width tab renders after a sidebar tab (or vice
+            -- versa), re-render once at the true width so nothing clips or gaps.
+            if widthChanged and not self._resizingTab and tabDef then
+                local modR = TA:GetModule(tabDef.module)
+                if modR and modR.Render then
+                    self._resizingTab = true
+                    self.contentChild = RebuildChild(self.contentScroll, targetW, true)
+                    pcall(modR.Render, modR, self.contentChild, self.sideChild)
+                    self._resizingTab = false
+                end
             end
         end
     end
@@ -1092,7 +1051,7 @@ function TA:InitUI()
     -- (BAG_UPDATE belongs to "gear"), so Forever's Scrolls tab never rebuilt on
     -- a bag change -- /ta test, 2026-09-28. Claiming here also stops the other
     -- tabs rebuilding on events that only this one displays.
-    for _, def in ipairs((TA.ProfileTabs and TA:ProfileTabs()) or {}) do
+    for _, def in ipairs((TA.ProfileTabs and TA:ProfileTabs()) or DEFAULT_TABS) do
         local mod = TA:GetModule(def.module)
         local lists = { def.events, (mod and type(mod.Events) == "table") and mod.Events or nil }
         for i = 1, 2 do
@@ -1267,7 +1226,6 @@ function TA:InitUI()
             if optionsBtn.texIcon then optionsBtn.texIcon:Show() end
             if optionsBtn.optIcon then optionsBtn.optIcon:Hide() end
             helpBtn.label:SetTextColor(0.788, 0.804, 0.824, 1)
-            copyBtn.label:SetTextColor(0.788, 0.804, 0.824, 1)
         else
             ApplyBackdrop(frame, 0.05, 0.05, 0.06, 0.94 * bgMult, 0.30, 0.30, 0.35, 1.00)
             if TA.Modern and TA.Modern.ApplyGlassBackdrop then
@@ -1299,13 +1257,11 @@ function TA:InitUI()
             if optionsBtn.texIcon then optionsBtn.texIcon:Hide() end
             if optionsBtn.optIcon then optionsBtn.optIcon:Show() end
             helpBtn.label:SetTextColor(0.62, 0.59, 0.55, 1)
-            copyBtn.label:SetTextColor(0.62, 0.59, 0.55, 1)
         end
 
         StyleControlPlate(closeBtn, false, true)
         StyleControlPlate(optionsBtn, false, false)
         StyleControlPlate(helpBtn, false, false)
-        StyleControlPlate(copyBtn, false, false)
 
         for id, btn in pairs(self.tabButtons) do
             local isActive = (id == self.activeTab)
@@ -1824,15 +1780,27 @@ function TA:ShowCopyWindow(title, text, opts)
         scroll:SetScrollChild(edit)
         f.editBox = edit
 
-        local sel = MakeCopyButton(f, 100, 24, "Copy (Ctrl+C)")
+        local function FocusAndSelect()
+            if edit.SetFocus then pcall(edit.SetFocus, edit) end
+            if edit.HighlightText then pcall(edit.HighlightText, edit) end
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0, function()
+                    if f:IsShown() then
+                        if edit.SetFocus then pcall(edit.SetFocus, edit) end
+                        if edit.HighlightText then pcall(edit.HighlightText, edit) end
+                    end
+                end)
+            end
+        end
+
+        local sel = MakeCopyButton(f, 82, 24, "Select All")
         sel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
         sel:SetScript("OnClick", function()
-            edit:SetFocus()
-            edit:HighlightText()
+            FocusAndSelect()
             if f.statusText then
-                f.statusText:SetText("Selected! Press Ctrl+C")
+                f.statusText:SetText("|cFFFFD100Highlighted -- press Ctrl+C|r")
             end
-            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Selected -- press Ctrl+C to copy.")
+            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Highlighted -- press Ctrl+C to copy.")
         end)
         f.selectBtn = sel
 
@@ -1842,10 +1810,7 @@ function TA:ShowCopyWindow(title, text, opts)
             local lim = f.splitMode and COPY_DISCORD_CHARS or (f.baseLimit or COPY_SINGLE_CHARS)
             f.pages = TA.CopyPages(f.rawText or "", lim)
             f:ShowPage(1)
-            if edit.SetFocus and edit.HighlightText then
-                pcall(edit.SetFocus, edit)
-                pcall(edit.HighlightText, edit)
-            end
+            FocusAndSelect()
         end)
         split:HookScript("OnEnter", function(self)
             if GameTooltip then
@@ -1862,10 +1827,7 @@ function TA:ShowCopyWindow(title, text, opts)
         prev:SetScript("OnClick", function()
             if f.page and f.page > 1 then
                 f:ShowPage(f.page - 1)
-                if edit.SetFocus and edit.HighlightText then
-                    pcall(edit.SetFocus, edit)
-                    pcall(edit.HighlightText, edit)
-                end
+                FocusAndSelect()
             end
         end)
         f.prevBtn = prev
@@ -1874,31 +1836,12 @@ function TA:ShowCopyWindow(title, text, opts)
         nxt:SetScript("OnClick", function()
             if f.page and f.pages and f.page < #f.pages then
                 f:ShowPage(f.page + 1)
-                if edit.SetFocus and edit.HighlightText then
-                    pcall(edit.SetFocus, edit)
-                    pcall(edit.HighlightText, edit)
-                end
+                FocusAndSelect()
             end
         end)
         f.nextBtn = nxt
 
-        local saveReload = MakeCopyButton(f, 98, 24, "Save & Reload")
-        saveReload:SetScript("OnClick", function()
-            if type(ReloadUI) == "function" then ReloadUI() end
-        end)
-        saveReload:HookScript("OnEnter", function(self)
-            if GameTooltip then
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:SetText("Save Full Report for Discord", 1, 0.82, 0)
-                GameTooltip:AddLine("Reloads UI so WoW writes the 100% verbatim test & error log to disk.", 0.85, 0.88, 0.92, true)
-                GameTooltip:AddLine("Then double-click Send-ToonAge-Test.bat and press Ctrl+V in Discord.", 0.45, 0.86, 0.60, true)
-                GameTooltip:Show()
-            end
-        end)
-        saveReload:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        f.saveReloadBtn = saveReload
-
-        local clrErr = MakeCopyButton(f, 98, 24, "Clear Errors")
+        local clrErr = MakeCopyButton(f, 108, 24, "Clear Errors")
         clrErr:SetScript("OnClick", function()
             local EL = TA.ErrorLog
             if EL and EL.Clear then
@@ -1940,7 +1883,6 @@ function TA:ShowCopyWindow(title, text, opts)
             if self.splitBtn and self.splitBtn.ApplyStyle then self.splitBtn:ApplyStyle(false) end
             if self.prevBtn and self.prevBtn.ApplyStyle then self.prevBtn:ApplyStyle(false) end
             if self.nextBtn and self.nextBtn.ApplyStyle then self.nextBtn:ApplyStyle(false) end
-            if self.saveReloadBtn and self.saveReloadBtn.ApplyStyle then self.saveReloadBtn:ApplyStyle(false) end
             if self.clearErrBtn and self.clearErrBtn.ApplyStyle then self.clearErrBtn:ApplyStyle(false) end
         end
 
@@ -1983,13 +1925,12 @@ function TA:ShowCopyWindow(title, text, opts)
             place(self.splitBtn, canSplit)
             place(self.prevBtn, total > 1)
             place(self.nextBtn, total > 1)
-            place(self.saveReloadBtn, self.showSaveReload == true)
 
             local EL = TA.ErrorLog
             local showErr = (EL ~= nil and EL.Clear ~= nil)
             if showErr and self.clearErrBtn and self.clearErrBtn.label then
                 local errN = (EL.GetCount and EL:GetCount()) or 0
-                self.clearErrBtn.label:SetText(errN > 0 and ("Clear Err (" .. errN .. ")") or "Errors: 0")
+                self.clearErrBtn.label:SetText(errN > 0 and ("Clear Errors (" .. errN .. ")") or "Errors: 0")
             end
             place(self.clearErrBtn, showErr)
 
@@ -2013,7 +1954,6 @@ function TA:ShowCopyWindow(title, text, opts)
     f.rawText = Plain(text)
     f.baseLimit = pageLimit
     f.splitMode = (type(opts) == "table" and opts.splitDiscord == true) or false
-    f.showSaveReload = (type(opts) == "table" and opts.showSaveReload == true) or false
     f.pages = self.CopyPages(f.rawText, f.splitMode and COPY_DISCORD_CHARS or pageLimit)
     if f.ApplyTheme then f:ApplyTheme() end
     f:ShowPage(1)

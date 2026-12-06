@@ -57,6 +57,10 @@ end
 
 local function Num(v)
     if v == nil then return nil end
+    if type(issecretvalue) == "function" then
+        local ok, s = pcall(issecretvalue, v)
+        if ok and s == true then return nil end
+    end
     return tonumber(tostring(v))
 end
 
@@ -1209,8 +1213,12 @@ function M.ReadGrid()
                                     local def = Try(C_Traits.GetDefinitionInfo, entry.definitionID)
                                     if type(def) == "table" then
                                         spellID = Plain(def.spellID)
-                                        name = SpellName(spellID) or (def.overrideName and not Secret(def.overrideName) and tostring(def.overrideName))
-                                        if spellID and C_Spell and C_Spell.GetSpellTexture then
+                                        name = (def.overrideName and not Secret(def.overrideName) and tostring(def.overrideName) ~= "" and tostring(def.overrideName))
+                                            or SpellName(spellID)
+                                        if def.overrideIcon and not Secret(def.overrideIcon) and def.overrideIcon ~= 0 then
+                                            texture = def.overrideIcon
+                                        end
+                                        if not texture and spellID and C_Spell and C_Spell.GetSpellTexture then
                                             local tex = Try(C_Spell.GetSpellTexture, spellID)
                                             if tex and not Secret(tex) then texture = tex end
                                         end
@@ -1744,7 +1752,8 @@ local CLASS_TREE_NAMES = {
 
 local function MountTreeHeaders(content, y, plan)
     local bar = _G.TATalentTreeHeaders
-    if not (plan and plan.cols == 12 and type(plan.cells) == "table" and #plan.cells > 0) then
+    local numCols = plan and (plan.columns or plan.cols)
+    if not (plan and numCols == 12 and type(plan.cells) == "table" and #plan.cells > 0) then
         if bar and bar.Hide then bar:Hide() end
         return 0
     end
@@ -1773,14 +1782,14 @@ local function MountTreeHeaders(content, y, plan)
         bar.seps = {}
         for i = 1, 3 do
             local fs = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-            fs:SetJustifyH("CENTER")
+            if fs.SetFont then fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE") end
+            if fs.SetJustifyH then fs:SetJustifyH("CENTER") end
             bar.labels[i] = fs
         end
         for i = 1, 2 do
             local sep = bar:CreateTexture(nil, "OVERLAY")
-            sep:SetWidth(1)
-            sep:SetColorTexture(1, 1, 1, 0.12)
+            if sep.SetWidth then sep:SetWidth(1) end
+            if sep.SetColorTexture then sep:SetColorTexture(1, 1, 1, 0.12) end
             bar.seps[i] = sep
         end
     else
@@ -1800,17 +1809,17 @@ local function MountTreeHeaders(content, y, plan)
         local x1 = maxs[i] or (i * third)
         local w = math.max(40, math.floor(x1 - x0 + 0.5))
         local fs = bar.labels[i]
-        fs:ClearAllPoints()
-        fs:SetPoint("TOPLEFT", bar, "TOPLEFT", math.floor(x0), -2)
-        fs:SetWidth(w)
+        if fs.ClearAllPoints then fs:ClearAllPoints() end
+        if fs.SetPoint then fs:SetPoint("TOPLEFT", bar, "TOPLEFT", math.floor(x0), -2) end
+        if fs.SetWidth then fs:SetWidth(w) end
         if pts[i] > 0 then
-            fs:SetText(string.format("%s  |cFFFFD100(%d)|r", names[i], pts[i]))
-            fs:SetTextColor(0.95, 0.96, 0.98, 1)
+            if fs.SetText then fs:SetText(string.format("%s  |cFFFFD100(%d)|r", names[i], pts[i])) end
+            if fs.SetTextColor then fs:SetTextColor(0.95, 0.96, 0.98, 1) end
         else
-            fs:SetText(string.format("%s  |cFF6E7580(0)|r", names[i]))
-            fs:SetTextColor(0.60, 0.64, 0.70, 1)
+            if fs.SetText then fs:SetText(string.format("%s  |cFF6E7580(0)|r", names[i])) end
+            if fs.SetTextColor then fs:SetTextColor(0.60, 0.64, 0.70, 1) end
         end
-        fs:Show()
+        if fs.Show then fs:Show() end
     end
     for i = 1, 2 do
         local sep = bar.seps[i]
@@ -1820,10 +1829,12 @@ local function MountTreeHeaders(content, y, plan)
         else
             sx = math.floor(i * third)
         end
-        sep:ClearAllPoints()
-        sep:SetPoint("TOPLEFT", bar, "TOPLEFT", sx, -2)
-        sep:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", sx, 2)
-        sep:Show()
+        if sep.ClearAllPoints then sep:ClearAllPoints() end
+        if sep.SetPoint then
+            sep:SetPoint("TOPLEFT", bar, "TOPLEFT", sx, -2)
+            sep:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", sx, 2)
+        end
+        if sep.Show then sep:Show() end
     end
     return barH
 end

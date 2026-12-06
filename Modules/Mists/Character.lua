@@ -23,7 +23,11 @@ function Character:OnEvent(event)
         or event == "PLAYER_LEVEL_UP"
         or event == "UNIT_INVENTORY_CHANGED"
         or event == "PLAYER_EQUIPMENT_CHANGED" then
-        self:Render(TA.UI.contentChild, TA.UI.sideChild)
+        if TA.QueueUIRefresh then
+            TA:QueueUIRefresh(event)
+        elseif TA.UI and TA.UI.SetTab then
+            TA.UI:SetTab("character")
+        end
     end
 end
 
@@ -60,7 +64,8 @@ function Character:Render(content, sidebar)
     end
 
     local specID, specName = U.GetPlayerSpec()
-    local pvxMode = self.pvxMode or "pve"
+    local pvxMode = (TA.charDB and TA.charDB.pvxMode) or self.pvxMode or "pve"
+    self.pvxMode = pvxMode
     local modeLabel = (pvxMode == "pvp") and "PvP" or "PvE"
     local y = -8
 
@@ -150,8 +155,8 @@ function Character:Render(content, sidebar)
     local secondaries = {
         {
             key = "CRIT", name = "Critical Strike",
-            pct = SafeCall(GetCritChance),
-            rating = SafeCall(GetCombatRating, 9),
+            pct = isSpellHit and SafeCall(GetSpellCritChance, 2) or SafeCall(GetCritChance),
+            rating = SafeCall(GetCombatRating, isSpellHit and 11 or 9),
             scale = 40,
         },
         {
@@ -162,7 +167,7 @@ function Character:Render(content, sidebar)
         },
         {
             key = "MASTERY", name = "Mastery",
-            pct = SafeCall(GetMastery),
+            pct = (type(GetMasteryEffect) == "function") and SafeCall(GetMasteryEffect) or SafeCall(GetMastery),
             rating = SafeCall(GetCombatRating, 26),
             scale = 40,
         },

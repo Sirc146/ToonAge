@@ -141,7 +141,7 @@ local BASE_AT_60 = {
     HASTE_SPELL   = 10.0,
     DEFENSE_SKILL =  1.5,
     DODGE         = 12.0,
-    EXPERTISE     =  2.5,
+    EXPERTISE     = 10.0,   -- per 1% avoidance (4 expertise points; 2.5/pt at 60 -> 3.94/pt at 70)
     CRIT_TAKEN_MELEE = 25.0,   -- resilience: 25 * 1.5769 = 39.42 rating per 1% at 70
 }
 
@@ -719,6 +719,9 @@ end
 local ARMOR_CAP_PCT = 75.0
 
 function S:ArmorConstant(attackerLevel)
+    if (attackerLevel or 0) < 60 then
+        return 85 * (attackerLevel or 1) + 400
+    end
     return 467.5 * attackerLevel - 22167.5
 end
 
