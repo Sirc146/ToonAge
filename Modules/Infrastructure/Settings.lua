@@ -1315,6 +1315,7 @@ function Settings:RenderSidebar(parent)
     AddBtn("Module Health", function() TA:SlashCommand("health") end)
     if TA.TestHarness and TA.TestHarness.Run then
         AddBtn("Run Self-test", function() TA.TestHarness:Run() end)
+        AddBtn("Test for Discord", function() TA.TestHarness:Run("discord") end)
     end
     AddBtn("Error Log", function() TA:SlashCommand("errors copy") end)
     AddBtn("Debug Mode", function() TA:SlashCommand("debug") end)

@@ -127,18 +127,6 @@ for _, t in ipairs(M.SCHEMATIC) do
     end
 end
 
-local function InferTreeName(nodes, tInfo, fallbackIdx)
-    if type(tInfo) == "table" and not Secret(tInfo.name) and type(tInfo.name) == "string" and tInfo.name ~= "" then
-        return tInfo.name
-    end
-    for _, n in ipairs(nodes) do
-        local hint = n.name and TREE_HINTS[n.name:lower()]
-        if hint then return hint end
-    end
-    local defaults = { "Professions", "Adventure", "Resourcefulness" }
-    return defaults[fallbackIdx] or ("Tree " .. tostring(fallbackIdx))
-end
-
 -- ── Safe helpers ────────────────────────────────────────────────────────────
 
 local function Try(fn, ...)
@@ -156,6 +144,18 @@ local function Secret(v)
         if ok and s == true then return true end
     end
     return false
+end
+
+local function InferTreeName(nodes, tInfo, fallbackIdx)
+    if type(tInfo) == "table" and not Secret(tInfo.name) and type(tInfo.name) == "string" and tInfo.name ~= "" then
+        return tInfo.name
+    end
+    for _, n in ipairs(nodes) do
+        local hint = n.name and TREE_HINTS[n.name:lower()]
+        if hint then return hint end
+    end
+    local defaults = { "Professions", "Adventure", "Resourcefulness" }
+    return defaults[fallbackIdx] or ("Tree " .. tostring(fallbackIdx))
 end
 
 local function PlainNum(v)

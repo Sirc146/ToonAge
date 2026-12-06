@@ -1657,6 +1657,7 @@ end
 -- 3500 for chat-sized chunking, while ShowCopyWindow holds up to 60,000 chars
 -- in a single EditBox so reports like /ta test copy in one Ctrl+C.
 local COPY_PAGE_CHARS = 3500
+local COPY_DISCORD_CHARS = 1850
 local COPY_SINGLE_CHARS = 60000
 
 function TA.CopyPages(text, limit)
@@ -1823,34 +1824,81 @@ function TA:ShowCopyWindow(title, text, opts)
         scroll:SetScrollChild(edit)
         f.editBox = edit
 
-        local sel = MakeCopyButton(f, 114, 24, "Copy (Ctrl+C)")
+        local sel = MakeCopyButton(f, 100, 24, "Copy (Ctrl+C)")
         sel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
         sel:SetScript("OnClick", function()
             edit:SetFocus()
             edit:HighlightText()
             if f.statusText then
-                f.statusText:SetText("Selected! Press Ctrl+C now")
+                f.statusText:SetText("Selected! Press Ctrl+C")
             end
             TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Selected -- press Ctrl+C to copy.")
         end)
         f.selectBtn = sel
 
-        local prev = MakeCopyButton(f, 64, 24, "Prev")
-        prev:SetPoint("LEFT", sel, "RIGHT", 6, 0)
+        local split = MakeCopyButton(f, 82, 24, "Split (<2k)")
+        split:SetScript("OnClick", function()
+            f.splitMode = not f.splitMode
+            local lim = f.splitMode and COPY_DISCORD_CHARS or (f.baseLimit or COPY_SINGLE_CHARS)
+            f.pages = TA.CopyPages(f.rawText or "", lim)
+            f:ShowPage(1)
+            if edit.SetFocus and edit.HighlightText then
+                pcall(edit.SetFocus, edit)
+                pcall(edit.HighlightText, edit)
+            end
+        end)
+        split:HookScript("OnEnter", function(self)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText("Discord Chat Split (100% Verbatim)", 1, 0.82, 0)
+                GameTooltip:AddLine("Slices the exact report into <2000-char pages for Discord chat without removing a single line.", 0.85, 0.88, 0.92, true)
+                GameTooltip:Show()
+            end
+        end)
+        split:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        f.splitBtn = split
+
+        local prev = MakeCopyButton(f, 44, 24, "Prev")
         prev:SetScript("OnClick", function()
-            if f.page and f.page > 1 then f:ShowPage(f.page - 1) end
+            if f.page and f.page > 1 then
+                f:ShowPage(f.page - 1)
+                if edit.SetFocus and edit.HighlightText then
+                    pcall(edit.SetFocus, edit)
+                    pcall(edit.HighlightText, edit)
+                end
+            end
         end)
         f.prevBtn = prev
 
-        local nxt = MakeCopyButton(f, 64, 24, "Next")
-        nxt:SetPoint("LEFT", prev, "RIGHT", 6, 0)
+        local nxt = MakeCopyButton(f, 44, 24, "Next")
         nxt:SetScript("OnClick", function()
-            if f.page and f.pages and f.page < #f.pages then f:ShowPage(f.page + 1) end
+            if f.page and f.pages and f.page < #f.pages then
+                f:ShowPage(f.page + 1)
+                if edit.SetFocus and edit.HighlightText then
+                    pcall(edit.SetFocus, edit)
+                    pcall(edit.HighlightText, edit)
+                end
+            end
         end)
         f.nextBtn = nxt
 
-        local clrErr = MakeCopyButton(f, 118, 24, "Clear Errors")
-        clrErr:SetPoint("LEFT", nxt, "RIGHT", 8, 0)
+        local saveReload = MakeCopyButton(f, 98, 24, "Save & Reload")
+        saveReload:SetScript("OnClick", function()
+            if type(ReloadUI) == "function" then ReloadUI() end
+        end)
+        saveReload:HookScript("OnEnter", function(self)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText("Save Full Report for Discord", 1, 0.82, 0)
+                GameTooltip:AddLine("Reloads UI so WoW writes the 100% verbatim test & error log to disk.", 0.85, 0.88, 0.92, true)
+                GameTooltip:AddLine("Then double-click Send-ToonAge-Test.bat and press Ctrl+V in Discord.", 0.45, 0.86, 0.60, true)
+                GameTooltip:Show()
+            end
+        end)
+        saveReload:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        f.saveReloadBtn = saveReload
+
+        local clrErr = MakeCopyButton(f, 98, 24, "Clear Errors")
         clrErr:SetScript("OnClick", function()
             local EL = TA.ErrorLog
             if EL and EL.Clear then
@@ -1889,8 +1937,10 @@ function TA:ShowCopyWindow(title, text, opts)
                 end
             end
             if self.selectBtn and self.selectBtn.ApplyStyle then self.selectBtn:ApplyStyle(false) end
+            if self.splitBtn and self.splitBtn.ApplyStyle then self.splitBtn:ApplyStyle(false) end
             if self.prevBtn and self.prevBtn.ApplyStyle then self.prevBtn:ApplyStyle(false) end
             if self.nextBtn and self.nextBtn.ApplyStyle then self.nextBtn:ApplyStyle(false) end
+            if self.saveReloadBtn and self.saveReloadBtn.ApplyStyle then self.saveReloadBtn:ApplyStyle(false) end
             if self.clearErrBtn and self.clearErrBtn.ApplyStyle then self.clearErrBtn:ApplyStyle(false) end
         end
 
@@ -1911,32 +1961,46 @@ function TA:ShowCopyWindow(title, text, opts)
             local chunk = pages[n] or ""
             self.editBox:SetText(chunk)
             self.editBox:SetCursorPosition(0)
-            if total > 1 then
-                self.prevBtn:Show()
-                self.nextBtn:Show()
-            else
-                self.prevBtn:Hide()
-                self.nextBtn:Hide()
-            end
-            if self.clearErrBtn then
-                local EL = TA.ErrorLog
-                if EL and EL.Clear then
-                    local errN = (EL.GetCount and EL:GetCount()) or 0
-                    self.clearErrBtn:ClearAllPoints()
-                    self.clearErrBtn:SetPoint("LEFT", (total > 1) and self.nextBtn or self.selectBtn, "RIGHT", 8, 0)
-                    if self.clearErrBtn.label then
-                        self.clearErrBtn.label:SetText(errN > 0 and ("Clear Errors (" .. errN .. ")") or "Errors: 0")
-                    end
-                    self.clearErrBtn:Show()
+
+            -- Dynamically anchor visible footer buttons left-to-right (zero gaps/overlaps)
+            local anchor = self.selectBtn
+            local function place(btn, visible)
+                if not btn then return end
+                if visible then
+                    btn:ClearAllPoints()
+                    btn:SetPoint("LEFT", anchor, "RIGHT", 5, 0)
+                    btn:Show()
+                    anchor = btn
                 else
-                    self.clearErrBtn:Hide()
+                    btn:Hide()
                 end
             end
+
+            local canSplit = #(self.rawText or "") > COPY_DISCORD_CHARS
+            if self.splitBtn and self.splitBtn.label then
+                self.splitBtn.label:SetText(self.splitMode and "Full View" or "Split (<2k)")
+            end
+            place(self.splitBtn, canSplit)
+            place(self.prevBtn, total > 1)
+            place(self.nextBtn, total > 1)
+            place(self.saveReloadBtn, self.showSaveReload == true)
+
+            local EL = TA.ErrorLog
+            local showErr = (EL ~= nil and EL.Clear ~= nil)
+            if showErr and self.clearErrBtn and self.clearErrBtn.label then
+                local errN = (EL.GetCount and EL:GetCount()) or 0
+                self.clearErrBtn.label:SetText(errN > 0 and ("Clear Err (" .. errN .. ")") or "Errors: 0")
+            end
+            place(self.clearErrBtn, showErr)
+
             if self.prevBtn.SetEnabled then self.prevBtn:SetEnabled(n > 1) end
             if self.nextBtn.SetEnabled then self.nextBtn:SetEnabled(n < total) end
             if self.statusText then
-                local suffix = (total > 1) and (" · Page " .. n .. "/" .. total) or " · Single copy ready"
-                self.statusText:SetText(tostring(#chunk) .. " chars" .. suffix)
+                if total > 1 then
+                    self.statusText:SetText(tostring(#chunk) .. "c · " .. n .. "/" .. total)
+                else
+                    self.statusText:SetText(tostring(#chunk) .. " chars · Ready")
+                end
             end
         end
 
@@ -1946,7 +2010,11 @@ function TA:ShowCopyWindow(title, text, opts)
 
     local pageLimit = (type(opts) == "table" and tonumber(opts.pageChars)) or COPY_SINGLE_CHARS
     f.baseTitle = title
-    f.pages = self.CopyPages(Plain(text), pageLimit)
+    f.rawText = Plain(text)
+    f.baseLimit = pageLimit
+    f.splitMode = (type(opts) == "table" and opts.splitDiscord == true) or false
+    f.showSaveReload = (type(opts) == "table" and opts.showSaveReload == true) or false
+    f.pages = self.CopyPages(f.rawText, f.splitMode and COPY_DISCORD_CHARS or pageLimit)
     if f.ApplyTheme then f:ApplyTheme() end
     f:ShowPage(1)
     f:Show()

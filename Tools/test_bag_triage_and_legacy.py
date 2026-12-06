@@ -195,7 +195,10 @@ def test_forever_legacy():
                 if cid == 200 then return { name = "Legacy Tree", treeIDs = { 5, 10, 20, 30 }, type = 2 } end
                 return { name = "Class", treeIDs = { 1 }, type = 1 }
             end,
-            GetTreeInfo = function() return nil end,
+            GetTreeInfo = function(_, tid)
+                -- Return a real table (like live Forever) so Secret(tInfo.name) is exercised.
+                return { ID = tid, name = "" }
+            end,
             GetTreeNodes = function(tid)
                 if tid == 5 then return {} end
                 if tid == 10 then return { 501 } end

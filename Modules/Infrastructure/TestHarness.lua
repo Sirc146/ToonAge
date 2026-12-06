@@ -49,7 +49,7 @@ local _G, pairs, ipairs, type, tostring, tonumber, pcall, select, unpack =
 local format, concat, sort, floor = string.format, table.concat, table.sort, math.floor
 
 local ADDON           = "ToonAge"
-local MAX_SAVED_LINES = 600
+local MAX_SAVED_LINES = 2000
 local CHAT_ECHO_MAX   = 15
 local PERF_RENDERS    = 3      -- re-renders per tab when measuring leaks (one tab per frame)
 local SLOW_RENDER_MS  = 50     -- one noticeable hitch
@@ -1480,8 +1480,9 @@ function H:Run(arg)
     local words = {}
     for w in tostring(arg or ""):lower():gmatch("%S+") do words[#words + 1] = w end
     local echo = Contains(words, "chat")
+    local splitDiscord = Contains(words, "discord")
     local want = {}
-    for _, w in ipairs(words) do if w ~= "chat" and w ~= "all" then want[#want + 1] = w end end
+    for _, w in ipairs(words) do if w ~= "chat" and w ~= "all" and w ~= "discord" then want[#want + 1] = w end end
 
     if want[1] == "list" or want[1] == "help" then
         print("|cFFFFD100[ToonAge]|r /ta test [suite ...] [chat]  --  suites:")
@@ -1501,7 +1502,7 @@ function H:Run(arg)
         end
     end
 
-    run = { lines = {}, counts = {}, echo = echo, echoed = 0 }
+    run = { lines = {}, counts = {}, echo = echo, echoed = 0, splitDiscord = splitDiscord }
     local version, build = GetBuildInfo()
     local stamp = date and date("%Y-%m-%d %H:%M:%S") or tostring(GetTime())
     Line(format("ToonAge self-test  v%s  flavor=%s  client %s (%s)  %s",
@@ -1548,8 +1549,10 @@ end
 -- client this addon ships to. Returns where the report went, for the chat line.
 local reportWindow
 local function ShowReport(title, text)
+    local opts = TA._pendingCopyOpts
+    TA._pendingCopyOpts = nil
     if type(TA.ShowCopyWindow) == "function"
-       and pcall(TA.ShowCopyWindow, TA, title, text) then
+       and pcall(TA.ShowCopyWindow, TA, title, text, opts) then
         return "full report in the copy window"
     end
 
@@ -1635,9 +1638,11 @@ function H:_Finish(stamp, build)
     end
 
     local lines = run.lines
+    local wantSplit = (run.splitDiscord == true)
     run = nil
 
     -- Always a selectable window (S7); the chat line only says where it went.
+    TA._pendingCopyOpts = { showSaveReload = true, splitDiscord = wantSplit }
     local where = ShowReport("ToonAge Self-Test", concat(lines, "\n"))
     local colour = ((c.FAIL or 0) > 0 and "FFFF4444") or ((c.WARN or 0) > 0 and "FFFF9A1A") or "FF4AFF7A"
     print(format("|cFFFFD100[ToonAge]|r Self-test: |c%s%s|r -- %s; also saved to ToonAgeDB.selfTest.",

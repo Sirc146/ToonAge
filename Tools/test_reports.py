@@ -70,6 +70,20 @@ check("Diagnose flushes on every exit", diag.count("report:Finish()"), 2)
 dev = open(os.path.join(ROOT, "Modules/Infrastructure/DevHelpers.lua"), encoding="utf-8").read()
 check("spell audit already uses the export window", 'DH:ShowExport("Spell Audit"' in dev)
 
+# Lossless Discord split (<2k) + Save & Reload + Send-ToonAge-Test.bat
+check("copy window has Discord Split (<2k) button", "COPY_DISCORD_CHARS = 1850" in ui and '"Split (<2k)"' in ui)
+check("copy window has Save & Reload button", '"Save & Reload"' in ui and "showSaveReload" in ui)
+d_pages_t = L.eval("ToonAge.CopyPages(..., 1850)", body)
+d_pages = [d_pages_t[i] for i in range(1, len(d_pages_t) + 1)]
+check("Discord split keeps every page <= 1850 chars", max(len(p) for p in d_pages) <= 1850)
+check("Discord split is 100% lossless when rejoined", "\n".join(d_pages), body)
+
+harness = open(os.path.join(ROOT, "Modules/Infrastructure/TestHarness.lua"), encoding="utf-8").read()
+check("TestHarness supports /ta test discord and Save & Reload",
+      "splitDiscord" in harness and "showSaveReload = true" in harness)
+check("Send-ToonAge-Test.bat helper exists",
+      os.path.isfile(os.path.join(ROOT, "Tools/Send-ToonAge-Test.bat")))
+
 passed, total = sum(_res), len(_res)
 print(f"[{'OK' if passed == total else 'FAIL'}] {passed}/{total} assertions passed.")
 sys.exit(0 if passed == total else 1)
