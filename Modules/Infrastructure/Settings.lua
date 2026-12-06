@@ -283,9 +283,7 @@ local function MakeSliderRow(parent, y, width, label, minVal, maxVal, step, getV
 
     local slider = CreateFrame("Slider", nil, parent, "OptionsSliderTemplate")
     slider:SetOrientation("HORIZONTAL")
-    slider:SetSize(width - 100, 17)
-    -- Caption line (14) plus the gap before the track. The rest of blockH is
-    -- the track and the Low/High line the template anchors under it.
+    slider:SetSize(math.max(width - 40, 120), 17)
     slider:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y - 18)
     slider:SetMinMaxValues(minVal, maxVal)
     slider:SetValueStep(step)
@@ -417,7 +415,7 @@ function Settings:Render(content, sidebar)
             end
         end)
 
-        y = MakeSliderRow(content, y, w, "Window Background Opacity (see-through while playing)", 0.15, 1.00, 0.05,
+        y = MakeSliderRow(content, y, w, "Background Opacity", 0.15, 1.00, 0.05,
             function() return (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00 end,
             function(v) if TA.SetBgOpacity then TA:SetBgOpacity(v) end end)
 

@@ -1817,6 +1817,7 @@ function TA:ShowCopyWindow(title, text, opts)
         edit:SetMultiLine(true)
         edit:SetFontObject(ChatFontNormal)
         edit:SetWidth(570)
+        if edit.SetJustifyH then edit:SetJustifyH("LEFT") end
         edit:SetAutoFocus(false)
         edit:SetScript("OnEscapePressed", function() f:Hide() end)
         scroll:SetScrollChild(edit)
@@ -2261,11 +2262,13 @@ end
 -- Right-hand Quick Actions column inside the drawer.
 -- The drawer hangs off the window's outside edge, so it is a side panel,
 -- not a second copy of the 900-wide main frame.
-local DRAWER_W         = 490
+local DRAWER_W         = 500
 local DRAWER_SIDE_W    = 152
+local DRAWER_MIN_W     = 410
 local function DrawerContentWidth(drawer)
     local w = (drawer and drawer:GetWidth()) or DRAWER_W
-    return math.max(math.floor(w - 26 - DRAWER_SIDE_W - 20), 180)
+    -- Matches scroll's exact inner width (left 4, right 28 + DRAWER_SIDE_W + 10 = 190).
+    return math.max(math.floor(w - 196), 160)
 end
 
 function TA:RefreshSettingsDrawer()
@@ -2414,7 +2417,7 @@ function TA:ToggleSettingsDrawer()
         local function fit(room)
             if room >= dw + gap then return dw end
             local shrunk = math.floor(room - gap)
-            if shrunk >= 260 then
+            if shrunk >= DRAWER_MIN_W then
                 drawer:SetWidth(shrunk)
                 return shrunk
             end
