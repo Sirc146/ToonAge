@@ -115,6 +115,30 @@ M.PRESETS = {
     { key = "endgame",  label = "Lv 60 Main / Raid",  note = "Diplomat (rep) + Reinforce (repairs) + Reagent Economy (Mage portals/reagents) + Quick & Dead." },
 }
 
+-- Lookup table from schematic node name -> metadata (tabs, presets) so live
+-- C_Traits nodes automatically get role-preset highlights and cross-tab links.
+local META_BY_NAME = {}
+local TREE_HINTS = {}
+for _, t in ipairs(M.SCHEMATIC) do
+    for _, n in ipairs(t.nodes) do
+        local key = n.name:lower()
+        META_BY_NAME[key] = { tabs = n.tabs, presets = n.presets, tree = t.label }
+        TREE_HINTS[key] = t.label
+    end
+end
+
+local function InferTreeName(nodes, tInfo, fallbackIdx)
+    if type(tInfo) == "table" and not Secret(tInfo.name) and type(tInfo.name) == "string" and tInfo.name ~= "" then
+        return tInfo.name
+    end
+    for _, n in ipairs(nodes) do
+        local hint = n.name and TREE_HINTS[n.name:lower()]
+        if hint then return hint end
+    end
+    local defaults = { "Professions", "Adventure", "Resourcefulness" }
+    return defaults[fallbackIdx] or ("Tree " .. tostring(fallbackIdx))
+end
+
 -- ── Safe helpers ────────────────────────────────────────────────────────────
 
 local function Try(fn, ...)
@@ -230,19 +254,29 @@ function M.DiscoverLive()
     end
     if not best then return nil end
 
-    -- 3. Read all live trees, nodes, edges, spent points, and currency
+    -- 3. Read all live trees, nodes, edges, spent points, and currency.
+    -- Skip empty container trees (Forever's Legacy config puts an empty root
+    -- tree at treeIDs[1], with Professions/Adventure/Resourcefulness in 2..4).
     local trees = {}
     local totalSpent = 0
     local available = 0
     local activePerks = {}
-    local treeNamesFallback = { "Professions", "Adventure", "Resourcefulness" }
 
-    for idx, rawTID in ipairs(best.treeIDs) do
+    for _, rawTID in ipairs(best.treeIDs) do
         local tid = PlainNum(rawTID)
         if tid then
+            -- Always read currency even on a root container tree.
+            if type(ct.GetTreeCurrencyInfo) == "function" then
+                local curList = Try(ct.GetTreeCurrencyInfo, best.configID, tid, false)
+                if type(curList) == "table" then
+                    for _, c in ipairs(curList) do
+                        local q = type(c) == "table" and PlainNum(c.quantity)
+                        if q and q > available then available = q end
+                    end
+                end
+            end
+
             local tInfo = type(ct.GetTreeInfo) == "function" and Try(ct.GetTreeInfo, best.configID, tid) or nil
-            local tName = (type(tInfo) == "table" and not Secret(tInfo.name) and type(tInfo.name) == "string" and tInfo.name ~= "")
-                and tInfo.name or treeNamesFallback[idx] or ("Tree " .. idx)
             local nodeIDs = type(ct.GetTreeNodes) == "function" and Try(ct.GetTreeNodes, tid) or {}
             local nodes = {}
             local treeSpent = 0
@@ -284,9 +318,7 @@ function M.DiscoverLive()
                             end
                         end
                         nName = nName or ("Node " .. tostring(nid))
-                        if rank > 0 then
-                            activePerks[nName:lower()] = { name = nName, rank = rank, max = maxR, tree = tName }
-                        end
+                        local meta = META_BY_NAME[nName:lower()]
 
                         local edges = {}
                         if type(nInfo.visibleEdges) == "table" then
@@ -310,46 +342,46 @@ function M.DiscoverLive()
                             posY = posY,
                             edges = edges,
                             desc = desc or "",
-                            tree = tName,
+                            tabs = meta and meta.tabs or nil,
+                            presets = meta and meta.presets or nil,
                         }
                     end
                 end
             end
 
-            -- Rank-order posX / posY into clean grid columns & rows
-            local xList, yList = {}, {}
-            for x in pairs(xs) do xList[#xList + 1] = x end
-            for y in pairs(ys) do yList[#yList + 1] = y end
-            table.sort(xList)
-            table.sort(yList)
-            local xMap, yMap = {}, {}
-            for i, x in ipairs(xList) do xMap[x] = i end
-            for i, y in ipairs(yList) do yMap[y] = i end
-            for _, n in ipairs(nodes) do
-                n.col = xMap[n.posX] or 1
-                n.row = yMap[n.posY] or 1
-            end
-
-            -- Currency (available points)
-            if type(ct.GetTreeCurrencyInfo) == "function" then
-                local curList = Try(ct.GetTreeCurrencyInfo, best.configID, tid, false)
-                if type(curList) == "table" then
-                    for _, c in ipairs(curList) do
-                        local q = type(c) == "table" and PlainNum(c.quantity)
-                        if q and q > available then available = q end
+            if #nodes > 0 then
+                local tName = InferTreeName(nodes, tInfo, #trees + 1)
+                for _, n in ipairs(nodes) do
+                    n.tree = tName
+                    if (n.rank or 0) > 0 then
+                        activePerks[n.name:lower()] = { name = n.name, rank = n.rank, max = n.max, tree = tName }
                     end
                 end
-            end
 
-            trees[#trees + 1] = {
-                id = tName:lower():gsub("%s+", "_"),
-                treeID = tid,
-                label = tName,
-                spent = treeSpent,
-                cols = math.max(#xList, 1),
-                rows = math.max(#yList, 1),
-                nodes = nodes,
-            }
+                -- Rank-order posX / posY into clean grid columns & rows
+                local xList, yList = {}, {}
+                for x in pairs(xs) do xList[#xList + 1] = x end
+                for y in pairs(ys) do yList[#yList + 1] = y end
+                table.sort(xList)
+                table.sort(yList)
+                local xMap, yMap = {}, {}
+                for i, x in ipairs(xList) do xMap[x] = i end
+                for i, y in ipairs(yList) do yMap[y] = i end
+                for _, n in ipairs(nodes) do
+                    n.col = xMap[n.posX] or 1
+                    n.row = yMap[n.posY] or 1
+                end
+
+                trees[#trees + 1] = {
+                    id = tName:lower():gsub("%s+", "_"),
+                    treeID = tid,
+                    label = tName,
+                    spent = treeSpent,
+                    cols = math.max(#xList, 1),
+                    rows = math.max(#yList, 1),
+                    nodes = nodes,
+                }
+            end
         end
     end
 
@@ -647,7 +679,9 @@ local function EnsureDetailDock(parent)
     dock._laKind = "ForeverLegacy"
     dock:ClearAllPoints()
     if TA._ApplyBackdrop then
-        TA._ApplyBackdrop(dock, 0.05, 0.07, 0.10, 0.94, 1, 1, 1, 0.14)
+        local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
+        local dockA = math.max(0.58, 0.94 * bgMult)
+        TA._ApplyBackdrop(dock, 0.05, 0.07, 0.10, dockA, 1, 1, 1, 0.14)
     end
     dock:Show()
     return dock

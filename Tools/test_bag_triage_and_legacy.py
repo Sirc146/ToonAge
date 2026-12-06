@@ -190,30 +190,39 @@ def test_forever_legacy():
         C_Traits = {
             GetConfigsByType = function(t) return (t == 2) and { 200 } or { 100 } end,
             GetConfigInfo = function(cid)
-                if cid == 200 then return { name = "Legacy Tree", treeIDs = { 10, 20, 30 }, type = 2 } end
+                -- Matches live Forever build 71309: treeIDs[1] is an empty root tree,
+                -- real trees live in treeIDs[2..4] with nil GetTreeInfo names.
+                if cid == 200 then return { name = "Legacy Tree", treeIDs = { 5, 10, 20, 30 }, type = 2 } end
                 return { name = "Class", treeIDs = { 1 }, type = 1 }
             end,
-            GetTreeInfo = function(_, tid)
-                local names = { [10] = "Professions", [20] = "Adventure", [30] = "Resourcefulness" }
-                return { name = names[tid] }
-            end,
+            GetTreeInfo = function() return nil end,
             GetTreeNodes = function(tid)
+                if tid == 5 then return {} end
                 if tid == 10 then return { 501 } end
                 if tid == 20 then return { 502 } end
-                return {}
+                return { 503 }
             end,
             GetNodeInfo = function(_, nid)
                 if nid == 501 then
                     return { posX = 100, posY = 200, activeRank = 1, maxRanks = 5, activeEntry = { entryID = 701 } }
+                elseif nid == 502 then
+                    return { posX = 300, posY = 200, activeRank = 1, maxRanks = 1, activeEntry = { entryID = 702 } }
                 end
-                return { posX = 300, posY = 200, activeRank = 1, maxRanks = 1, activeEntry = { entryID = 702 } }
+                return { posX = 500, posY = 200, activeRank = 0, maxRanks = 5, activeEntry = { entryID = 703 } }
             end,
             GetEntryInfo = function(_, eid) return { definitionID = eid + 1000 } end,
             GetDefinitionInfo = function(did)
-                return { spellID = (did == 1701) and 9001 or 9002 }
+                if did == 1701 then return { spellID = 9001 } end
+                if did == 1702 then return { spellID = 9002 } end
+                return { spellID = 9003 }
             end,
-            GetTreeCurrencyInfo = function() return { { quantity = 2 } } end,
+            GetTreeCurrencyInfo = function(_, tid) return (tid == 5) and { { quantity = 2 } } or {} end,
         }
+        local origInfo = C_Spell.GetSpellInfo
+        C_Spell.GetSpellInfo = function(id)
+            if id == 9003 then return { name = "Diplomat", iconID = 125 } end
+            return origInfo(id)
+        end
         local Leg = ToonAge.Legacy
         local st = Leg:ReadState()
         local hasBH, bhRank = Leg:HasPerk("Bountiful Harvest")
@@ -222,6 +231,11 @@ def test_forever_legacy():
         return {
             live = st.live,
             configID = st.configID,
+            treeCount = #st.trees,
+            t1 = st.trees[1] and st.trees[1].label,
+            t2 = st.trees[2] and st.trees[2].label,
+            t3 = st.trees[3] and st.trees[3].label,
+            hasTabs = st.trees[1] and st.trees[1].nodes[1] and (st.trees[1].nodes[1].tabs ~= nil),
             spent = st.spent,
             avail = st.available,
             track = st.trackPoints,
@@ -233,6 +247,9 @@ def test_forever_legacy():
     """)
     check("live C_Traits discovery succeeds", r2["live"], True)
     check("picks Legacy configID 200 (skips class config 100)", r2["configID"], 200)
+    check("skips empty root tree -> 3 real trees", r2["treeCount"], 3)
+    check("infers Professions / Adventure / Resourcefulness names", (r2["t1"], r2["t2"], r2["t3"]), ("Professions", "Adventure", "Resourcefulness"))
+    check("attaches schematic cross-tab metadata to live nodes", r2["hasTabs"], True)
     check("totals spent (2) and available (2) and track (4)", (r2["spent"], r2["avail"], r2["track"]), (2, 2, 4))
     check("HasPerk detects Bountiful Harvest rank 1", (r2["hasBH"], r2["bhRank"]), (True, 1))
     check("HasPerk detects Talented rank 1", (r2["hasTal"], r2["talRank"]), (True, 1))
