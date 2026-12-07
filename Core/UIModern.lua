@@ -29,13 +29,14 @@ M.SIZE_BODY    = 10
 M.SIZE_CAPTION = 9
 M.SIZE_TINY    = 8
 
--- Color palette — neutral tones replace the gold/amber legacy look
-M.CLR_TEXT_PRIMARY   = { 0.92, 0.90, 0.87, 1.00 }  -- warm white
-M.CLR_TEXT_SECONDARY = { 0.62, 0.59, 0.55, 1.00 }  -- muted gray
-M.CLR_TEXT_ACCENT    = { 0.40, 0.75, 1.00, 1.00 }  -- cool blue accent
-M.CLR_TEXT_SUCCESS   = { 0.30, 0.92, 0.40, 1.00 }  -- green
-M.CLR_TEXT_WARNING   = { 1.00, 0.65, 0.20, 1.00 }  -- orange
-M.CLR_TEXT_DANGER    = { 1.00, 0.35, 0.30, 1.00 }  -- red
+-- Color palette — live-synced references to TA.Theme.active where available
+local _T = TA.Theme and TA.Theme.active
+M.CLR_TEXT_PRIMARY   = (_T and _T.text_primary)   or { 0.92, 0.90, 0.87, 1.00 }  -- warm white
+M.CLR_TEXT_SECONDARY = (_T and _T.text_secondary) or { 0.62, 0.59, 0.55, 1.00 }  -- muted gray
+M.CLR_TEXT_ACCENT    = (_T and _T.text_accent)    or { 0.40, 0.75, 1.00, 1.00 }  -- cool blue accent
+M.CLR_TEXT_SUCCESS   = (_T and _T.text_success)   or { 0.30, 0.92, 0.40, 1.00 }  -- green
+M.CLR_TEXT_WARNING   = (_T and _T.text_warning)   or { 1.00, 0.65, 0.20, 1.00 }  -- orange
+M.CLR_TEXT_DANGER    = (_T and _T.text_danger)    or { 1.00, 0.35, 0.30, 1.00 }  -- red
 
 -- =============================================================================
 -- SECTION 2 — BACKDROP HELPERS
@@ -749,13 +750,40 @@ function M:GetDrawerContent()
     return self.drawerChild
 end
 
---- Rebuild the drawer scroll child (same pattern as content/sidebar rebuild).
+--- Rebuild the drawer scroll child (pooled so redraws leak 0 frames).
 function M:RebuildDrawerChild()
     if not self.drawerScroll then return nil end
+    self._drawerChildPool = self._drawerChildPool or {}
     local old = self.drawerScroll:GetScrollChild()
-    if old then old:Hide(); old:SetParent(nil) end
-    local child = CreateFrame("Frame", nil, self.drawerScroll)
-    child:SetSize(self.DRAWER_WIDTH - 28, 1)
+    if old then
+        if TA.Layout and TA.Layout.ReleasePane then
+            pcall(TA.Layout.ReleasePane, TA.Layout, old)
+        end
+        old:Hide()
+        for _, region in ipairs({ old:GetRegions() }) do
+            region:Hide()
+            if region.SetText then region:SetText("") end
+        end
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+        for _, c in ipairs({ old:GetChildren() }) do
+            if not (c._laSecure and inCombat) then
+                c:Hide()
+                c:SetParent(nil)
+            end
+        end
+        old:SetParent(nil)
+        self._drawerChildPool[#self._drawerChildPool + 1] = old
+    end
+    local child = table.remove(self._drawerChildPool)
+    if child then
+        child:SetParent(self.drawerScroll)
+        child:SetSize(self.DRAWER_WIDTH - 28, 1)
+        child:Show()
+    else
+        child = CreateFrame("Frame", nil, self.drawerScroll)
+        child:SetSize(self.DRAWER_WIDTH - 28, 1)
+    end
+    child._laPane = true
     self.drawerScroll:SetScrollChild(child)
     self.drawerScroll:SetVerticalScroll(0)
     self.drawerChild = child

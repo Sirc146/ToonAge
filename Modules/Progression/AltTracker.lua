@@ -257,9 +257,60 @@ function AltTracker:Render(content, sidebar)
     content:SetHeight(math.abs(y) + 20)
 end
 
--- ── Inline render for embedding in Weekly tab ─────────────────────────────────
+local _altPool = { gridRow = {}, inlineRow = {}, textBox = {} }
+AltTracker._inlineFrames = AltTracker._inlineFrames or {}
+
+local function ReleaseAltList(list)
+    for i = #list, 1, -1 do
+        local f = list[i]
+        list[i] = nil
+        if f then
+            if f.Hide then f:Hide() end
+            if f.ClearAllPoints then f:ClearAllPoints() end
+            if f._altPool then
+                f._altPool[#f._altPool + 1] = f
+            elseif f.SetParent then
+                f:SetParent(nil)
+            end
+        end
+    end
+end
+
+local function AcquireAlt(kind, parent, trackList, creator)
+    local list = _altPool[kind]
+    local f = list and table.remove(list)
+    if f then
+        f:SetParent(parent)
+        f:ClearAllPoints()
+        f:Show()
+    else
+        f = creator(parent)
+        f._altPool = list
+    end
+    trackList[#trackList + 1] = f
+    return f
+end
+
+local function EnsureCells(row, count, fontSize)
+    row._cells = row._cells or {}
+    for _, c in ipairs(row._cells) do c:Hide() end
+    for i = 1, count do
+        local c = row._cells[i]
+        if not c then
+            c = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            row._cells[i] = c
+        end
+        c:SetFont(STANDARD_TEXT_FONT, fontSize or 10, "OUTLINE")
+        c:ClearAllPoints()
+        c:Show()
+    end
+    return row._cells
+end
+
+-- ── Inline render for embedding in Weekly tab (pooled — zero leaks/stacking) ─
 -- Returns the new Y offset so Weekly can continue below
 function AltTracker:RenderInline(content, startY)
+    ReleaseAltList(self._inlineFrames)
     local padL = 10
     local y    = startY or -10
     local w    = content:GetWidth() - 20
@@ -267,13 +318,17 @@ function AltTracker:RenderInline(content, startY)
     local COL_W = 50
     local NAME_W = 100
 
-    local function Track(f) table.insert(self.frames, f); return f end
-
-    -- Section header
-    local hdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
-    hdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    hdr:SetText(COL_GOLD .. "ALT TASK OVERVIEW" .. CLOSE)
-    hdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    local hdrBox = AcquireAlt("textBox", content, self._inlineFrames, function(p)
+        local b = CreateFrame("Frame", nil, p)
+        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+        b._fs = fs
+        return b
+    end)
+    hdrBox:SetSize(w, 16)
+    hdrBox:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    hdrBox._fs:SetText(COL_GOLD .. "ALT TASK OVERVIEW" .. CLOSE)
     y = y - 18
 
     local roster = TA.db.altRoster or {}
@@ -281,27 +336,29 @@ function AltTracker:RenderInline(content, startY)
         local hex = GetClassHex(data.class)
         local displayName = data.name or key:match("^(.-)%-") or key
 
-        local row = Track(CreateFrame("Frame", nil, content))
+        local row = AcquireAlt("inlineRow", content, self._inlineFrames, function(p)
+            local r = CreateFrame("Frame", nil, p)
+            local nameLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+            nameLbl:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -4)
+            r._nameLbl = nameLbl
+            return r
+        end)
         row:SetSize(w, ROW_H)
         row:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+        row._nameLbl:SetText("|c" .. hex .. displayName .. CLOSE)
 
-        local nameLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        nameLbl:SetText("|c" .. hex .. displayName .. CLOSE)
-        nameLbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -4)
-
+        local cells = EnsureCells(row, #BUILTIN_TASKS, 11)
         local xOff = NAME_W
-        for _, taskDef in ipairs(BUILTIN_TASKS) do
+        for ti, taskDef in ipairs(BUILTIN_TASKS) do
             local done = data.tasks and data.tasks[taskDef.id]
             local sym
             if done == true then sym = COL_GREEN .. ToonAge.Utils.Glyph("check", "4AFF7A") .. CLOSE
             elseif done == false then sym = COL_RED .. ToonAge.Utils.Glyph("pipRing", "FF4444") .. CLOSE
             else sym = COL_GREY .. "—" .. CLOSE
             end
-            local cell = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            cell:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-            cell:SetText(sym)
-            cell:SetPoint("TOPLEFT", row, "TOPLEFT", xOff, -4)
+            cells[ti]:SetText(sym)
+            cells[ti]:SetPoint("TOPLEFT", row, "TOPLEFT", xOff, -4)
             xOff = xOff + COL_W
         end
 

@@ -228,31 +228,66 @@ function WQ:GetZoneSummary(mapID)
     return summary
 end
 
+local _wqPool = { header = {}, btn = {}, row = {}, empty = {} }
+WQ._sideWidgets = WQ._sideWidgets or {}
+
+local function ReleaseWQWidgets()
+    for i = #WQ._sideWidgets, 1, -1 do
+        local f = WQ._sideWidgets[i]
+        WQ._sideWidgets[i] = nil
+        if f then
+            if f.Hide then f:Hide() end
+            if f.ClearAllPoints then f:ClearAllPoints() end
+            if f._wqPool then f._wqPool[#f._wqPool + 1] = f end
+        end
+    end
+end
+
+local function AcquireWQ(kind, parent, creator)
+    local list = _wqPool[kind]
+    local f = list and table.remove(list)
+    if f then
+        f:SetParent(parent)
+        f:ClearAllPoints()
+        f:Show()
+    else
+        f = creator(parent)
+        f._wqPool = list
+    end
+    WQ._sideWidgets[#WQ._sideWidgets + 1] = f
+    return f
+end
+
 -- ── Render (called from Weekly tab's sidebar) ─────────────────────────────────
 function WQ:RenderSidebar(sidebar, filter)
     if not sidebar then return end
+    ReleaseWQWidgets()
     filter = filter or (TA.charDB and TA.charDB.wqFilter) or FILTER.ALL
 
     local y = -10
     local w = sidebar:GetWidth() - 16
     if not w or w <= 40 then w = 186 end
 
-    -- Header
-    local hdr = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hdr:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    hdr:SetText(COL_GOLD .. "WORLD QUESTS" .. CLOSE)
-    hdr:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
-    y = y - 16
-
-    -- Zone summary
     local summary = self:GetZoneSummary()
-    local sumText = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    sumText:SetFont(STANDARD_TEXT_FONT, 9, "")
-    sumText:SetText(COL_GREY .. summary.total .. " available" .. CLOSE)
-    sumText:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
-    y = y - 14
+    local hdrBox = AcquireWQ("header", sidebar, function(p)
+        local box = CreateFrame("Frame", nil, p)
+        local hdr = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hdr:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+        hdr:SetText(COL_GOLD .. "WORLD QUESTS" .. CLOSE)
+        hdr:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+        box._hdr = hdr
+        local sumText = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        sumText:SetFont(STANDARD_TEXT_FONT, 9, "")
+        sumText:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -16)
+        box._sum = sumText
+        return box
+    end)
+    hdrBox:SetSize(w, 30)
+    hdrBox:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+    hdrBox._sum:SetText(COL_GREY .. summary.total .. " available" .. CLOSE)
+    y = y - 30
 
-    -- Filter buttons (click to filter; choice is remembered per character)
+    -- Filter buttons (pooled; click to filter; choice is remembered per character)
     local filters = {
         { id = FILTER.ALL,  label = "All",  count = summary.total },
         { id = FILTER.GEAR, label = "Gear", count = summary.gear },
@@ -264,10 +299,18 @@ function WQ:RenderSidebar(sidebar, filter)
     local bw = math.floor((w - gap * (#filters - 1)) / #filters)
     local bx = 8
     for _, filt in ipairs(filters) do
-        local btn = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+        local btn = AcquireWQ("btn", sidebar, function(p)
+            local b = CreateFrame("Button", nil, p, "BackdropTemplate")
+            b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 8, "")
+            lbl:SetAllPoints(b)
+            lbl:SetJustifyH("CENTER")
+            b._lbl = lbl
+            return b
+        end)
         btn:SetSize(bw, 18)
         btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", bx, y)
-        btn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         local active = (filt.id == filter)
         if active then
             btn:SetBackdropColor(0.55, 0.40, 0.08, 0.8)
@@ -276,13 +319,12 @@ function WQ:RenderSidebar(sidebar, filter)
             btn:SetBackdropColor(0.06, 0.06, 0.06, 1)
             btn:SetBackdropBorderColor(0.25, 0.25, 0.25, 0.6)
         end
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 8, "")
+        local lbl = btn._lbl
         lbl:SetText(filt.label)
-        lbl:SetAllPoints(btn)
-        lbl:SetJustifyH("CENTER")
         if not active and (filt.count or 0) == 0 and filt.id ~= FILTER.ALL then
             lbl:SetTextColor(0.45, 0.45, 0.45, 1)
+        else
+            lbl:SetTextColor(1, 0.82, 0, 1)
         end
         btn:SetScript("OnClick", function()
             if TA.charDB then TA.charDB.wqFilter = filt.id end
@@ -300,43 +342,54 @@ function WQ:RenderSidebar(sidebar, filter)
     end
     y = y - 24
 
-    -- Quest list
+    -- Quest list (pooled)
     local quests = self:GetFilteredQuests(nil, filter)
     if #quests == 0 then
-        local empty = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        empty:SetFont(STANDARD_TEXT_FONT, 9, "")
-        empty:SetText(COL_GREY .. ((filter ~= FILTER.ALL and summary.total > 0)
+        local emptyBox = AcquireWQ("empty", sidebar, function(p)
+            local box = CreateFrame("Frame", nil, p)
+            local fs = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            fs:SetFont(STANDARD_TEXT_FONT, 9, "")
+            fs:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+            fs:SetJustifyH("LEFT")
+            box._fs = fs
+            return box
+        end)
+        emptyBox:SetSize(w, 30)
+        emptyBox:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+        emptyBox._fs:SetWidth(w)
+        emptyBox._fs:SetText(COL_GREY .. ((filter ~= FILTER.ALL and summary.total > 0)
             and "No world quests with that reward here.\nPick another filter or zone."
             or  "No world quests found.\nTravel to a max-level zone.") .. CLOSE)
-        empty:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
-        empty:SetWidth(w)
         y = y - 30
     else
         local maxShow = math.min(#quests, 8)
         for i = 1, maxShow do
             local q = quests[i]
-
-            -- Title (truncated)
-            local titleF = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            titleF:SetFont(STANDARD_TEXT_FONT, 9, "")
+            local row = AcquireWQ("row", sidebar, function(p)
+                local r = CreateFrame("Frame", nil, p)
+                local titleF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                titleF:SetFont(STANDARD_TEXT_FONT, 9, "")
+                titleF:SetTextColor(0.88, 0.83, 0.65, 1)
+                titleF:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+                r._title = titleF
+                local rewardF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                rewardF:SetFont(STANDARD_TEXT_FONT, 8, "")
+                rewardF:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, 0)
+                r._reward = rewardF
+                local timeF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                timeF:SetFont(STANDARD_TEXT_FONT, 8, "")
+                timeF:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -12)
+                r._time = timeF
+                return r
+            end)
             local displayTitle = #q.title > 28 and q.title:sub(1, 28) .. "..." or q.title
-            titleF:SetText(displayTitle)
-            titleF:SetTextColor(0.88, 0.83, 0.65, 1)
-            titleF:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
-
-            -- Reward badge (right)
-            local rewardF = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            rewardF:SetFont(STANDARD_TEXT_FONT, 8, "")
+            row._title:SetText(displayTitle)
             local rCol = q.reward.type == "gear" and COL_BLUE
                       or q.reward.type == "gold" and COL_GOLD
                       or q.reward.type == "rep"  and COL_GREEN
                       or COL_GREY
-            rewardF:SetText(rCol .. q.reward.text .. CLOSE)
-            rewardF:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -8, y)
-
-            y = y - 12
-
-            -- Time remaining
+            row._reward:SetText(rCol .. q.reward.text .. CLOSE)
+            local rowH = 16
             if q.timeLeft and q.timeLeft > 0 then
                 local timeStr
                 if q.timeLeft > 1440 then
@@ -346,21 +399,30 @@ function WQ:RenderSidebar(sidebar, filter)
                 else
                     timeStr = q.timeLeft .. "m"
                 end
-                local timeF = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                timeF:SetFont(STANDARD_TEXT_FONT, 8, "")
-                timeF:SetText(COL_GREY .. "  " .. timeStr .. " left" .. CLOSE)
-                timeF:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
-                y = y - 10
+                row._time:SetText(COL_GREY .. "  " .. timeStr .. " left" .. CLOSE)
+                row._time:Show()
+                rowH = 26
+            else
+                row._time:SetText("")
+                row._time:Hide()
             end
-
-            y = y - 4
+            row:SetSize(w, rowH)
+            row:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+            y = y - rowH
         end
 
         if #quests > maxShow then
-            local more = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            more:SetFont(STANDARD_TEXT_FONT, 8, "")
-            more:SetText(COL_GREY .. "+" .. (#quests - maxShow) .. " more..." .. CLOSE)
-            more:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+            local moreBox = AcquireWQ("empty", sidebar, function(p)
+                local box = CreateFrame("Frame", nil, p)
+                local fs = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                fs:SetFont(STANDARD_TEXT_FONT, 8, "")
+                fs:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+                box._fs = fs
+                return box
+            end)
+            moreBox:SetSize(w, 12)
+            moreBox:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, y)
+            moreBox._fs:SetText(COL_GREY .. "+" .. (#quests - maxShow) .. " more..." .. CLOSE)
             y = y - 12
         end
     end

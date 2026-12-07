@@ -1382,7 +1382,7 @@ local function SuiteBlocks(S)
         return addon == ADDON
     end
     local ok, err = pcall(function()
-        watcher = CreateFrame("Frame", "ToonAgeBlockProbe", UIParent)
+        watcher = _G.ToonAgeBlockProbe or CreateFrame("Frame", "ToonAgeBlockProbe", UIParent)
         watcher:SetSize(1, 1)
         if watcher.SetAlpha then watcher:SetAlpha(0) end
         if not (InCombatLockdown and InCombatLockdown()) and watcher.Hide then

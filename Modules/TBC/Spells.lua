@@ -35,26 +35,52 @@ local function Notify(msg)
     TA:Print(TA.LOG.OUTPUT, nil, msg)
 end
 
---- One spell: draggable icon, name, status, and an Add / Upgrade button.
+--- One spell: draggable icon, name, status, and an Add / Upgrade button (pooled).
 local function SpellRow(content, y, e)
     y = math.floor(y)
     local w = L:Width(content)
     local rowH = 30
 
-    local row = CreateFrame("Frame", nil, content)
+    local row = L:Acquire("tbc_spell_row", content, function()
+        local r = CreateFrame("Frame", nil, content)
+        local icon = CreateFrame("Button", nil, r)
+        icon:SetSize(26, 26)
+        icon:SetPoint("LEFT", r, "LEFT", 0, 0)
+        icon:RegisterForDrag("LeftButton")
+        icon:RegisterForClicks("LeftButtonUp")
+        local tex = icon:CreateTexture(nil, "ARTWORK")
+        tex:SetAllPoints()
+        icon._tex = tex
+        r._icon = icon
+
+        local name = r:CreateFontString(nil, "OVERLAY")
+        name:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
+        name:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+        name:SetTextColor(0.92, 0.90, 0.87, 1)
+        r._name = name
+
+        local status = r:CreateFontString(nil, "OVERLAY")
+        status:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        status:SetPoint("LEFT", name, "RIGHT", 10, 0)
+        r._status = status
+
+        local btn = CreateFrame("Button", nil, r)
+        btn:SetSize(120, 22)
+        btn:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+        local lbl = btn:CreateFontString(nil, "OVERLAY")
+        lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        lbl:SetPoint("CENTER")
+        lbl:SetTextColor(1, 0.82, 0, 1)
+        if TA._ApplyBackdrop then TA._ApplyBackdrop(btn, 0.12, 0.10, 0.04, 1, 0.60, 0.50, 0.15, 1) end
+        btn._lbl = lbl
+        r._btn = btn
+        return r
+    end)
     row:SetSize(w, rowH)
     row:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, y)
 
-    -- Icon: drag it (or click it) to put the spell on your cursor, then drop
-    -- it on any action bar slot — the same as dragging from the spellbook.
-    local icon = CreateFrame("Button", nil, row)
-    icon:SetSize(26, 26)
-    icon:SetPoint("LEFT", row, "LEFT", 0, 0)
-    local tex = icon:CreateTexture(nil, "ARTWORK")
-    tex:SetAllPoints()
-    tex:SetTexture(SpellIcon(e))
-    icon:RegisterForDrag("LeftButton")
-    icon:RegisterForClicks("LeftButtonUp")
+    local icon = row._icon
+    icon._tex:SetTexture(SpellIcon(e))
     local function pickup()
         if not U.PickupSpellFromBook(e) then
             Notify((InCombatLockdown and InCombatLockdown()) and "Can't pick up spells in combat."
@@ -75,31 +101,15 @@ local function SpellRow(content, y, e)
     end)
     icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    local name = row:CreateFontString(nil, "OVERLAY")
-    name:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
-    name:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-    name:SetText(e.name .. (e.knownRank > 0 and ("  |cFF888780Rank " .. e.knownRank .. "|r") or ""))
-    name:SetTextColor(0.92, 0.90, 0.87, 1)
-
-    local status = row:CreateFontString(nil, "OVERLAY")
-    status:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-    status:SetPoint("LEFT", name, "RIGHT", 10, 0)
+    row._name:SetText(e.name .. (e.knownRank > 0 and ("  |cFF888780Rank " .. e.knownRank .. "|r") or ""))
     if e.onBar then
-        status:SetText(string.format("|cFFFF9A1Abar has Rank %d|r", e.barRank))
+        row._status:SetText(string.format("|cFFFF9A1Abar has Rank %d|r", e.barRank))
     else
-        status:SetText("|cFFFF6E6Enot on any bar|r")
+        row._status:SetText("|cFFFF6E6Enot on any bar|r")
     end
 
-    -- Action button, right-aligned
-    local btn = CreateFrame("Button", nil, row)
-    btn:SetSize(120, 22)
-    btn:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    local lbl = btn:CreateFontString(nil, "OVERLAY")
-    lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-    lbl:SetPoint("CENTER")
-    lbl:SetText(e.onBar and "Upgrade on bar" or "Add to bar")
-    lbl:SetTextColor(1, 0.82, 0, 1)
-    if TA._ApplyBackdrop then TA._ApplyBackdrop(btn, 0.12, 0.10, 0.04, 1, 0.60, 0.50, 0.15, 1) end
+    local btn = row._btn
+    btn._lbl:SetText(e.onBar and "Upgrade on bar" or "Add to bar")
     btn:SetScript("OnClick", function()
         local target = e.onBar and e.barSlot or U.FindEmptyActionSlot()
         local ok, msg = U.PlaceSpellOnBar(e, target)

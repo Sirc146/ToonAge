@@ -325,18 +325,27 @@ function Weekly:BuildRecommendations()
     return recs
 end
 
--- Small action button used by the Weekly tab (replaces "/ta ..." instructions).
+-- Small action button used by the Weekly tab (pooled via Layout:Acquire).
 local function ActionButton(parent, label, width, onClick, tooltip)
-    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local L = TA.Layout
+    local b = (L and L.Acquire)
+        and L:Acquire("weekly_action_btn", parent, function()
+            local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            btn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            btn:SetBackdropColor(0.12, 0.10, 0.04, 1)
+            btn:SetBackdropBorderColor(0.60, 0.50, 0.15, 1)
+            local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 9, "")
+            lbl:SetTextColor(1, 0.82, 0, 1)
+            lbl:SetPoint("CENTER")
+            btn._lbl = lbl
+            return btn
+        end)
+        or CreateFrame("Button", nil, parent, "BackdropTemplate")
     b:SetSize(width, 20)
-    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     b:SetBackdropColor(0.12, 0.10, 0.04, 1)
     b:SetBackdropBorderColor(0.60, 0.50, 0.15, 1)
-    local l = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    l:SetFont(STANDARD_TEXT_FONT, 9, "")
-    l:SetText(label)
-    l:SetTextColor(1, 0.82, 0, 1)
-    l:SetPoint("CENTER")
+    if b._lbl then b._lbl:SetText(label) end
     b:SetScript("OnClick", onClick)
     b:SetScript("OnEnter", function(self)
         self:SetBackdropColor(0.20, 0.16, 0.06, 1)
@@ -360,7 +369,12 @@ end
 
 -- ── Main render ───────────────────────────────────────────────────────────────
 function Weekly:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.frames) do
+        if not f._laKind then
+            f:Hide()
+            f:SetParent(nil)
+        end
+    end
     self.frames = {}
 
     -- Render world quests in the sidebar

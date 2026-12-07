@@ -421,33 +421,70 @@ function Gear:Render(content, sidebar)
         end
     end
 
-    local count = 0
+    local bagUpgrades = {}
+    local claimedBags = {}
+    local equippedRows = {}
     for _, def in ipairs(CORE_GRID_SLOTS) do
-        local link = GetInventoryItemLink("player", def.slotID)
+        local link = GetLiveEquippedLink(def, "player")
+        local score = link and CalculateItemScore(link, specID, pvxMode) or 0
+        local upgLink, upgScore, upgBag, upgSlot = ScanBagsForUpgrades(
+            def.slotID, specID, pvxMode, score, def, claimedBags)
+        if upgLink and upgScore and upgScore > score then
+            if upgBag and upgSlot then
+                claimedBags[upgBag .. ":" .. upgSlot] = true
+            end
+            local pct = (score > 0) and math.floor(((upgScore - score) / score) * 100 + 0.5) or 100
+            bagUpgrades[#bagUpgrades + 1] = {
+                slotName = def.name,
+                link = upgLink,
+                score = upgScore,
+                gain = upgScore - score,
+                pct = pct,
+            }
+        end
         if link then
             local name, _, quality = GetItemInfo(link)
             if name then
-                count = count + 1
-                local score = CalculateItemScore(link, specID, pvxMode)
-                local ilvl  = U.GetItemIlvl and U.GetItemIlvl(link) or 0
-                local colour = U.QualityColour and U.QualityColour(quality or 1) or "|cFFFFFFFF"
-                local valStr = (ilvl and ilvl > 0)
-                    and string.format("iLvl %d  |cFF888780(%d)|r", ilvl, score and math.floor(score) or 0)
-                    or string.format("Score %d", score and math.floor(score) or 0)
-
-                y = L:DataRow(content, y, {
-                    label = string.format("|cFF888780%-9s|r  %s%s|r", def.name, colour, name),
-                    value = valStr,
-                    status = "neutral",
-                    tooltipTitle = name,
-                    tooltip = {
-                        "Slot: " .. def.name,
-                        "Item Level: " .. tostring(ilvl or 0),
-                        "ToonAge Score (" .. modeLabel .. "): " .. tostring(score and math.floor(score) or 0),
-                    },
-                })
+                local ilvl = U.GetItemIlvl and U.GetItemIlvl(link) or 0
+                equippedRows[#equippedRows + 1] = {
+                    def = def, name = name, quality = quality,
+                    score = score, ilvl = ilvl,
+                }
             end
         end
+    end
+
+    if #bagUpgrades > 0 then
+        table.sort(bagUpgrades, function(a, b) return a.gain > b.gain end)
+        y = L:SectionHeader(content, y, "Upgrades in Your Bags", string.format("%d found", #bagUpgrades))
+        for _, upg in ipairs(bagUpgrades) do
+            y = L:DataRow(content, y, {
+                label = string.format("|cFF888780%-9s|r  %s", upg.slotName, upg.link),
+                value = string.format("|cFF4AFF7A+%d%%|r  |cFF888780(%d)|r", upg.pct, math.floor(upg.score)),
+                status = "good",
+            })
+        end
+        y = L:Divider(content, y)
+    end
+
+    local count = #equippedRows
+    for _, r in ipairs(equippedRows) do
+        local colour = U.QualityColour and U.QualityColour(r.quality or 1) or "|cFFFFFFFF"
+        local valStr = (r.ilvl and r.ilvl > 0)
+            and string.format("iLvl %d  |cFF888780(%d)|r", r.ilvl, r.score and math.floor(r.score) or 0)
+            or string.format("Score %d", r.score and math.floor(r.score) or 0)
+
+        y = L:DataRow(content, y, {
+            label = string.format("|cFF888780%-9s|r  %s%s|r", r.def.name, colour, r.name),
+            value = valStr,
+            status = "neutral",
+            tooltipTitle = r.name,
+            tooltip = {
+                "Slot: " .. r.def.name,
+                "Item Level: " .. tostring(r.ilvl or 0),
+                "ToonAge Score (" .. modeLabel .. "): " .. tostring(r.score and math.floor(r.score) or 0),
+            },
+        })
     end
 
     if count == 0 then

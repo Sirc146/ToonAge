@@ -463,7 +463,7 @@ function SP.Render(content, y, L, lines, dueList, opts)
             }
         end
     end
-    if opts.canShowDraft then
+    if opts.canShowDraft and TA.IsDevMode and TA:IsDevMode() then
         modeBtns[#modeBtns + 1] = {
             label = SP.showResearchDraft and "Hide draft" or "Research draft",
             active = SP.showResearchDraft,

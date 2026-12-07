@@ -589,9 +589,9 @@ end
 
 -- ── Render ────────────────────────────────────────────────────────────
 function Gear:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.frames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.frames = {}
-    for _, f in ipairs(self.sideFrames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.sideFrames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.sideFrames = {}
 
     -- Place a hint in the sidebar so the dynamic resizing logic doesn't
@@ -747,13 +747,12 @@ function Gear:Render(content, sidebar)
     sidebar:SetHeight(math.abs(sideY) + 10)
 
     -- Auto-detect PvP mode: if the player is in a PvP instance (arena/BG)
-    -- or has War Mode enabled, default to PvP scoring so PvP gear surfaces
-    -- correctly. Manual toggle always overrides this auto-detection.
+    -- or has War Mode enabled, default to PvP scoring unless manually toggled.
     local inInstance, instanceType = IsInInstance()
     local isPvPContext = (instanceType == "pvp" or instanceType == "arena")
                       or (C_PvP and C_PvP.IsWarModeDesired and C_PvP.IsWarModeDesired())
-    if isPvPContext then
-        if TA.charDB then TA.charDB.pvxMode = "pvp" end
+    if isPvPContext and TA.charDB and not TA.charDB.pvxModeManual then
+        TA.charDB.pvxMode = "pvp"
     end
 
     local pvxMode      = (TA.charDB and TA.charDB.pvxMode)      or "pve"
@@ -771,8 +770,19 @@ function Gear:Render(content, sidebar)
     hdr:SetWordWrap(false)
     table.insert(self.frames, hdr)
 
+    local L = TA.Layout
     local function MakeHeaderBtn(label, bw, active)
-        local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local b = (L and L.Acquire)
+            and L:Acquire("retail_gear_hdr_btn", content, function()
+                local btn = CreateFrame("Button", nil, content, "BackdropTemplate")
+                local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                fs:SetAllPoints(btn)
+                fs:SetJustifyH("CENTER")
+                btn._fs = fs
+                return btn
+            end)
+            or CreateFrame("Button", nil, content, "BackdropTemplate")
         b:SetSize(bw, 22)
         if TA._ApplyBackdrop then
             if active then
@@ -781,17 +791,16 @@ function Gear:Render(content, sidebar)
                 TA._ApplyBackdrop(b, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
             end
         end
-        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        fs:SetText(label)
-        fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
-        fs:SetAllPoints(b)
-        fs:SetJustifyH("CENTER")
+        local fs = b._fs
+        if fs then
+            fs:SetText(label)
+            fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
+        end
         b:SetScript("OnEnter", function(s)
             if TA._ApplyBackdrop then
                 TA._ApplyBackdrop(s, 0.14, 0.16, 0.20, 0.98, 1.00, 0.82, 0.00, 0.88)
             end
-            fs:SetTextColor(1, 0.92, 0.55, 1)
+            if fs then fs:SetTextColor(1, 0.92, 0.55, 1) end
         end)
         b:SetScript("OnLeave", function(s)
             if TA._ApplyBackdrop then
@@ -801,7 +810,7 @@ function Gear:Render(content, sidebar)
                     TA._ApplyBackdrop(s, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
                 end
             end
-            fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
+            if fs then fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1) end
         end)
         return b
     end
@@ -823,7 +832,10 @@ function Gear:Render(content, sidebar)
     pvpBtn:SetPoint("TOPRIGHT", viewBtn, "TOPLEFT", -4, 0)
     pvpBtn:SetScript("OnClick", function()
         local next = (pvxMode == "pve") and "pvp" or "pve"
-        if TA.charDB then TA.charDB.pvxMode = next end
+        if TA.charDB then
+            TA.charDB.pvxMode = next
+            TA.charDB.pvxModeManual = true
+        end
         self:Render(content, sidebar)
     end)
     table.insert(self.frames, pvpBtn)
@@ -1691,10 +1703,14 @@ local origInit = Gear.Init
 function Gear:Init()
     origInit(self)
 
-    -- Hook the primary GameTooltip
+    -- Hook the primary GameTooltip (stand down when TooltipScorer is active to avoid duplicate lines)
+    local function ShouldInject()
+        return not (TA.GetModule and TA:GetModule("TooltipScorer"))
+    end
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
         -- Retail 10.0.2+ tooltip data system
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+            if not ShouldInject() then return end
             if tooltip == GameTooltip or tooltip == ItemRefTooltip then
                 local _, itemLink = tooltip:GetItem()
                 if itemLink then
@@ -1705,24 +1721,29 @@ function Gear:Init()
     else
         -- Legacy hook path
         hooksecurefunc(GameTooltip, "SetBagItem", function(tt, bag, slot)
+            if not ShouldInject() then return end
             local itemLink = C_Container and C_Container.GetContainerItemLink(bag, slot)
                           or GetContainerItemLink(bag, slot)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetInventoryItem", function(tt, unit, slot)
+            if not ShouldInject() then return end
             local itemLink = GetInventoryItemLink(unit, slot)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetHyperlink", function(tt, link)
+            if not ShouldInject() then return end
             if link and link:match("^item:") then
                 InjectTooltipScore(tt, link)
             end
         end)
         hooksecurefunc(GameTooltip, "SetMerchantItem", function(tt, index)
+            if not ShouldInject() then return end
             local itemLink = GetMerchantItemLink(index)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetQuestItem", function(tt, type, index)
+            if not ShouldInject() then return end
             local itemLink = GetQuestItemLink(type, index)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)

@@ -910,11 +910,20 @@ function M:Render(content, side)
         .. "overwritten by the matching class buff (Arcane Intellect, Power Word: Fortitude, "
         .. "Divine Spirit).", { color = L.C_DIM })
     -- Checked on this client, not assumed: see SampleConversions.
-    y = L:SectionHeader(content, y, "Conversions on Forever")
+    -- Only show when at least one stat was measurable (UnitHealthMax/PowerMax can
+    -- be secret on Forever 1.60.1) or in dev mode.
+    local convLines, anyMeasured = {}, false
     for _, c in ipairs({ { "Intellect", "INT", 15, "mana" }, { "Stamina", "STA", 10, "health" } }) do
         local text, match = ConversionLine(c[1], c[2], c[3], c[4])
-        y = L:Paragraph(content, y, text,
-            { color = (match == true and L.C_SUCCESS) or (match == false and L.C_WARNING) or L.C_DIM })
+        if match ~= nil then anyMeasured = true end
+        convLines[#convLines + 1] = { text = text, match = match }
+    end
+    if anyMeasured or (TA.IsDevMode and TA:IsDevMode()) then
+        y = L:SectionHeader(content, y, "Conversions on Forever")
+        for _, cl in ipairs(convLines) do
+            y = L:Paragraph(content, y, cl.text,
+                { color = (cl.match == true and L.C_SUCCESS) or (cl.match == false and L.C_WARNING) or L.C_DIM })
+        end
     end
     L:Finish(content, y)
 end

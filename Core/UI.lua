@@ -143,7 +143,7 @@ local function ApplyDrawerTheme(drawer)
     if IsModernSkin() then
         local t = TA.Theme.active
         local fill = (t.glass and t.glass.sheet_fill) or { 0.063, 0.094, 0.133, 0.86 }
-        local rim  = (t.glass and t.glass.sheet_rim) or { 1, 1, 1, 0.16 }
+        local rim  = (t.glass and (t.glass.sheet_rim or t.glass.rim)) or { 1, 1, 1, 0.16 }
         ApplyBackdrop(drawer, fill[1], fill[2], fill[3], fill[4], rim[1], rim[2], rim[3], rim[4])
     else
         ApplyBackdrop(drawer, 0.04, 0.04, 0.05, 0.97, 0.55, 0.40, 0.08, 0.80)
@@ -1187,10 +1187,10 @@ function TA:InitUI()
         if modern and activeTheme and type(activeTheme.glass) == "table" then
             local g = activeTheme.glass
             local sf = g.shell_fill or { 0.059, 0.090, 0.122, 0.78 }
-            local sr = g.shell_rim  or { 1.000, 1.000, 1.000, 0.16 }
-            local bg = activeTheme.bg or {}
-            local sb = bg.sidebar   or { 0.055, 0.075, 0.102, 0.96 }
-            local cw = bg.content   or { 0.043, 0.055, 0.071, 0.96 }
+            local sr = g.shell_rim  or g.rim or { 1.000, 1.000, 1.000, 0.16 }
+            local surf = activeTheme.surface or activeTheme.bg or {}
+            local sb = surf.sidebar or { 0.055, 0.075, 0.102, 0.96 }
+            local cw = surf.content or { 0.043, 0.055, 0.071, 0.96 }
 
             local sfA = sf[4] * bgMult
             local sbA = sb[4] * bgMult
@@ -1279,10 +1279,12 @@ function TA:InitUI()
     -- because RebuildTabs calls self:SetTab() at the end of its run.
     function frame:RebuildTabs()
         self._tabSig = TabSignature()
-        -- Destroy existing tab buttons
+        self._tabBtnPool = self._tabBtnPool or {}
+        -- Return existing tab buttons to pool so skin/tab toggles leak 0 frames
         for _, btn in pairs(self.tabButtons) do
             btn:Hide()
-            btn:SetParent(nil)
+            btn:ClearAllPoints()
+            self._tabBtnPool[#self._tabBtnPool + 1] = btn
         end
         self.tabButtons = {}
 
@@ -1314,40 +1316,55 @@ function TA:InitUI()
         local created = {}
         local totalW = 0
         for _, tabDef in ipairs(enabledTabs) do
-            local btn = CreateFrame("Button", nil, tabBar)
+            local btn = table.remove(self._tabBtnPool)
+            if not btn then
+                btn = CreateFrame("Button", nil, tabBar)
+                local hoverBg = btn:CreateTexture(nil, "BACKGROUND")
+                hoverBg:SetAllPoints()
+                btn.hoverBg = hoverBg
+
+                local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                lbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+                btn.label = lbl
+
+                local glyph = btn:CreateTexture(nil, "ARTWORK")
+                btn._glyphTex = glyph
+
+                local line = btn:CreateTexture(nil, "OVERLAY")
+                line:SetHeight(2)
+                line:SetPoint("BOTTOMLEFT",  btn, "BOTTOMLEFT",  0, 0)
+                line:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+                btn.activeLine = line
+            else
+                btn:SetParent(tabBar)
+                btn:Show()
+            end
             btn:SetHeight(tabH - 2)
+            btn.hoverBg:Hide()
+            btn.activeLine:Hide()
 
-            local hoverBg = btn:CreateTexture(nil, "BACKGROUND")
-            hoverBg:SetAllPoints()
-            hoverBg:Hide()
-            btn.hoverBg = hoverBg
-
-            local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+            local lbl = btn.label
+            lbl:ClearAllPoints()
             lbl:SetText(tabDef.label)
             lbl:SetJustifyH("CENTER")
             lbl:SetWidth(0)
-            btn.label = lbl
 
             local useGlyph = TAB_GLYPH[tabDef.id] and (modern or CLASSIC_TAB_GLYPH[tabDef.id])
             if useGlyph then
-                local glyph = btn:CreateTexture(nil, "ARTWORK")
+                local glyph = btn._glyphTex
+                glyph:ClearAllPoints()
                 glyph:SetSize(glyphPx, glyphPx)
                 glyph:SetPoint("LEFT", btn, "LEFT", padLeft, 0)
                 glyph:SetTexture(TAB_GLYPH[tabDef.id])
+                glyph:Show()
                 btn.glyph = glyph
                 lbl:SetPoint("LEFT", glyph, "RIGHT", padGap, 0)
                 lbl:SetJustifyH("LEFT")
             else
+                if btn._glyphTex then btn._glyphTex:Hide() end
+                btn.glyph = nil
                 lbl:SetAllPoints(btn)
             end
-
-            local line = btn:CreateTexture(nil, "OVERLAY")
-            line:SetHeight(2)
-            line:SetPoint("BOTTOMLEFT",  btn, "BOTTOMLEFT",  0, 0)
-            line:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
-            line:Hide()
-            btn.activeLine = line
 
             btn.tabID  = tabDef.id
             btn.module = tabDef.module
@@ -2291,14 +2308,7 @@ function TA:RefreshSettingsDrawer()
             drawer.titleLbl:SetText("|cFFFFD100ToonAge Settings|r")
         end
     end
-    local old = drawer.scroll:GetScrollChild()
-    if old then old:Hide(); old:SetParent(nil) end
-
-    local content = CreateFrame("Frame", nil, drawer.scroll)
-    content:SetWidth(DrawerContentWidth(drawer))
-    content:SetHeight(1)
-    drawer.scroll:SetScrollChild(content)
-    drawer.scroll:SetVerticalScroll(0)
+    local content = RebuildChild(drawer.scroll, DrawerContentWidth(drawer), false)
     drawer.content = content
 
     local Settings = self:GetModule("Settings")

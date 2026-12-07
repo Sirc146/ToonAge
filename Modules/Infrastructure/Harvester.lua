@@ -1346,13 +1346,18 @@ local CORE_PROBES = {
             P.Call(L, "C_Map.GetWorldPosFromMapPos(" .. tostring(mapID) .. ", playerPos)", worldPos, mapID, pos)
         end
 
-        local create = Caps and Caps.Fn("CreateFrame")
-        local tex
-        if create then
-            local okF, frame = pcall(create, "Frame")
-            if okF and type(frame) == "table" and type(frame.CreateTexture) == "function" then
-                local okT, made = pcall(frame.CreateTexture, frame)
-                if okT then tex = made end
+        local tex = Hv._probeTex
+        if not tex then
+            local create = Caps and Caps.Fn("CreateFrame")
+            if create then
+                local okF, frame = pcall(create, "Frame")
+                if okF and type(frame) == "table" and type(frame.CreateTexture) == "function" then
+                    local okT, made = pcall(frame.CreateTexture, frame)
+                    if okT then
+                        tex = made
+                        Hv._probeTex = made
+                    end
+                end
             end
         end
         if type(tex) ~= "table" or type(tex.SetRotation) ~= "function" then

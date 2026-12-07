@@ -12,6 +12,24 @@ local Settings = {}
 TA:RegisterModule("Settings", Settings)
 
 Settings.frames = {}
+local _pool = {
+    section = {}, toggle = {}, action = {}, choice = {},
+    slider = {}, info = {}, sideBtn = {}, sideHdr = {},
+}
+
+local function AcquireWidget(kind, parent, creator)
+    local list = _pool[kind]
+    local f = list and table.remove(list)
+    if f then
+        f:SetParent(parent)
+        f:ClearAllPoints()
+        f:Show()
+        return f
+    end
+    f = creator(parent)
+    f._releasePool = list
+    return f
+end
 
 -- ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -27,10 +45,28 @@ local function AccentRGB()
     return 0.25, 0.78, 0.92
 end
 
+local function AcquireRegion(parent, kind, layer)
+    parent._stRegions = parent._stRegions or { FS = {}, Tex = {} }
+    local list = parent._stRegions[kind]
+    local r = table.remove(list)
+    if r then
+        r:ClearAllPoints()
+        r:Show()
+    else
+        if kind == "FS" then
+            r = parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        else
+            r = parent:CreateTexture(nil, layer or "ARTWORK")
+        end
+    end
+    r._releasePool = list
+    return r
+end
+
 local function MakeSection(parent, y, width, title)
     local modern = IsModern()
     local ar, ag, ab = AccentRGB()
-    local hdr = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local hdr = AcquireRegion(parent, "FS", "OVERLAY")
     hdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     hdr:SetText(title)
     if modern then
@@ -40,7 +76,7 @@ local function MakeSection(parent, y, width, title)
     end
     hdr:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
 
-    local line = parent:CreateTexture(nil, "ARTWORK")
+    local line = AcquireRegion(parent, "Tex", "ARTWORK")
     line:SetHeight(1)
     line:SetPoint("TOPLEFT",  parent, "TOPLEFT",  14, y - 16)
     line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -14, y - 16)
@@ -88,10 +124,26 @@ end
 
 local function MakeToggleRow(parent, y, width, label, getValue, onToggle)
     local modern = IsModern()
-    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local row = AcquireWidget("toggle", parent, function(p)
+        local r = CreateFrame("Button", nil, p, "BackdropTemplate")
+        r:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        local indicator = r:CreateTexture(nil, "ARTWORK")
+        indicator:SetSize(10, 10)
+        indicator:SetPoint("LEFT", r, "LEFT", 6, 0)
+        r._indicator = indicator
+
+        local lbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        r._lbl = lbl
+
+        local statusLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        statusLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        statusLbl:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+        r._statusLbl = statusLbl
+        return r
+    end)
     row:SetSize(width - 28, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
     if modern then
         row:SetBackdropColor(0.063, 0.082, 0.110, 0.94)
         row:SetBackdropBorderColor(1, 1, 1, 0.10)
@@ -100,22 +152,15 @@ local function MakeToggleRow(parent, y, width, label, getValue, onToggle)
         row:SetBackdropBorderColor(0.30, 0.25, 0.08, 0.4)
     end
 
-    local indicator = row:CreateTexture(nil, "ARTWORK")
-    indicator:SetSize(10, 10)
-    indicator:SetPoint("LEFT", row, "LEFT", 6, 0)
-
-    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+    local indicator = row._indicator
+    local lbl = row._lbl
+    local statusLbl = row._statusLbl
     lbl:SetText(label)
     if modern then
         lbl:SetTextColor(0.88, 0.90, 0.93, 1)
     else
         lbl:SetTextColor(0.88, 0.83, 0.65, 1)
     end
-
-    local statusLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    statusLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    statusLbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
 
     local rowH = 22
     local function Refresh()
@@ -155,10 +200,17 @@ end
 local function MakeActionRow(parent, y, width, label, onClick)
     local modern = IsModern()
     local ar, ag, ab = AccentRGB()
-    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local row = AcquireWidget("action", parent, function(p)
+        local r = CreateFrame("Button", nil, p, "BackdropTemplate")
+        r:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        local lbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        lbl:SetPoint("LEFT", r, "LEFT", 8, 0)
+        r._lbl = lbl
+        return r
+    end)
     row:SetSize(width - 28, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
     if modern then
         row:SetBackdropColor(ar * 0.16, ag * 0.16, ab * 0.16, 0.94)
         row:SetBackdropBorderColor(ar, ag, ab, 0.55)
@@ -166,15 +218,13 @@ local function MakeActionRow(parent, y, width, label, onClick)
         row:SetBackdropColor(0.15, 0.12, 0.05, 0.95)
         row:SetBackdropBorderColor(0.55, 0.40, 0.08, 0.8)
     end
-    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+    local lbl = row._lbl
     lbl:SetText(label)
     if modern then
         lbl:SetTextColor(0.95, 0.97, 0.99, 1)
     else
         lbl:SetTextColor(1, 0.82, 0, 1)
     end
-    lbl:SetPoint("LEFT", row, "LEFT", 8, 0)
     row:SetScript("OnClick", onClick)
     row:SetScript("OnEnter", function(f)
         if modern then f:SetBackdropColor(ar * 0.26, ag * 0.26, ab * 0.26, 0.96) end
@@ -193,10 +243,26 @@ end
 local function MakeChoiceRow(parent, y, width, label, options, getValue, setValue)
     local modern = IsModern()
     local ar, ag, ab = AccentRGB()
-    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local row = AcquireWidget("choice", parent, function(p)
+        local r = CreateFrame("Button", nil, p, "BackdropTemplate")
+        r:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        local indicator = r:CreateTexture(nil, "ARTWORK")
+        indicator:SetSize(10, 10)
+        indicator:SetPoint("LEFT", r, "LEFT", 6, 0)
+        r._indicator = indicator
+
+        local lbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        r._lbl = lbl
+
+        local statusLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        statusLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        statusLbl:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+        r._statusLbl = statusLbl
+        return r
+    end)
     row:SetSize(width - 28, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
     if modern then
         row:SetBackdropColor(0.063, 0.082, 0.110, 0.94)
         row:SetBackdropBorderColor(1, 1, 1, 0.12)
@@ -205,27 +271,21 @@ local function MakeChoiceRow(parent, y, width, label, options, getValue, setValu
         row:SetBackdropBorderColor(0.30, 0.25, 0.08, 0.4)
     end
 
-    local indicator = row:CreateTexture(nil, "ARTWORK")
-    indicator:SetSize(10, 10)
-    indicator:SetPoint("LEFT", row, "LEFT", 6, 0)
+    local indicator = row._indicator
     if modern then
         indicator:SetColorTexture(ar, ag, ab, 1)
     else
         indicator:SetColorTexture(0.85, 0.70, 0.20, 1)
     end
 
-    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+    local lbl = row._lbl
+    local statusLbl = row._statusLbl
     lbl:SetText(label)
     if modern then
         lbl:SetTextColor(0.88, 0.90, 0.93, 1)
     else
         lbl:SetTextColor(0.88, 0.83, 0.65, 1)
     end
-
-    local statusLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    statusLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    statusLbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
 
     local function IndexOf(value)
         for i, opt in ipairs(options) do
@@ -272,24 +332,35 @@ end
 
 local function MakeSliderRow(parent, y, width, label, minVal, maxVal, step, getValue, setValue)
     local blockH = (TA.Layout and TA.Layout.SliderBlockHeight and TA.Layout:SliderBlockHeight()) or 53
-    local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
-    lbl:SetTextColor(0.88, 0.83, 0.65, 1)
-    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    lbl:SetWidth(math.max(width - 28, 40))
-    if lbl.SetWordWrap then lbl:SetWordWrap(true) end
-    lbl:SetJustifyH("LEFT")
-    table.insert(Settings.frames, lbl)
+    local box = AcquireWidget("slider", parent, function(p)
+        local f = CreateFrame("Frame", nil, p)
+        local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        lbl:SetTextColor(0.88, 0.83, 0.65, 1)
+        lbl:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        if lbl.SetWordWrap then lbl:SetWordWrap(true) end
+        lbl:SetJustifyH("LEFT")
+        f._lbl = lbl
 
-    local slider = CreateFrame("Slider", nil, parent, "OptionsSliderTemplate")
-    slider:SetOrientation("HORIZONTAL")
+        local slider = CreateFrame("Slider", nil, f, "OptionsSliderTemplate")
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -18)
+        f._slider = slider
+        return f
+    end)
+    box:SetSize(math.max(width - 28, 120), blockH)
+    box:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
+
+    local lbl = box._lbl
+    lbl:SetWidth(math.max(width - 28, 40))
+
+    local slider = box._slider
     slider:SetSize(math.max(width - 40, 120), 17)
-    slider:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y - 18)
+    slider:SetScript("OnValueChanged", nil)
     slider:SetMinMaxValues(minVal, maxVal)
     slider:SetValueStep(step)
     slider:SetObeyStepOnDrag(true)
     QuietSliderText(slider)
-    table.insert(Settings.frames, slider)
 
     local function Refresh()
         local v = getValue()
@@ -298,23 +369,32 @@ local function MakeSliderRow(parent, y, width, label, minVal, maxVal, step, getV
         QuietSliderText(slider)
     end
 
+    Refresh()
     slider:SetScript("OnValueChanged", function(self, v)
         setValue(v)
         lbl:SetText(label .. "  |cFFFFD100" .. string.format("%.2f", v) .. "|r")
         QuietSliderText(slider)
     end)
 
-    Refresh()
+    table.insert(Settings.frames, box)
     return y - blockH
 end
 
 local function MakeInfoRow(parent, y, width, label, value)
-    local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
-    lbl:SetText("|cFF8B7040" .. label .. "|r  " .. (value or ""))
-    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    lbl:SetWidth(width - 28)
-    table.insert(Settings.frames, lbl)
+    local box = AcquireWidget("info", parent, function(p)
+        local f = CreateFrame("Frame", nil, p)
+        local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        lbl:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        lbl:SetJustifyH("LEFT")
+        f._lbl = lbl
+        return f
+    end)
+    box:SetSize(math.max(width - 28, 40), 16)
+    box:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
+    box._lbl:SetWidth(math.max(width - 28, 40))
+    box._lbl:SetText("|cFF8B7040" .. label .. "|r  " .. (value or ""))
+    table.insert(Settings.frames, box)
     return y - 16
 end
 
@@ -345,10 +425,15 @@ local function Has(...)
 end
 
 function Settings:Render(content, sidebar)
-    -- Clear previous frames
+    -- Return pooled frames instead of orphaning them (zero leaks on Settings refresh)
     for _, f in ipairs(self.frames) do
         if f.Hide then f:Hide() end
-        if f.SetParent then f:SetParent(nil) end
+        if f.ClearAllPoints then f:ClearAllPoints() end
+        if f._releasePool then
+            f._releasePool[#f._releasePool + 1] = f
+        elseif f.SetParent then
+            f:SetParent(nil)
+        end
     end
     wipe(self.frames)
 
@@ -617,15 +702,54 @@ function Settings:Render(content, sidebar)
         y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
         y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
 
-        -- QuestTracker reads tracker.autoRewardPick and its paused message
-        -- tells the player to turn this on "in Settings" -- so it must be here.
-        if Has("QuestTracker") then
+        -- Direct opt-in automation switches (always start OFF; Shift pauses).
+        if Has("AutoQuest", "QuestTracker") then
+            y = MakeToggleRow(content, y, w, "Auto-accept & auto-turn-in quests (hold Shift to pause)", function()
+                return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoQuest == true
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    TA.charDB.tracker.autoQuest = not (TA.charDB.tracker.autoQuest == true)
+                end
+            end)
+
             y = MakeToggleRow(content, y, w, "Auto-pick quest rewards (off = pause on the choice and show the best pick)", function()
                 return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoRewardPick == true
             end, function()
                 if TA.charDB then
                     TA.charDB.tracker = TA.charDB.tracker or {}
                     TA.charDB.tracker.autoRewardPick = not (TA.charDB.tracker.autoRewardPick == true)
+                end
+            end)
+        end
+
+        if Has("AutoEquip") then
+            y = MakeToggleRow(content, y, w, "Auto-equip gear upgrades on loot (hold Shift to pause)", function()
+                return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoEquip == true
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    TA.charDB.tracker.autoEquip = not (TA.charDB.tracker.autoEquip == true)
+                end
+            end)
+        end
+
+        if Has("VendorAssist") then
+            y = MakeToggleRow(content, y, w, "Auto-sell grey junk at vendors", function()
+                return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoSellJunk == true
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    TA.charDB.tracker.autoSellJunk = not (TA.charDB.tracker.autoSellJunk == true)
+                end
+            end)
+
+            y = MakeToggleRow(content, y, w, "Auto-repair gear at vendors", function()
+                return TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoRepair == true
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    TA.charDB.tracker.autoRepair = not (TA.charDB.tracker.autoRepair == true)
                 end
             end)
         end
@@ -1031,11 +1155,19 @@ function Settings:RenderSidebar(parent)
     local y = -6
 
     local function AddBtn(label, onClick)
-        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        local btn = AcquireWidget("sideBtn", parent, function(p)
+            local b = CreateFrame("Button", nil, p, "BackdropTemplate")
+            b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            lbl:SetAllPoints()
+            lbl:SetJustifyH("CENTER")
+            b._lbl = lbl
+            return b
+        end)
         btn:SetHeight(20)
         btn:SetPoint("TOPLEFT",  parent, "TOPLEFT",  4, y)
         btn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
-        btn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         if modern then
             btn:SetBackdropColor(0.063, 0.082, 0.110, 0.94)
             btn:SetBackdropBorderColor(1, 1, 1, 0.12)
@@ -1043,16 +1175,13 @@ function Settings:RenderSidebar(parent)
             btn:SetBackdropColor(0.10, 0.08, 0.02, 1)
             btn:SetBackdropBorderColor(0.55, 0.40, 0.08, 0.6)
         end
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        local lbl = btn._lbl
         lbl:SetText(label)
         if modern then
             lbl:SetTextColor(0.92, 0.94, 0.96, 1)
         else
             lbl:SetTextColor(1, 0.82, 0, 1)
         end
-        lbl:SetAllPoints()
-        lbl:SetJustifyH("CENTER")
         btn:SetScript("OnClick", onClick)
         btn:SetScript("OnEnter", function(f)
             if modern then
@@ -1076,16 +1205,23 @@ function Settings:RenderSidebar(parent)
 
     local function AddHdr(text)
         y = y - 6
-        local h = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        h:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        h:SetText(text)
+        local box = AcquireWidget("sideHdr", parent, function(p)
+            local f = CreateFrame("Frame", nil, p)
+            local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            h:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+            h:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+            f._h = h
+            return f
+        end)
+        box:SetSize(150, 14)
+        box:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
+        box._h:SetText(text)
         if modern then
-            h:SetTextColor(ar, ag, ab, 1)
+            box._h:SetTextColor(ar, ag, ab, 1)
         else
-            h:SetTextColor(0.55, 0.40, 0.08, 1)
+            box._h:SetTextColor(0.55, 0.40, 0.08, 1)
         end
-        h:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
-        table.insert(self.frames, h)
+        table.insert(self.frames, box)
         y = y - 16
     end
 
@@ -1230,11 +1366,12 @@ local PROFILE_KEYS = {
     "tracker.deferToZygor",
     "tracker.deferToMittenQuest",
     "tracker.deferToMelloQuestList",
+    "tracker.autoQuest",
     "tracker.autoRewardPick",
+    "tracker.autoEquip",
+    "tracker.autoSellJunk",
+    "tracker.autoRepair",
     "tracker.replaceBlizzTracker",
-    "tracker.showAvailableQuests",
-    "tracker.smallMapPins",
-    "tracker.spoilerFree",
     "predictBar.visible",
     "arrow.visible",
     "pvxMode",

@@ -25,6 +25,7 @@ TA.GuideData = TA.GuideData or {}
 TA.GuideData["mists_jade_forest_alliance"] = {
     coordsEstimated = true, -- converted from another map; spot-check in game
     id = "mists_jade_forest_alliance", title = "The Jade Forest (Alliance)", client = "mists", faction = "Alliance", zone = 371,
+    minLevel = 85, maxLevel = 87,
     nextGuide = nil, -- next: Valley of the Four Winds
     steps = {
         { type = "accept", questID = 31732, text = "Unleash Hell",

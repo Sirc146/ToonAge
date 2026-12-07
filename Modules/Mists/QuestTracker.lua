@@ -428,20 +428,25 @@ function QT:AutoSelectGuide()
     if self:SmartMatchGuideFromLog() then return end
 
     local level = UnitLevel("player") or 1
+    local _, playerRace = UnitRace and UnitRace("player") or nil
     local list  = self:GetSortedGuideList()
 
-    -- Level match — pick the best level-range fit
+    -- Level + race match — pick the best level-range fit (skip empty stubs and wrong races)
     local bestLevelID, bestLevelDiff = nil, math.huge
     for _, entry in ipairs(list) do
         local g = TA.Guides[entry.id]
-        local gMin = g.minLevel or 1
-        local gMax = g.maxLevel or 999
-        if level >= gMin and level <= gMax then
-            local mid  = (gMin + gMax) / 2
-            local diff = math.abs(level - mid)
-            if diff < bestLevelDiff then
-                bestLevelDiff = diff
-                bestLevelID   = entry.id
+        local steps = g and g.steps
+        local raceOK = (not g or not g.race) or (playerRace == g.race)
+        if g and steps and #steps > 0 and raceOK then
+            local gMin = g.minLevel or 1
+            local gMax = g.maxLevel or 999
+            if level >= gMin and level <= gMax then
+                local mid  = (gMin + gMax) / 2
+                local diff = math.abs(level - mid)
+                if diff < bestLevelDiff then
+                    bestLevelDiff = diff
+                    bestLevelID   = entry.id
+                end
             end
         end
     end
@@ -450,10 +455,14 @@ function QT:AutoSelectGuide()
         return
     end
 
-    -- Fallback: first guide
-    if #list > 0 then
-        self:SetGuide(list[1].id)
-        return
+    -- Fallback: first non-empty guide matching race
+    for _, entry in ipairs(list) do
+        local g = TA.Guides[entry.id]
+        local raceOK = (not g or not g.race) or (playerRace == g.race)
+        if g and g.steps and #g.steps > 0 and raceOK then
+            self:SetGuide(entry.id)
+            return
+        end
     end
 
     self.guideID = nil

@@ -184,3 +184,48 @@ TA.Data.VanillaStats = {
         },
     },
 }
+
+-- Classic Era weapon skill whitelist (used by Core/SkillScan.lua so Languages,
+-- Riding, and Professions are never reported as weapon skills).
+TA.Data.WeaponSkills = {
+    "Axes", "Two-Handed Axes",
+    "Swords", "Two-Handed Swords",
+    "Maces", "Two-Handed Maces",
+    "Daggers", "Fist Weapons", "Unarmed",
+    "Polearms", "Staves",
+    "Bows", "Crossbows", "Guns", "Thrown", "Wands",
+}
+
+TA.Data.SubTypeToSkill = {
+    ["One-Handed Axes"]   = "Axes",
+    ["Two-Handed Axes"]   = "Two-Handed Axes",
+    ["One-Handed Swords"] = "Swords",
+    ["Two-Handed Swords"] = "Two-Handed Swords",
+    ["One-Handed Maces"]  = "Maces",
+    ["Two-Handed Maces"]  = "Two-Handed Maces",
+    ["Daggers"]           = "Daggers",
+    ["Fist Weapons"]      = "Fist Weapons",
+    ["Polearms"]          = "Polearms",
+    ["Staves"]            = "Staves",
+    ["Bows"]              = "Bows",
+    ["Crossbows"]         = "Crossbows",
+    ["Guns"]              = "Guns",
+    ["Thrown"]            = "Thrown",
+    ["Wands"]             = "Wands",
+}
+
+-- Classic Era professions whitelist (9 primary + 3 secondary, cap 300).
+TA.Data.Professions = {
+    ["Alchemy"]        = { kind = "primary",   cap = 300 },
+    ["Blacksmithing"]  = { kind = "primary",   cap = 300 },
+    ["Enchanting"]     = { kind = "primary",   cap = 300 },
+    ["Engineering"]    = { kind = "primary",   cap = 300 },
+    ["Herbalism"]      = { kind = "primary",   cap = 300 },
+    ["Leatherworking"] = { kind = "primary",   cap = 300 },
+    ["Mining"]         = { kind = "primary",   cap = 300 },
+    ["Skinning"]       = { kind = "primary",   cap = 300 },
+    ["Tailoring"]      = { kind = "primary",   cap = 300 },
+    ["Cooking"]        = { kind = "secondary", cap = 300 },
+    ["First Aid"]      = { kind = "secondary", cap = 300 },
+    ["Fishing"]        = { kind = "secondary", cap = 300 },
+}

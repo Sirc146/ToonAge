@@ -1992,8 +1992,12 @@ local function Badge(btn)
             nameFS:SetText(U.MarkItemName(nameFS:GetText() or "",
                 (r.verdict == "better") and "upgrade" or "sidegrade", true))
         end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(head .. "  (" .. r.slot .. (r.curName and (", vs " .. r.curName) or ", empty slot") .. ")")
+        local ga = TA.GetModule and TA:GetModule("ForeverGearAdvice")
+        local adviceTooltipOn = ga and ga.TooltipsOn and ga:TooltipsOn()
+        if not adviceTooltipOn then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(head .. "  (" .. r.slot .. (r.curName and (", vs " .. r.curName) or ", empty slot") .. ")")
+        end
         if r.diff then GameTooltip:AddLine(r.diff, 0.85, 0.85, 0.85, true) end
         if r.short then
             GameTooltip:AddLine("Not affordable yet: " .. (Try(GetMoneyString, r.short) or (r.short .. "c"))

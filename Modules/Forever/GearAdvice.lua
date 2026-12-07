@@ -100,8 +100,8 @@ function M:EquipSlots(link)
         pcall(C.GetItemInfo, link)
     if not ok or type(equipLoc) ~= "string" or equipLoc == "" then return nil end
     local slots = EQUIP_SLOTS[equipLoc]
-    if type(slots) ~= "table" then return nil end
-    return slots
+    if type(slots) ~= "table" then return nil, nil end
+    return slots, equipLoc
 end
 
 function M:Equippable(link)
@@ -145,12 +145,21 @@ function M:SlotScore(slot, weights)
 end
 
 --- Best (highest) rounded percent against the slots this item can fill.
+--- For a 2H weapon, compare against equipped MH + OH combined so a 2H doesn't
+--- falsely look like a huge upgrade over a 1H+OH pair.
 --- Nil when none of those slots could be read.
-function M:BestRounded(slots, weights, itemScore)
+function M:BestRounded(slots, weights, itemScore, equipLoc)
     local best, bestEmpty, any = nil, false, false
     for _, slot in ipairs(slots) do
         local score, empty = self:SlotScore(slot, weights)
         if score ~= nil then
+            if equipLoc == "INVTYPE_2HWEAPON" and slot == 16 then
+                local ohScore, ohEmpty = self:SlotScore(17, weights)
+                if ohScore ~= nil and not ohEmpty then
+                    score = score + ohScore
+                    empty = false
+                end
+            end
             any = true
             local pct
             if score > 0 then
@@ -207,7 +216,7 @@ function M:Suggestions(link)
     if not (classToken and specName) then return out end
     local entry = SP:Get(classToken, specName)
     if type(entry) ~= "table" then return out end
-    local slots = self:EquipSlots(link)
+    local slots, equipLoc = self:EquipSlots(link)
     if not slots then return out end
     local itemStats = self:ReadItemStats(link)
     if itemStats == nil then return out end
@@ -216,7 +225,7 @@ function M:Suggestions(link)
             if type(src) == "table" and SP:SourceVisible(src.name) then
                 local weights = SP:WeightsForSource(src)
                 local itemScore = SP:ScoreStats(itemStats, weights)
-                local rounded, emptySlot = self:BestRounded(slots, weights, itemScore)
+                local rounded, emptySlot = self:BestRounded(slots, weights, itemScore, equipLoc)
                 if rounded ~= nil then
                     local verdict, r, g, b = "same", GREY[1], GREY[2], GREY[3]
                     if rounded > 0 then

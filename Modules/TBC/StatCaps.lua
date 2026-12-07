@@ -159,18 +159,31 @@ local function RenderContextPicker(content, y, activeKey)
         "Every cap below is relative to what you are fighting. This is not a preference — "
         .. "the hit cap against a same-level mob and against a raid boss are different numbers.")
 
-    -- NOTE: the "3 * 6" gap and "/ 4" width below hardcode S.CONTEXTS (Core/TBCStats.lua)
-    -- having exactly 4 entries. Adding or removing a context there without updating this
-    -- math will overlap or gap the row of buttons instead of erroring.
     local w = L:Width(content)
-    local btnW = math.floor((w - 3 * 6) / 4)
-    local row = CreateFrame("Frame", nil, content)
+    local count = #S.CONTEXTS
+    local btnW = math.floor((w - math.max(count - 1, 0) * 6) / math.max(count, 1))
+    local row = L:Acquire("tbc_cap_ctx_row", content, function()
+        local r = CreateFrame("Frame", nil, content)
+        r._btns = {}
+        return r
+    end)
     row:SetSize(w, 24)
     row:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, math.floor(y))
 
+    for idx, b in ipairs(row._btns) do b:Hide() end
     for i, ctx in ipairs(S.CONTEXTS) do
-        local btn = CreateFrame("Button", nil, row)
+        local btn = row._btns[i]
+        if not btn then
+            btn = CreateFrame("Button", nil, row)
+            local lbl = btn:CreateFontString(nil, "OVERLAY")
+            lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+            lbl:SetPoint("CENTER")
+            btn._lbl = lbl
+            row._btns[i] = btn
+        end
+        btn:Show()
         btn:SetSize(btnW, 22)
+        btn:ClearAllPoints()
         btn:SetPoint("TOPLEFT", row, "TOPLEFT", math.floor((i - 1) * (btnW + 6)), 0)
 
         local active = (ctx.key == activeKey)
@@ -182,9 +195,7 @@ local function RenderContextPicker(content, y, activeKey)
             end
         end
 
-        local lbl = btn:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-        lbl:SetPoint("CENTER")
+        local lbl = btn._lbl
         lbl:SetText(ctx.label)
         if active then
             lbl:SetTextColor(1, 0.82, 0, 1)

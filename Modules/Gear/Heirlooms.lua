@@ -826,27 +826,66 @@ local function MakeEquipButton(anchor, setup)
     return btn
 end
 
+local _drawPool = { plainBtn = {}, emptyCard = {}, header = {}, line = {} }
+M._drawnWidgets = M._drawnWidgets or {}
+
+function M:ReleaseDrawn()
+    for i = #self._drawnWidgets, 1, -1 do
+        local f = self._drawnWidgets[i]
+        self._drawnWidgets[i] = nil
+        if f then
+            if f.Hide then f:Hide() end
+            if f.ClearAllPoints then f:ClearAllPoints() end
+            if f._hlPool then
+                f._hlPool[#f._hlPool + 1] = f
+            end
+        end
+    end
+end
+
+local function AcquireHL(kind, parent, creator)
+    local list = _drawPool[kind]
+    local f = list and table.remove(list)
+    if f then
+        f:SetParent(parent)
+        f:ClearAllPoints()
+        f:Show()
+    else
+        f = creator(parent)
+        f._hlPool = list
+    end
+    M._drawnWidgets[#M._drawnWidgets + 1] = f
+    return f
+end
+
 local function MakePlainButton(parent, text, onClick, disabled, lockInCombat)
-    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-    local btn = CreateFrame("Button", nil, parent, template)
+    local btn = AcquireHL("plainBtn", parent, function(p)
+        local template = BackdropTemplateMixin and "BackdropTemplate" or nil
+        local b = CreateFrame("Button", nil, p, template)
+        PaintSecondary(b)
+        local label = Font(b, 10)
+        label:SetPoint("CENTER")
+        label:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+        b.label = label
+        local lock = b:CreateTexture(nil, "OVERLAY")
+        lock:SetSize(16, 16)
+        lock:SetPoint("CENTER")
+        lock:SetTexture(M.LOCK_TEXTURE)
+        lock:Hide()
+        b.lock = lock
+        return b
+    end)
     btn:SetSize(math.max(64, (#text * 6) + 18), 22)
     PaintSecondary(btn)
-    local label = Font(btn, 10)
-    label:SetPoint("CENTER")
-    label:SetText(text)
-    label:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
-    btn.label = label
-    local lock = btn:CreateTexture(nil, "OVERLAY")
-    lock:SetSize(16, 16)
-    lock:SetPoint("CENTER")
-    lock:SetTexture(M.LOCK_TEXTURE)
-    lock:Hide()
-    btn.lock = lock
-    if disabled then btn:Disable() end
+    btn.label:SetText(text)
+    btn.label:Show()
+    btn.lock:Hide()
+    if btn.Enable then btn:Enable() end
+    if disabled and btn.Disable then btn:Disable() end
     if lockInCombat and InCombat() then
-        btn:Disable()
-        label:Hide()
-        lock:Show()
+        if btn.Disable then btn:Disable() end
+        btn.label:Hide()
+        btn.lock:Show()
         M._redrawAfterCombat = true
     end
     btn:SetScript("OnClick", function()
@@ -859,37 +898,43 @@ end
 function M:EmptyCard(parent, y, width, title, sentence, scanButton)
     width = width or 360
     local cardW = math.min(360, math.max(width, 220))
-    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-    local card = CreateFrame("Frame", nil, parent, template)
+    local card = AcquireHL("emptyCard", parent, function(p)
+        local template = BackdropTemplateMixin and "BackdropTemplate" or nil
+        local c = CreateFrame("Frame", nil, p, template)
+        if TA._ApplyBackdrop then
+            TA._ApplyBackdrop(c, 0.07, 0.07, 0.08, 0.94, 0.30, 0.28, 0.24, 1)
+        end
+        local glyph = c:CreateTexture(nil, "ARTWORK")
+        glyph:SetSize(24, 24)
+        glyph:SetPoint("TOP", 0, -12)
+        glyph:SetTexture(M.GLYPH_TEXTURE)
+        glyph:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
+        c._glyph = glyph
+        local heading = Font(c, 14)
+        heading:SetPoint("TOP", glyph, "BOTTOM", 0, -6)
+        heading:SetJustifyH("CENTER")
+        heading:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+        c._heading = heading
+        local body = Font(c, 11)
+        body:SetPoint("TOP", heading, "BOTTOM", 0, -4)
+        body:SetJustifyH("CENTER")
+        body:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+        c._body = body
+        return c
+    end)
     card:SetSize(cardW, 108)
     card:SetPoint("TOP", parent, "TOP", 0, y)
-    if TA._ApplyBackdrop then
-        TA._ApplyBackdrop(card, 0.07, 0.07, 0.08, 0.94, 0.30, 0.28, 0.24, 1)
-    end
-    local glyph = card:CreateTexture(nil, "ARTWORK")
-    glyph:SetSize(24, 24)
-    glyph:SetPoint("TOP", 0, -12)
-    glyph:SetTexture(M.GLYPH_TEXTURE)
-    glyph:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
-    local heading = Font(card, 14)
-    heading:SetPoint("TOP", glyph, "BOTTOM", 0, -6)
-    heading:SetWidth(cardW - 24)
-    heading:SetJustifyH("CENTER")
-    heading:SetText(title)
-    heading:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-    local body = Font(card, 11)
-    body:SetPoint("TOP", heading, "BOTTOM", 0, -4)
-    body:SetWidth(cardW - 28)
-    body:SetJustifyH("CENTER")
-    body:SetText(sentence)
-    body:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+    card._heading:SetWidth(cardW - 24)
+    card._heading:SetText(title)
+    card._body:SetWidth(cardW - 28)
+    card._body:SetText(sentence)
     local extra = 0
     if scanButton then
         local btn = MakePlainButton(card, "Scan again", function()
             self:Scan()
             self:Redraw()
         end, false, false)
-        btn:SetPoint("TOP", body, "BOTTOM", 0, -8)
+        btn:SetPoint("TOP", card._body, "BOTTOM", 0, -8)
         extra = 28
         card:SetHeight(136)
     end
@@ -902,6 +947,7 @@ function M:Draw(parent, y, width)
     y = y or -8
     if not self._scanned then self:Scan() end
     self:ReleaseSecureButtons()
+    self:ReleaseDrawn()
 
     local mode = self._mode or "skip"
     local suggestions = self._suggestions or {}
@@ -911,76 +957,103 @@ function M:Draw(parent, y, width)
         return self:EmptyCard(parent, y, width, title, sentence, offerScan)
     end
 
-    local header = Font(parent, 12)
-    header:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, y)
-    header:SetText("HEIRLOOMS")
-    header:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-    y = y - 16
-
+    local hdrBox = AcquireHL("header", parent, function(p)
+        local box = CreateFrame("Frame", nil, p)
+        local header = Font(box, 12)
+        header:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+        header:SetText("HEIRLOOMS")
+        header:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+        box._header = header
+        local note = Font(box, 10)
+        note:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -16)
+        note:SetJustifyH("LEFT")
+        note:SetTextColor(DIM[1], DIM[2], DIM[3])
+        box._note = note
+        return box
+    end)
+    hdrBox:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, y)
+    local hdrH = 16
     local advice = M.Advice(TA.flavor)
     if advice then
-        local note = Font(parent, 10)
-        note:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, y)
-        note:SetWidth(width - 8)
-        note:SetJustifyH("LEFT")
-        note:SetText(advice)
-        note:SetTextColor(DIM[1], DIM[2], DIM[3])
+        hdrBox._note:SetWidth(width - 8)
+        hdrBox._note:SetText(advice)
+        hdrBox._note:Show()
         local noteH = 28
-        if note.GetStringHeight then
-            local h = note:GetStringHeight()
+        if hdrBox._note.GetStringHeight then
+            local h = hdrBox._note:GetStringHeight()
             if type(h) == "number" and h > 12 then noteH = h + 4 end
         end
-        y = y - noteH
+        hdrH = hdrH + noteH
+    else
+        hdrBox._note:SetText("")
+        hdrBox._note:Hide()
     end
+    hdrBox:SetSize(width, hdrH)
+    y = y - hdrH
 
     for _, row in ipairs(suggestions) do
         local item = row.item
-        local line = CreateFrame("Frame", nil, parent)
+        local line = AcquireHL("line", parent, function(p)
+            local l = CreateFrame("Frame", nil, p)
+            local name = Font(l, 12)
+            name:SetPoint("TOPLEFT", l, "TOPLEFT", 0, -2)
+            name:SetJustifyH("LEFT")
+            l._name = name
+            local detail = Font(l, 10)
+            detail:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+            detail:SetJustifyH("LEFT")
+            detail:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+            l._detail = detail
+            local bankNote = Font(l, 10)
+            bankNote:SetPoint("RIGHT", l, "RIGHT", 0, 0)
+            bankNote:SetJustifyH("RIGHT")
+            bankNote:SetText("In bank")
+            bankNote:SetTextColor(DIM[1], DIM[2], DIM[3])
+            bankNote:Hide()
+            l._bankNote = bankNote
+            l._pips = {}
+            return l
+        end)
+        line:SetScript("OnHide", nil)
         line:SetSize(width, 44)
         line:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, y)
 
-        local name = Font(line, 12)
-        name:SetPoint("TOPLEFT", line, "TOPLEFT", 0, -2)
         local pips = M.UpgradePipCount(TA.flavor, item.maxUpgrade)
-        name:SetWidth(math.max(80, width - 180 - (pips * 10)))
-        name:SetJustifyH("LEFT")
-        name:SetText(M.NAME_COLOR .. (item.name or "Heirloom") .. "|r")
+        line._name:SetWidth(math.max(80, width - 180 - (pips * 10)))
+        line._name:SetText(M.NAME_COLOR .. (item.name or "Heirloom") .. "|r")
 
         local filled = tonumber(item.upgradeLevel) or 0
         if filled < 0 then filled = 0 end
         if filled > pips then filled = pips end
+        for _, pTex in ipairs(line._pips) do pTex:Hide() end
         for i = 1, pips do
-            local pip = line:CreateTexture(nil, "ARTWORK")
-            pip:SetSize(8, 8)
-            pip:SetPoint("LEFT", name, "RIGHT", 6 + (i - 1) * 10, 0)
+            local pip = line._pips[i]
+            if not pip then
+                pip = line:CreateTexture(nil, "ARTWORK")
+                pip:SetSize(8, 8)
+                line._pips[i] = pip
+            end
+            pip:ClearAllPoints()
+            pip:SetPoint("LEFT", line._name, "RIGHT", 6 + (i - 1) * 10, 0)
             if i <= filled then
                 pip:SetTexture(M.PIP_TEXTURE)
             else
                 pip:SetTexture(M.PIP_RING_TEXTURE)
             end
+            pip:Show()
         end
 
-        local detail = Font(line, 10)
-        detail:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
-        detail:SetWidth(math.max(80, width - 180))
-        detail:SetJustifyH("LEFT")
+        line._detail:SetWidth(math.max(80, width - 180))
         local ilvlText = (type(item.ilvl) == "number") and tostring(item.ilvl) or "?"
-        detail:SetText(M.DetailLine(SLOT_NAME[row.slot], ilvlText, row.eqIlvl, item.where))
-        detail:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+        line._detail:SetText(M.DetailLine(SLOT_NAME[row.slot], ilvlText, row.eqIlvl, item.where))
 
         if item.where == "bank" then
-            -- The item is not on the character, so there is nothing to equip.
-            local note = Font(line, 10)
-            note:SetPoint("RIGHT", line, "RIGHT", 0, 0)
-            note:SetJustifyH("RIGHT")
-            note:SetText("In bank")
-            note:SetTextColor(DIM[1], DIM[2], DIM[3])
+            line._bankNote:Show()
         else
+            line._bankNote:Hide()
             local btn
             if item.where == "bag" and item.bag ~= nil and item.slot ~= nil and not InCombat() then
                 btn = MakeEquipButton(line, tostring(item.bag) .. " " .. tostring(item.slot))
-                -- The button lives on UIParent so a combat rebuild can drop this
-                -- row. Hiding the row must take the button with it.
                 line:SetScript("OnHide", function()
                     if InCombat() then
                         btn:SetAlpha(0)

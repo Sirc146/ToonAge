@@ -12,51 +12,50 @@ local U  = TA.Utils
 local DG = {}
 TA:RegisterModule("DungeonGear", DG)
 
--- ── Static loot data (Midnight Season 1 M+ pool) ─────────────────────────────
--- Format: { dungeonName, bossName, slot, itemID, ilvlBase, primaryStat }
--- This is a curated subset — the most impactful pieces per armor type.
--- Expandable via Data/ files in future.
+-- ── Static loot slots (Midnight Season 1 M+ pool — slot & boss coverage) ──────
+-- Format: { dungeon, boss, slot, stat }
+-- Intentionally omits fabricated itemIDs and fixed ilvl (M+ drops scale by key level).
 
 DG.LOOT_TABLE = {
     -- Windrunner Spire
-    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     itemID = 232001, ilvl = 639, stat = "AGI" },
-    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     itemID = 232002, ilvl = 639, stat = "INT" },
-    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     itemID = 232003, ilvl = 639, stat = "STR" },
-    { dungeon = "Windrunner Spire",  boss = "Darkfallen Commander",  slot = "INVTYPE_TRINKET",   itemID = 232010, ilvl = 639, stat = "AGI" },
-    { dungeon = "Windrunner Spire",  boss = "Darkfallen Commander",  slot = "INVTYPE_TRINKET",   itemID = 232011, ilvl = 639, stat = "INT" },
+    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     stat = "AGI" },
+    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     stat = "INT" },
+    { dungeon = "Windrunner Spire",  boss = "Sylvanas Remnant",      slot = "INVTYPE_CHEST",     stat = "STR" },
+    { dungeon = "Windrunner Spire",  boss = "Darkfallen Commander",  slot = "INVTYPE_TRINKET",   stat = "AGI" },
+    { dungeon = "Windrunner Spire",  boss = "Darkfallen Commander",  slot = "INVTYPE_TRINKET",   stat = "INT" },
 
     -- Skyreach
-    { dungeon = "Skyreach",          boss = "High Sage Viryx",       slot = "INVTYPE_HEAD",      itemID = 232020, ilvl = 639, stat = "AGI" },
-    { dungeon = "Skyreach",          boss = "High Sage Viryx",       slot = "INVTYPE_HEAD",      itemID = 232021, ilvl = 639, stat = "INT" },
-    { dungeon = "Skyreach",          boss = "Rukhran",               slot = "INVTYPE_WEAPON",    itemID = 232025, ilvl = 639, stat = "STR" },
+    { dungeon = "Skyreach",          boss = "High Sage Viryx",       slot = "INVTYPE_HEAD",      stat = "AGI" },
+    { dungeon = "Skyreach",          boss = "High Sage Viryx",       slot = "INVTYPE_HEAD",      stat = "INT" },
+    { dungeon = "Skyreach",          boss = "Rukhran",               slot = "INVTYPE_WEAPON",    stat = "STR" },
 
     -- Magisters' Terrace
-    { dungeon = "Magisters' Terrace", boss = "Kael'thas Sunstrider", slot = "INVTYPE_WEAPON",    itemID = 232030, ilvl = 639, stat = "INT" },
-    { dungeon = "Magisters' Terrace", boss = "Kael'thas Sunstrider", slot = "INVTYPE_TRINKET",   itemID = 232031, ilvl = 639, stat = "STR" },
-    { dungeon = "Magisters' Terrace", boss = "Priestess Delrissa",   slot = "INVTYPE_SHOULDER",  itemID = 232035, ilvl = 639, stat = "AGI" },
+    { dungeon = "Magisters' Terrace", boss = "Kael'thas Sunstrider", slot = "INVTYPE_WEAPON",    stat = "INT" },
+    { dungeon = "Magisters' Terrace", boss = "Kael'thas Sunstrider", slot = "INVTYPE_TRINKET",   stat = "STR" },
+    { dungeon = "Magisters' Terrace", boss = "Priestess Delrissa",   slot = "INVTYPE_SHOULDER",  stat = "AGI" },
 
     -- Maisara Caverns
-    { dungeon = "Maisara Caverns",   boss = "Elder Deeproot",        slot = "INVTYPE_LEGS",      itemID = 232040, ilvl = 639, stat = "STR" },
-    { dungeon = "Maisara Caverns",   boss = "Elder Deeproot",        slot = "INVTYPE_LEGS",      itemID = 232041, ilvl = 639, stat = "AGI" },
-    { dungeon = "Maisara Caverns",   boss = "Fungal Behemoth",       slot = "INVTYPE_FINGER",    itemID = 232045, ilvl = 639, stat = "INT" },
+    { dungeon = "Maisara Caverns",   boss = "Elder Deeproot",        slot = "INVTYPE_LEGS",      stat = "STR" },
+    { dungeon = "Maisara Caverns",   boss = "Elder Deeproot",        slot = "INVTYPE_LEGS",      stat = "AGI" },
+    { dungeon = "Maisara Caverns",   boss = "Fungal Behemoth",       slot = "INVTYPE_FINGER",    stat = "INT" },
 
     -- Nexus-Point Xenas
-    { dungeon = "Nexus-Point Xenas", boss = "Void Warden",           slot = "INVTYPE_CLOAK",     itemID = 232050, ilvl = 639, stat = "AGI" },
-    { dungeon = "Nexus-Point Xenas", boss = "Void Warden",           slot = "INVTYPE_CLOAK",     itemID = 232051, ilvl = 639, stat = "INT" },
-    { dungeon = "Nexus-Point Xenas", boss = "Xenas",                 slot = "INVTYPE_HAND",      itemID = 232055, ilvl = 639, stat = "STR" },
+    { dungeon = "Nexus-Point Xenas", boss = "Void Warden",           slot = "INVTYPE_CLOAK",     stat = "AGI" },
+    { dungeon = "Nexus-Point Xenas", boss = "Void Warden",           slot = "INVTYPE_CLOAK",     stat = "INT" },
+    { dungeon = "Nexus-Point Xenas", boss = "Xenas",                 slot = "INVTYPE_HAND",      stat = "STR" },
 
     -- Pit of Saron
-    { dungeon = "Pit of Saron",      boss = "Scourgelord Tyrannus",  slot = "INVTYPE_FEET",      itemID = 232060, ilvl = 639, stat = "STR" },
-    { dungeon = "Pit of Saron",      boss = "Scourgelord Tyrannus",  slot = "INVTYPE_FEET",      itemID = 232061, ilvl = 639, stat = "AGI" },
-    { dungeon = "Pit of Saron",      boss = "Ick & Krick",           slot = "INVTYPE_WRIST",     itemID = 232065, ilvl = 639, stat = "INT" },
+    { dungeon = "Pit of Saron",      boss = "Scourgelord Tyrannus",  slot = "INVTYPE_FEET",      stat = "STR" },
+    { dungeon = "Pit of Saron",      boss = "Scourgelord Tyrannus",  slot = "INVTYPE_FEET",      stat = "AGI" },
+    { dungeon = "Pit of Saron",      boss = "Ick & Krick",           slot = "INVTYPE_WRIST",     stat = "INT" },
 
     -- Seat of the Triumvirate
-    { dungeon = "Seat of the Triumvirate", boss = "L'ura",           slot = "INVTYPE_WAIST",     itemID = 232070, ilvl = 639, stat = "INT" },
-    { dungeon = "Seat of the Triumvirate", boss = "Viceroy Nezhar",  slot = "INVTYPE_WAIST",     itemID = 232071, ilvl = 639, stat = "AGI" },
+    { dungeon = "Seat of the Triumvirate", boss = "L'ura",           slot = "INVTYPE_WAIST",     stat = "INT" },
+    { dungeon = "Seat of the Triumvirate", boss = "Viceroy Nezhar",  slot = "INVTYPE_WAIST",     stat = "AGI" },
 
     -- Algeth'ar Academy
-    { dungeon = "Algeth'ar Academy", boss = "Echo of Doragosa",      slot = "INVTYPE_2HWEAPON",  itemID = 232080, ilvl = 639, stat = "INT" },
-    { dungeon = "Algeth'ar Academy", boss = "Crawth",                slot = "INVTYPE_FINGER",    itemID = 232085, ilvl = 639, stat = "AGI" },
+    { dungeon = "Algeth'ar Academy", boss = "Echo of Doragosa",      slot = "INVTYPE_2HWEAPON",  stat = "INT" },
+    { dungeon = "Algeth'ar Academy", boss = "Crawth",                slot = "INVTYPE_FINGER",    stat = "AGI" },
 }
 
 --- Item level, or 0 when Retail has no GetDetailedItemLevelInfo global and
@@ -165,8 +164,8 @@ function DG:GetFormattedSuggestions()
         local slotName = s.slot:gsub("INVTYPE_", ""):gsub("2H", "Two-Hand "):lower()
         slotName = slotName:sub(1,1):upper() .. slotName:sub(2)
         table.insert(lines, string.format(
-            "|cFF55CCFF%s|r — |cFFFFFFFF%s|r drops from |cFFFFD100%s|r (%s)",
-            slotName, s.dungeon, s.boss, s.ilvl .. " ilvl"
+            "|cFF55CCFF%s|r — |cFFFFFFFF%s|r drops from |cFFFFD100%s|r",
+            slotName, s.dungeon, s.boss
         ))
     end
 
@@ -182,30 +181,30 @@ function DG:RankDungeons(maxDungeons)
     local primaryStat = self:GetPlayerPrimaryStat()
     local Gear = TA:GetModule("Gear")
 
-    -- Build current score per slot
-    local slotScores = {}
+    -- Build current ilvl per slot and find the player's median/average ilvl
+    local slotIlvls = {}
+    local sumIlvl, countIlvl = 0, 0
     for slotID = 1, 17 do
         if slotID ~= 4 then
             local link = GetInventoryItemLink("player", slotID)
-            if link and Gear and Gear.CalculateItemScore then
-                local specID = U.GetPlayerSpec and U.GetPlayerSpec()
-                local mode = (TA.charDB and TA.charDB.pvxMode) or "pve"
-                slotScores[slotID] = Gear.CalculateItemScore(link, specID, mode) or 0
-            else
-                slotScores[slotID] = ReadItemLevel(link) * 3
+            local ilvl = link and ReadItemLevel(link) or 0
+            slotIlvls[slotID] = ilvl
+            if ilvl > 0 then
+                sumIlvl = sumIlvl + ilvl
+                countIlvl = countIlvl + 1
             end
         end
     end
+    local targetIlvl = (countIlvl > 0) and math.ceil((sumIlvl / countIlvl) + 10) or 270
 
-    -- Score each dungeon by how many slots it can upgrade
+    -- Score each dungeon by how many below-target slots it can upgrade
     local dungeonScores = {}
     for _, loot in ipairs(self.LOOT_TABLE) do
         if loot.stat == primaryStat then
             local lootSlot = SLOT_MAP[loot.slot]
             if lootSlot then
-                local currentScore = slotScores[lootSlot] or 0
-                local lootScore = (loot.ilvl or 0) * 3  -- approximate; real scoring needs the item link
-                local gain = lootScore - currentScore
+                local curIlvl = slotIlvls[lootSlot] or 0
+                local gain = targetIlvl - curIlvl
                 if gain > 0 then
                     local key = loot.dungeon
                     if not dungeonScores[key] then
@@ -216,7 +215,7 @@ function DG:RankDungeons(maxDungeons)
                     table.insert(dungeonScores[key].items, {
                         boss = loot.boss,
                         slot = loot.slot,
-                        ilvl = loot.ilvl,
+                        ilvl = targetIlvl,
                         gain = math.floor(gain),
                     })
                 end
@@ -224,12 +223,15 @@ function DG:RankDungeons(maxDungeons)
         end
     end
 
-    -- Sort by total score gain descending
+    -- Sort by upgrade count then total ilvl gap descending
     local ranked = {}
     for _, d in pairs(dungeonScores) do
         table.insert(ranked, d)
     end
-    table.sort(ranked, function(a, b) return a.totalScoreGain > b.totalScoreGain end)
+    table.sort(ranked, function(a, b)
+        if a.upgradeCount ~= b.upgradeCount then return a.upgradeCount > b.upgradeCount end
+        return a.totalScoreGain > b.totalScoreGain
+    end)
 
     -- Trim to max
     local results = {}
@@ -237,6 +239,16 @@ function DG:RankDungeons(maxDungeons)
         results[i] = ranked[i]
     end
     return results
+end
+
+--- Return the single highest-priority dungeon for AltQuickStart.
+--- @return string|nil dungeonName, number|nil upgradeCount
+function DG:GetBestUpgradeDungeon()
+    local ranked = self:RankDungeons(1)
+    if ranked and ranked[1] then
+        return ranked[1].dungeon, ranked[1].upgradeCount
+    end
+    return nil, nil
 end
 
 -- ── Init ──────────────────────────────────────────────────────────────────────

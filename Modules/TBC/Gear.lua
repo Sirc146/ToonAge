@@ -207,6 +207,69 @@ function M:GetEquippedScores(role, gaps)
     return out, totalUnknown
 end
 
+local CLASS_MAX_ARMOR_SUB = {
+    MAGE = 1, PRIEST = 1, WARLOCK = 1,
+    ROGUE = 2, DRUID = 2,
+    HUNTER = 3, SHAMAN = 3,
+    WARRIOR = 4, PALADIN = 4,
+}
+local CLASS_USES_SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_WEAPONS = {
+    WARRIOR = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PALADIN = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
+    HUNTER  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    ROGUE   = { ["One-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PRIEST  = { ["One-Handed Maces"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    SHAMAN  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
+    MAGE    = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    WARLOCK = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+}
+
+local function CanPlayerEquipItem(equipLoc, itemSubType, classID, subClassID)
+    local _, classToken = UnitClass and UnitClass("player")
+    if not classToken then return true end
+    local level = U.GetPlayerLevel and U.GetPlayerLevel() or 70
+    -- Armor check (skip cloaks, necks, rings, trinkets, holdables, relics)
+    if classID == 4 and type(subClassID) == "number" then
+        if subClassID == 6 then
+            return CLASS_USES_SHIELD[classToken] == true
+        elseif subClassID >= 1 and subClassID <= 4 and equipLoc ~= "INVTYPE_CLOAK" then
+            local maxSub = CLASS_MAX_ARMOR_SUB[classToken] or 4
+            if (classToken == "WARRIOR" or classToken == "PALADIN") and level < 40 then maxSub = 3 end
+            if (classToken == "HUNTER"  or classToken == "SHAMAN")  and level < 40 then maxSub = 2 end
+            if subClassID > maxSub then return false end
+        end
+    elseif classID == 2 and type(itemSubType) == "string" then
+        local allowed = CLASS_WEAPONS[classToken]
+        if allowed and not allowed[itemSubType] then return false end
+    end
+    return true
+end
+
+--- Re-score a bag item against cap gaps adjusted as if `replacedSlots` were
+--- removed first, so hit/expertise on the replaced item isn't double-counted.
+local function ScoreReplacement(self, link, role, gaps, equipped, replacedSlots)
+    if not gaps or not replacedSlots then
+        return self:ScoreItem(link, role, gaps)
+    end
+    local adjGaps = {}
+    for k, v in pairs(gaps) do adjGaps[k] = v end
+    local changed = false
+    for _, sid in ipairs(replacedSlots) do
+        local cur = equipped and equipped[sid]
+        if cur and cur.breakdown then
+            for _, b in ipairs(cur.breakdown) do
+                if b.stat and adjGaps[b.stat] ~= nil and type(b.amount) == "number" then
+                    adjGaps[b.stat] = adjGaps[b.stat] + b.amount
+                    changed = true
+                end
+            end
+        end
+    end
+    return self:ScoreItem(link, role, changed and adjGaps or gaps)
+end
+
 --- Bag items that outscore what is in the matching slot.
 --- Bags are scanned only when this tab renders, never on a timer — the
 --- performance rules in .rules.md forbid inventory sweeps on events.
@@ -218,10 +281,11 @@ function M:FindUpgrades(role, gaps, equipped)
         for slot = 1, slots do
             local link = U.GetContainerItemLink(bag, slot)
             if link then
-                local name, _, quality, ilvl, minLevel, _, _, _, equipLoc = U.GetItemInfo(link)
+                local name, _, quality, ilvl, minLevel, _, itemSubType, _, equipLoc, _, _, classID, subClassID = U.GetItemInfo(link)
                 local targetSlots = equipLoc and EQUIP_TO_SLOTS[equipLoc]
 
-                if targetSlots and U.SafeNum(minLevel) <= U.GetPlayerLevel() then
+                if targetSlots and U.SafeNum(minLevel) <= U.GetPlayerLevel()
+                    and CanPlayerEquipItem(equipLoc, itemSubType, classID, subClassID) then
                     local score = self:ScoreItem(link, role, gaps)
 
                     local candidateHidden = false
@@ -248,13 +312,14 @@ function M:FindUpgrades(role, gaps, equipped)
                             -- effect the score can't see — same "don't guess"
                             -- rule as the unscoreable handling below.
                         else
+                            local score2H = ScoreReplacement(self, link, role, gaps, equipped, { 16, 17 })
                             local combined = (mh and mh.score or 0) + (oh and oh.score or 0)
-                            if score > combined then
+                            if score2H > combined then
                                 upgrades[#upgrades + 1] = {
                                     link = link, name = name, quality = quality,
-                                    ilvl = U.SafeNum(ilvl), score = score,
+                                    ilvl = U.SafeNum(ilvl), score = score2H,
                                     slot = 16, currentScore = combined,
-                                    gain = score - combined,
+                                    gain = score2H - combined,
                                     unscoreable = candidateHidden,
                                     clearsOffhand = (oh ~= nil),
                                 }
@@ -352,12 +417,15 @@ function M:FindUpgrades(role, gaps, equipped)
                             end
                         end
 
-                        if worstSlot and score > (worstScore or -1) then
+                        local effScore = worstSlot
+                            and ScoreReplacement(self, link, role, gaps, equipped, { worstSlot })
+                            or score
+                        if worstSlot and effScore > (worstScore or -1) then
                             upgrades[#upgrades + 1] = {
                                 link = link, name = name, quality = quality,
-                                ilvl = U.SafeNum(ilvl), score = score,
+                                ilvl = U.SafeNum(ilvl), score = effScore,
                                 slot = worstSlot, currentScore = worstScore,
-                                gain = score - math.max(worstScore or 0, 0),
+                                gain = effScore - math.max(worstScore or 0, 0),
                                 unscoreable = candidateHidden,
                                 blockedByHidden = blockedByHidden,
                                 mainHandBlocks = mainHandBlocks,

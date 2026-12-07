@@ -70,6 +70,42 @@ local function ScoreLink(link, weights)
     return total
 end
 
+local CLASS_MAX_ARMOR = {
+    MAGE = 1, PRIEST = 1, WARLOCK = 1,
+    ROGUE = 2, DRUID = 2,
+    HUNTER = 3, SHAMAN = 3,
+    WARRIOR = 4, PALADIN = 4,
+}
+local CLASS_SHIELDS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_WEAPONS = {
+    WARRIOR = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PALADIN = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
+    HUNTER  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    ROGUE   = { ["One-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PRIEST  = { ["One-Handed Maces"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    SHAMAN  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
+    MAGE    = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    WARLOCK = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+}
+
+local function CanWear(classToken, level, equipLoc, itemSubType, classID, subClassID)
+    if not classToken then return true end
+    if classID == 4 and type(subClassID) == "number" then
+        if subClassID == 6 then return CLASS_SHIELDS[classToken] == true end
+        if subClassID >= 1 and subClassID <= 4 and equipLoc ~= "INVTYPE_CLOAK" then
+            local maxSub = CLASS_MAX_ARMOR[classToken] or 4
+            if (classToken == "WARRIOR" or classToken == "PALADIN") and level < 40 then maxSub = 3 end
+            if (classToken == "HUNTER"  or classToken == "SHAMAN")  and level < 40 then maxSub = 2 end
+            if subClassID > maxSub then return false end
+        end
+    elseif classID == 2 and type(itemSubType) == "string" then
+        local allowed = CLASS_WEAPONS[classToken]
+        if allowed and not allowed[itemSubType] then return false end
+    end
+    return true
+end
+
 function M:Render(content, side)
     local L = TA.Layout
     if not L then return end
@@ -78,6 +114,8 @@ function M:Render(content, side)
     local D = TA.Data and TA.Data.VanillaStats
     local role = (U and U.InferRole) and U.InferRole() or "MELEE"
     local rInfo = (D and D.roles and (D.roles[role] or D.roles.MELEE)) or { label = role, summary = "", weights = {} }
+    local _, classToken = Try(UnitClass, "player")
+    local playerLv = tonumber(Try(UnitLevel, "player")) or 60
 
     local y = -8
     y = L:SectionHeader(content, y, "Gear & Scoring", "Role: " .. rInfo.label)
@@ -87,21 +125,27 @@ function M:Render(content, side)
 
     -- Equipped slots + score cache for bag comparison
     local slotScores = {}
+    local slotHidden = {}
     local equippedRows = {}
     for _, s in ipairs(SLOTS) do
         local link = Try(GetInventoryItemLink, "player", s.id)
         local score = ScoreLink(link, rInfo.weights)
         slotScores[s.id] = score
-        local ilvl = link and select(4, Try(GetItemInfo, link)) or nil
+        local _, _, _, ilvl, _, _, _, _, equipLoc = link and Try(GetItemInfo, link) or nil
+        if link and TA.TooltipScan and TA.TooltipScan.HasHiddenValue then
+            local okH, hidden = pcall(TA.TooltipScan.HasHiddenValue, TA.TooltipScan, link, score, equipLoc)
+            if okH and hidden then slotHidden[s.id] = true end
+        end
         equippedRows[#equippedRows + 1] = {
             slot = s,
             link = link,
             ilvl = tonumber(ilvl),
             score = score,
+            hidden = slotHidden[s.id],
         }
     end
 
-    -- Scan bags for clear stat upgrades
+    -- Scan bags for clear stat upgrades (enforcing class usability, 2H vs MH+OH, and hidden procs)
     local upgrades = {}
     local numSlotsFn = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local itemLinkFn = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
@@ -111,20 +155,30 @@ function M:Render(content, side)
             for slot = 1, n do
                 local link = Try(itemLinkFn, bag, slot)
                 if link then
-                    local _, _, _, _, reqLv, _, _, _, equipLoc = Try(GetItemInfo, link)
+                    local _, _, _, _, reqLv, _, itemSubType, _, equipLoc, _, _, classID, subClassID = Try(GetItemInfo, link)
                     local targets = equipLoc and EQUIP_MAP[equipLoc]
-                    local playerLv = tonumber(Try(UnitLevel, "player")) or 60
-                    if targets and (not reqLv or reqLv <= playerLv) then
+                    if targets and (not reqLv or reqLv <= playerLv)
+                        and CanWear(classToken, playerLv, equipLoc, itemSubType, classID, subClassID) then
                         local bagScore = ScoreLink(link, rInfo.weights)
                         if bagScore > 0 then
-                            local worst = nil
-                            for _, sid in ipairs(targets) do
-                                local sc = slotScores[sid] or 0
-                                if worst == nil or sc < worst then worst = sc end
+                            local baseline
+                            if equipLoc == "INVTYPE_2HWEAPON" then
+                                if not (slotHidden[16] or slotHidden[17]) then
+                                    baseline = (slotScores[16] or 0) + (slotScores[17] or 0)
+                                end
+                            else
+                                for _, sid in ipairs(targets) do
+                                    if not slotHidden[sid] then
+                                        local sc = slotScores[sid] or 0
+                                        if baseline == nil or sc < baseline then baseline = sc end
+                                    end
+                                end
                             end
-                            local delta = bagScore - (worst or 0)
-                            if delta >= 1 then
-                                upgrades[#upgrades + 1] = { link = link, delta = delta }
+                            if baseline ~= nil then
+                                local delta = bagScore - baseline
+                                if delta >= 1 then
+                                    upgrades[#upgrades + 1] = { link = link, delta = delta }
+                                end
                             end
                         end
                     end

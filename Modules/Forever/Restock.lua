@@ -419,9 +419,12 @@ function M:Draw(content, y)
     return L:Spacer(y, 6)
 end
 
+local _settingsRowPool = {}
+
 function M:DrawSettings(parent, y, width, track)
     if self._disabled or not parent or type(track) ~= "function" then return y end
     local rows = self:Rows()
+    local w = (width or 200) - 28
     for _, row in ipairs(rows) do
         local text
         if row.unknown then
@@ -439,38 +442,71 @@ function M:DrawSettings(parent, y, width, track)
         end
         if row.bank ~= nil then text = text .. "  bank " .. row.bank end
         if row.label then text = text .. "  " .. row.label end
-        local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        fs:SetFont(STANDARD_TEXT_FONT, 10, "")
-        fs:SetText(text)
-        fs:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-        fs:SetWidth((width or 200) - 28)
-        fs:SetJustifyH("LEFT")
-        track(fs)
-        y = y - 16
-        if row.studyText then
-            local warn = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+
+        local box = table.remove(_settingsRowPool)
+        if not box then
+            box = CreateFrame("Frame", nil, parent)
+            box._restockPooled = true
+            local fs = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            fs:SetFont(STANDARD_TEXT_FONT, 10, "")
+            fs:SetJustifyH("LEFT")
+            fs:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
+            box._fs = fs
+
+            local warn = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             warn:SetFont(STANDARD_TEXT_FONT, 10, "")
-            warn:SetText("|cFFFFA633" .. row.studyText .. "|r")
-            warn:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-            warn:SetWidth((width or 200) - 28)
             warn:SetJustifyH("LEFT")
-            track(warn)
-            y = y - 16
+            warn:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -16)
+            box._warn = warn
+
+            local btnMinus = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+            btnMinus:SetSize(36, 20)
+            btnMinus:SetText("-1")
+            box._btnMinus = btnMinus
+
+            local btnPlus = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+            btnPlus:SetSize(36, 20)
+            btnPlus:SetText("+1")
+            box._btnPlus = btnPlus
+
+            box._releasePool = _settingsRowPool
+        else
+            box:SetParent(parent)
+            box:ClearAllPoints()
+            box:Show()
+        end
+
+        box:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
+        box._fs:SetWidth(w)
+        box._fs:SetText(text)
+        local h = 16
+        if row.studyText then
+            box._warn:SetWidth(w)
+            box._warn:SetText("|cFFFFA633" .. row.studyText .. "|r")
+            box._warn:Show()
+            h = h + 16
+        else
+            box._warn:SetText("")
+            box._warn:Hide()
         end
         if row.itemID and not row.unknown then
             local id = row.itemID
-            local function MakeButton(label, delta, xOff)
-                local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-                btn:SetSize(36, 20)
-                btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 14 + xOff, y)
-                btn:SetText(label)
-                btn:SetScript("OnClick", function() M:Nudge(id, delta) end)
-                track(btn)
-            end
-            MakeButton("-1", -1, 0)
-            MakeButton("+1", 1, 42)
-            y = y - 24
+            box._btnMinus:ClearAllPoints()
+            box._btnMinus:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -h)
+            box._btnMinus:SetScript("OnClick", function() M:Nudge(id, -1) end)
+            box._btnMinus:Show()
+            box._btnPlus:ClearAllPoints()
+            box._btnPlus:SetPoint("TOPLEFT", box, "TOPLEFT", 42, -h)
+            box._btnPlus:SetScript("OnClick", function() M:Nudge(id, 1) end)
+            box._btnPlus:Show()
+            h = h + 24
+        else
+            box._btnMinus:Hide()
+            box._btnPlus:Hide()
         end
+        box:SetSize(w, h)
+        track(box)
+        y = y - h
     end
     return y
 end

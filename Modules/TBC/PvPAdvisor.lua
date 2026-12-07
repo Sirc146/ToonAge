@@ -110,7 +110,14 @@ local function RenderModeToggle(content, y)
     local on = TA.db and TA.db.pvpMode
     local w = L:Width(content)
 
-    local btn = CreateFrame("Button", nil, content)
+    local btn = L:Acquire("tbc_pvp_toggle", content, function()
+        local b = CreateFrame("Button", nil, content)
+        local lbl = b:CreateFontString(nil, "OVERLAY")
+        lbl:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+        lbl:SetPoint("CENTER")
+        b._lbl = lbl
+        return b
+    end)
     btn:SetSize(w, 34)
     btn:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, math.floor(y))
     if TA._ApplyBackdrop then
@@ -121,9 +128,7 @@ local function RenderModeToggle(content, y)
         end
     end
 
-    local lbl = btn:CreateFontString(nil, "OVERLAY")
-    lbl:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
-    lbl:SetPoint("CENTER")
+    local lbl = btn._lbl
     if on then
         lbl:SetText("|cFFFF6E6EPvP MODE IS ON|r   —   click to return to PvE")
         lbl:SetTextColor(1, 0.85, 0.85, 1)

@@ -20,7 +20,7 @@ TA:RegisterModule("GuideContextMenu", GCM)
 -- ── Constants ─────────────────────────────────────────────────────────────────
 
 local POPUP_NAME       = "TOONAGE_SWITCH_GUIDE"
-local HYPERLINK_PREFIX = "toonage"  -- garble: |Htoonage:questID|h[text]|h
+local HYPERLINK_PREFIX = "addon:ToonAge"  -- Blizzard 10.x+/12.x sanctioned addon hyperlink prefix
 local MENU_BUTTON_TEXT = "ToonAge: Find Guide for Quest"
 
 -- ── Core switching logic ──────────────────────────────────────────────────────
@@ -344,9 +344,12 @@ local function SetupHyperlinkHook()
         -- SetItemRef fires for every hyperlink click of any kind, and can
         -- be called with a nil link in some cases — always guard first.
         if not link then return end
-        -- Parse our custom hyperlink format: "toonage:questID:guideID"
-        local prefix, questIDStr, guideID = link:match("^(%a+):(%d+):(.+)$")
-        if prefix ~= HYPERLINK_PREFIX then return end
+        -- Parse our custom hyperlink format: "addon:ToonAge:questID:guideID" (or legacy "toonage:...")
+        local questIDStr, guideID = link:match("^addon:ToonAge:(%d+):(.+)$")
+        if not questIDStr then
+            questIDStr, guideID = link:match("^toonage:(%d+):(.+)$")
+        end
+        if not questIDStr then return end
 
         local questID = tonumber(questIDStr)
         if not questID then return end

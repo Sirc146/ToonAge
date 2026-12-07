@@ -213,15 +213,19 @@ local function BandAt(bands, level)
         end
         return best
     end
-    local best
+    local best, lowest
     for _, band in ipairs(bands) do
         local lo = band.min or 1
         local hi = band.max or 999
+        if not lowest or lo < (lowest.min or 1) then lowest = band end
         if level >= lo and level <= hi then
             local span = hi - lo
             local bestSpan = best and ((best.max or 999) - (best.min or 1)) or nil
             if not best or span < bestSpan then best = band end
         end
+    end
+    if not best and lowest and level < (lowest.min or 1) then
+        return lowest
     end
     return best
 end

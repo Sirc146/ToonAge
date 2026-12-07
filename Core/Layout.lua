@@ -21,15 +21,16 @@ local U  = TA.Utils
 local L = {}
 TA.Layout = L
 
--- ─── Palette (.rules.md) ────────────────────────────────────────────────────
-L.C_PRIMARY   = { 0.92, 0.90, 0.87 }
-L.C_SECONDARY = { 0.62, 0.59, 0.55 }
-L.C_ACCENT    = { 0.40, 0.75, 1.00 }
-L.C_SUCCESS   = { 0.30, 0.92, 0.40 }
-L.C_WARNING   = { 1.00, 0.65, 0.20 }
-L.C_DANGER    = { 1.00, 0.35, 0.30 }
-L.C_HEADER    = { 1.00, 0.82, 0.00 }
-L.C_DIM       = { 0.45, 0.43, 0.40 }
+-- ─── Palette (.rules.md / Theme.active live-synced references) ──────────────
+local _T = TA.Theme and TA.Theme.active
+L.C_PRIMARY   = (_T and _T.text_primary)   or { 0.92, 0.90, 0.87 }
+L.C_SECONDARY = (_T and _T.text_secondary) or { 0.62, 0.59, 0.55 }
+L.C_ACCENT    = (_T and _T.text_accent)    or { 0.40, 0.75, 1.00 }
+L.C_SUCCESS   = (_T and _T.text_success)   or { 0.30, 0.92, 0.40 }
+L.C_WARNING   = (_T and _T.text_warning)   or { 1.00, 0.65, 0.20 }
+L.C_DANGER    = (_T and _T.text_danger)    or { 1.00, 0.35, 0.30 }
+L.C_HEADER    = (_T and _T.gold_heading)   or { 1.00, 0.82, 0.00 }
+L.C_DIM       = (_T and _T.text_dim)       or { 0.45, 0.43, 0.40 }
 
 L.STATUS = {
     good    = L.C_SUCCESS,
@@ -45,8 +46,8 @@ L.STATUS = {
 -- for cap states (armour at 75%, a skill below its cap), so colour means one
 -- thing everywhere in the addon. Class colour belongs on identity -- the name
 -- in the sidebar -- not on data.
-L.C_STAT_BASE = { 0.24, 0.44, 0.60 }   -- from level and race
-L.C_STAT_GEAR = { 0.40, 0.75, 1.00 }   -- added by gear and buffs (C_ACCENT)
+L.C_STAT_BASE = (_T and _T.stat_base) or { 0.24, 0.44, 0.60 }   -- from level and race
+L.C_STAT_GEAR = (_T and _T.stat_gear) or { 0.40, 0.75, 1.00 }   -- added by gear and buffs (C_ACCENT)
 
 L.STATUS.stat = L.C_STAT_BASE
 

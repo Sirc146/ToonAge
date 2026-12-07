@@ -186,8 +186,10 @@ end
 -- ── Main render ────────────────────────────────────────────────────────
 function Rotation:Render(content, sidebar)
     for _, f in ipairs(self.frames) do
-        f:Hide()
-        f:SetParent(nil)
+        if not f._laKind then
+            f:Hide()
+            f:SetParent(nil)
+        end
     end
     self.frames = {}
 
@@ -237,17 +239,32 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         { id = "st", label = viewLabels.st, dot = { 0.29, 1.00, 0.48 } },
     }
 
+    local L = TA.Layout
     for _, view in ipairs(views) do
-        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        local btn = (L and L.Acquire)
+            and L:Acquire("rot_view_btn", parent, function()
+                local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+                b:SetBackdrop({
+                    bgFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeSize = 1,
+                })
+                local dot = b:CreateTexture(nil, "ARTWORK")
+                dot:SetSize(8, 8)
+                dot:SetPoint("LEFT", b, "LEFT", 8, 0)
+                b._dot = dot
+                local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                lbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+                lbl:SetPoint("LEFT", b, "LEFT", 22, 0)
+                lbl:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+                lbl:SetJustifyH("LEFT")
+                b._lbl = lbl
+                return b
+            end)
+            or CreateFrame("Button", nil, parent, "BackdropTemplate")
         btn:SetHeight(24)
         btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
         btn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
-        btn:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-
         local isActive = (self.currentView == view.id)
         if isActive then
             btn:SetBackdropColor(0.10, 0.08, 0.00, 1)
@@ -256,27 +273,21 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
             btn:SetBackdropColor(0.06, 0.06, 0.06, 1)
             btn:SetBackdropBorderColor(0.55, 0.40, 0.08, 0.3)
         end
-
-        local dot = btn:CreateTexture(nil, "ARTWORK")
-        dot:SetSize(8, 8)
-        dot:SetPoint("LEFT", btn, "LEFT", 8, 0)
-        dot:SetColorTexture(view.dot[1], view.dot[2], view.dot[3], 1)
-
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        lbl:SetText(view.label)
-        lbl:SetTextColor(isActive and 1 or 0.55, isActive and 0.82 or 0.44, isActive and 0 or 0.25, 1)
-        lbl:SetPoint("LEFT", btn, "LEFT", 22, 0)
-        lbl:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
-        lbl:SetJustifyH("LEFT")
+        if btn._dot then
+            btn._dot:SetColorTexture(view.dot[1], view.dot[2], view.dot[3], 1)
+            btn._lbl:SetText(view.label)
+            btn._lbl:SetTextColor(isActive and 1 or 0.55, isActive and 0.82 or 0.44, isActive and 0 or 0.25, 1)
+        end
 
         btn:SetScript("OnClick", function()
             self.currentView = view.id
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then TA:QueueUIRefresh("ROT_VIEW")
+            elseif TA.UI and TA.UI.SetTab then TA.UI:SetTab("rotation")
+            else self:Render(TA.UI.contentChild, TA.UI.sideChild) end
         end)
 
         y = y - 28
-        table.insert(self.frames, btn)
+        if not btn._laKind then table.insert(self.frames, btn) end
     end
 
     AddDivider()
@@ -301,16 +312,25 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
     AddDivider()
     AddLabel("Overlay", 0.62, 0.59, 0.55, 9)
 
-    -- Prediction bar toggle
-    local predictBtn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    -- Prediction bar toggle (pooled)
+    local predictBtn = (L and L.Acquire)
+        and L:Acquire("rot_predict_btn", parent, function()
+            local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            b:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            lbl:SetPoint("LEFT", b, "LEFT", 8, 0)
+            b._lbl = lbl
+            return b
+        end)
+        or CreateFrame("Button", nil, parent, "BackdropTemplate")
     predictBtn:SetHeight(22)
     predictBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
     predictBtn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
-    predictBtn:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
-    })
 
     local isBarVisible = self.predictBar and self.predictBar:IsVisible()
     predictBtn:SetBackdropColor(
@@ -325,27 +345,26 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         isBarVisible and 0.40 or 0.06,
         0.8
     )
-
-    local predictLbl = predictBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    predictLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    predictLbl:SetText((isBarVisible and (ToonAge.Utils.Glyph("pip", "4AFF7A") .. " ") or (ToonAge.Utils.Glyph("pip", "666666") .. " ")) .. "Next 3 Bar")
-    predictLbl:SetPoint("LEFT", predictBtn, "LEFT", 8, 0)
-    predictLbl:SetTextColor(
-        isBarVisible and 0.92 or 0.55,
-        isBarVisible and 0.90 or 0.44,
-        isBarVisible and 0.87 or 0.30,
-        1
-    )
+    if predictBtn._lbl then
+        predictBtn._lbl:SetText((isBarVisible and (ToonAge.Utils.Glyph("pip", "4AFF7A") .. " ") or (ToonAge.Utils.Glyph("pip", "666666") .. " ")) .. "Next 3 Bar")
+        predictBtn._lbl:SetTextColor(
+            isBarVisible and 0.92 or 0.55,
+            isBarVisible and 0.90 or 0.44,
+            isBarVisible and 0.87 or 0.30,
+            1
+        )
+    end
 
     predictBtn:SetScript("OnClick", function()
         self:TogglePredictBar()
-        -- Refresh sidebar to update button state
         if TA.UI and TA.UI.activeTab == "rotation" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then TA:QueueUIRefresh("ROT_PREDICT")
+            elseif TA.UI.SetTab then TA.UI:SetTab("rotation")
+            else self:Render(TA.UI.contentChild, TA.UI.sideChild) end
         end
     end)
     y = y - 26
-    table.insert(self.frames, predictBtn)
+    if not predictBtn._laKind then table.insert(self.frames, predictBtn) end
 
     parent:SetHeight(math.abs(y) + 10)
 end
@@ -1252,46 +1271,53 @@ function Rotation:RenderPredictionInline(content, y, w, padL, rotData, level)
     local totalW2 = (inlineSize * PREDICTION_COUNT) + (inlineGap * (PREDICTION_COUNT - 1))
     local startX = padL + (w - totalW2) / 2 -- centered
 
+    local L = TA.Layout
     for i, prediction in ipairs(next3) do
         local entry = prediction.entry
-        local frame = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        local frame = (L and L.Acquire)
+            and L:Acquire("rot_inline_pred", content, function()
+                local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+                f:SetBackdrop({
+                    bgFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeSize = 1,
+                })
+                f:SetBackdropColor(0.06, 0.04, 0.00, 0.98)
+                f:SetBackdropBorderColor(SLOT_GOLD[1], SLOT_GOLD[2], SLOT_GOLD[3], 0.85)
+                local tex = f:CreateTexture(nil, "ARTWORK")
+                tex:SetPoint("CENTER")
+                tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                f._tex = tex
+                local numLbl = f:CreateFontString(nil, "OVERLAY")
+                numLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                numLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -2)
+                f._numLbl = numLbl
+                local nameLbl = f:CreateFontString(nil, "OVERLAY")
+                nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+                nameLbl:SetPoint("TOP", f, "BOTTOM", 0, -2)
+                nameLbl:SetHeight(22)
+                nameLbl:SetJustifyH("CENTER")
+                nameLbl:SetJustifyV("TOP")
+                nameLbl:SetWordWrap(true)
+                if nameLbl.SetMaxLines then nameLbl:SetMaxLines(2) end
+                f._nameLbl = nameLbl
+                return f
+            end)
+            or CreateFrame("Frame", nil, content, "BackdropTemplate")
         frame:SetSize(inlineSize, inlineSize)
         frame:SetPoint("TOPLEFT", content, "TOPLEFT", startX + (i - 1) * (inlineSize + inlineGap), y)
-        frame:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-
-        frame:SetBackdropColor(0.06, 0.04, 0.00, 0.98)
-        frame:SetBackdropBorderColor(SLOT_GOLD[1], SLOT_GOLD[2], SLOT_GOLD[3], 0.85)
-
-        local tex = frame:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(inlineSize - 6, inlineSize - 6)
-        tex:SetPoint("CENTER")
-        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local texPath = entry.spellID and U.GetSpellTexture(entry.spellID)
-        tex:SetTexture(texPath or "Interface\\Icons\\INV_Misc_QuestionMark")
-
-        local numLbl = frame:CreateFontString(nil, "OVERLAY")
-        numLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        numLbl:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -2)
-        numLbl:SetText("|cFFFFD100" .. tostring(i) .. "|r")
-
-        local nameLbl = frame:CreateFontString(nil, "OVERLAY")
-        nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        nameLbl:SetPoint("TOP", frame, "BOTTOM", 0, -2)
-        nameLbl:SetWidth(inlineSize + 16)
-        nameLbl:SetHeight(22)
-        nameLbl:SetJustifyH("CENTER")
-        nameLbl:SetJustifyV("TOP")
-        nameLbl:SetWordWrap(true)
-        if nameLbl.SetMaxLines then nameLbl:SetMaxLines(2) end
-        nameLbl:SetText(entry.name or "")
-        nameLbl:SetTextColor(BODY_TEXT[1], BODY_TEXT[2], BODY_TEXT[3])
-
-        table.insert(self.frames, frame)
-        table.insert(self.frames, nameLbl)
+        if frame._tex then
+            frame._tex:SetSize(inlineSize - 6, inlineSize - 6)
+            local texPath = entry.spellID and U.GetSpellTexture(entry.spellID)
+            frame._tex:SetTexture(texPath or "Interface\\Icons\\INV_Misc_QuestionMark")
+            frame._numLbl:SetText("|cFFFFD100" .. tostring(i) .. "|r")
+            frame._nameLbl:SetWidth(inlineSize + 16)
+            frame._nameLbl:SetText(entry.name or "")
+            frame._nameLbl:SetTextColor(BODY_TEXT[1], BODY_TEXT[2], BODY_TEXT[3])
+        end
+        if not frame._laKind then
+            table.insert(self.frames, frame)
+        end
     end
 
     y = y - inlineSize - 20 -- space for icons + name labels

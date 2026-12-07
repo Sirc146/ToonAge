@@ -160,7 +160,7 @@ end
 
 -- ── Main render ───────────────────────────────────────────────────────
 function Delves:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.frames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.frames = {}
 
     local role      = U.GetPlayerRole()
@@ -397,57 +397,78 @@ function Delves:RenderSidebar(sidebar, mode, mc, tier, tc, iLvl)
 
     local function TrackSide(f) table.insert(self.sideFrames, f); return f end
 
-    -- Companion role badge (large)
-    local badge = TrackSide(CreateFrame("Frame", nil, sidebar, "BackdropTemplate"))
+    -- Companion role badge (pooled via TA.Layout:Acquire)
+    local L = TA.Layout
+    local badge = (L and L.Acquire)
+        and L:Acquire("delves_side_badge", sidebar, function()
+            local f = CreateFrame("Frame", nil, sidebar, "BackdropTemplate")
+            f:SetBackdrop(BD)
+            local modeLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            modeLabel:SetFont(STANDARD_TEXT_FONT, 16, "OUTLINE")
+            modeLabel:SetText("Valeera")
+            modeLabel:SetTextColor(0.70, 0.65, 0.50, 1)
+            modeLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -8)
+            f._modeLabel = modeLabel
+
+            local modeValue = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            modeValue:SetFont(STANDARD_TEXT_FONT, 20, "OUTLINE")
+            modeValue:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -28)
+            f._modeValue = modeValue
+
+            local specLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            specLabel:SetFont(STANDARD_TEXT_FONT, 8)
+            specLabel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 7)
+            f._specLabel = specLabel
+            return f
+        end)
+        or TrackSide(CreateFrame("Frame", nil, sidebar, "BackdropTemplate"))
     badge:SetSize(sW - 12, 70)
     badge:SetPoint("TOP", sidebar, "TOP", 0, -8)
     badge:SetBackdrop(BD)
     badge:SetBackdropColor(mc.r * 0.10, mc.g * 0.10, mc.b * 0.10, 1)
     badge:SetBackdropBorderColor(mc.r, mc.g, mc.b, 0.80)
+    if badge._modeValue then
+        badge._modeValue:SetText(mc.label)
+        badge._modeValue:SetTextColor(mc.r, mc.g, mc.b, 1)
+        badge._specLabel:SetText(mc.spec)
+        badge._specLabel:SetTextColor(mc.r * 0.65, mc.g * 0.65, mc.b * 0.65, 1)
+    end
 
-    local modeLabel = badge:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    modeLabel:SetFont(STANDARD_TEXT_FONT, 16, "OUTLINE")
-    modeLabel:SetText("Valeera")
-    modeLabel:SetTextColor(0.70, 0.65, 0.50, 1)
-    modeLabel:SetPoint("TOPLEFT", badge, "TOPLEFT", 10, -8)
+    -- iLvl + current tier strip (pooled via TA.Layout:Acquire)
+    local tierStrip = (L and L.Acquire)
+        and L:Acquire("delves_tier_strip", sidebar, function()
+            local f = CreateFrame("Frame", nil, sidebar, "BackdropTemplate")
+            f:SetBackdrop(BD)
+            local tierName = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            tierName:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+            tierName:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -6)
+            f._tierName = tierName
 
-    local modeValue = badge:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    modeValue:SetFont(STANDARD_TEXT_FONT, 20, "OUTLINE")
-    modeValue:SetText(mc.label)
-    modeValue:SetTextColor(mc.r, mc.g, mc.b, 1)
-    modeValue:SetPoint("TOPLEFT", badge, "TOPLEFT", 10, -28)
+            local ilvlLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            ilvlLabel:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            ilvlLabel:SetTextColor(0.65, 0.62, 0.46, 1)
+            ilvlLabel:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -6)
+            f._ilvlLabel = ilvlLabel
 
-    local specLabel = badge:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    specLabel:SetFont(STANDARD_TEXT_FONT, 8)
-    specLabel:SetText(mc.spec)
-    specLabel:SetTextColor(mc.r * 0.65, mc.g * 0.65, mc.b * 0.65, 1)
-    specLabel:SetPoint("BOTTOMLEFT", badge, "BOTTOMLEFT", 10, 7)
-
-    -- iLvl + current tier strip
-    local tierStrip = TrackSide(CreateFrame("Frame", nil, sidebar, "BackdropTemplate"))
+            local bountifulLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            bountifulLbl:SetFont(STANDARD_TEXT_FONT, 8)
+            bountifulLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 6)
+            f._bountifulLbl = bountifulLbl
+            return f
+        end)
+        or TrackSide(CreateFrame("Frame", nil, sidebar, "BackdropTemplate"))
     tierStrip:SetSize(sW - 12, 34)
     tierStrip:SetPoint("TOP", badge, "BOTTOM", 0, -4)
     tierStrip:SetBackdrop(BD)
     tierStrip:SetBackdropColor(tc[1] * 0.08, tc[2] * 0.08, tc[3] * 0.08, 1)
     tierStrip:SetBackdropBorderColor(tc[1] * 0.40, tc[2] * 0.40, tc[3] * 0.40, 0.8)
-
-    local tierName = tierStrip:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    tierName:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    tierName:SetText(tier.label)
-    tierName:SetTextColor(tc[1], tc[2], tc[3], 1)
-    tierName:SetPoint("TOPLEFT", tierStrip, "TOPLEFT", 8, -6)
-
-    local ilvlLabel = tierStrip:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ilvlLabel:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    ilvlLabel:SetText(iLvl .. " iLvl")
-    ilvlLabel:SetTextColor(0.65, 0.62, 0.46, 1)
-    ilvlLabel:SetPoint("TOPRIGHT", tierStrip, "TOPRIGHT", -8, -6)
-
-    local bountifulLbl = tierStrip:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    bountifulLbl:SetFont(STANDARD_TEXT_FONT, 8)
-    bountifulLbl:SetText(tier.bountiful and (ToonAge.Utils.Glyph("star") .. " Bountiful unlocked") or "Bountiful: Tier 4+")
-    bountifulLbl:SetTextColor(tier.bountiful and 0.29 or 0.40, tier.bountiful and 1.00 or 0.40, tier.bountiful and 0.38 or 0.40, 1)
-    bountifulLbl:SetPoint("BOTTOMLEFT", tierStrip, "BOTTOMLEFT", 8, 6)
+    if tierStrip._tierName then
+        tierStrip._tierName:SetText(tier.label)
+        tierStrip._tierName:SetTextColor(tc[1], tc[2], tc[3], 1)
+        tierStrip._ilvlLabel:SetText(iLvl .. " iLvl")
+        tierStrip._bountifulLbl:SetText(tier.bountiful and (ToonAge.Utils.Glyph("star") .. " Bountiful unlocked") or "Bountiful: Tier 4+")
+        tierStrip._bountifulLbl:SetTextColor(tier.bountiful and 0.29 or 0.40, tier.bountiful and 1.00 or 0.40, tier.bountiful and 0.38 or 0.40, 1)
+    end
 
     -- Compact tier ladder
     local anchor = tierStrip
