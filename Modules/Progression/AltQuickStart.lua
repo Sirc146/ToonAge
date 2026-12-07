@@ -64,16 +64,17 @@ local function GetGearSummary()
     local playerLvl = UnitLevel("player") or 1
 
     if playerLvl >= maxLevel then
-        if equipped >= 610 then
+        -- Midnight (12.x) post-squish item-level tiers (~240..334)
+        if equipped >= 310 then
             milestone = "Mythic Raid Ready"
             nextGoal  = "Push M+ keys and raid"
-        elseif equipped >= 590 then
+        elseif equipped >= 290 then
             milestone = "Heroic Raid Ready"
             nextGoal  = "Normal raid or M+ for upgrades"
-        elseif equipped >= 580 then
+        elseif equipped >= 270 then
             milestone = "M+ / Delves Ready"
             nextGoal  = "Run Delves Tier 8+ and M0 dungeons"
-        elseif equipped >= 560 then
+        elseif equipped >= 250 then
             milestone = "Gearing Up"
             nextGoal  = "World quests, LFR, and Delves for ilvl"
         else
@@ -399,7 +400,7 @@ function AQS:PopulatePanel()
     local shown = 0
     for _, entry in ipairs(priorities) do
         if shown >= MAX_ROTATION_ICONS then break end
-        if not entry.isCD and not entry.isMajorCD then  -- skip cooldowns, show core rotation
+        if not (entry.isCd or entry.isCD) and not (entry.isMajorCd or entry.isMajorCD) then  -- skip cooldowns, show core rotation
             shown = shown + 1
 
             local iconFrame = CreateFrame("Frame", nil, f)
@@ -468,7 +469,7 @@ function AQS:PopulatePanel()
     local nameCount = 0
     for _, entry in ipairs(priorities) do
         if nameCount >= MAX_ROTATION_ICONS then break end
-        if not entry.isCD and not entry.isMajorCD then
+        if not (entry.isCd or entry.isCD) and not (entry.isMajorCd or entry.isMajorCD) then
             nameCount = nameCount + 1
             names[#names + 1] = entry.name or "?"
         end

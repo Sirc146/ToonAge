@@ -276,18 +276,29 @@ function NavHud:Tick()
     if currentMap then
         local pos = C_Map.GetPlayerMapPosition(currentMap, "player")
         if pos then
-            local px, py = pos:GetXY()
-            if showCoords then
-                self.frame.coordText:SetFormattedText("%.2f, %.2f", px * 100, py * 100)
-            end
-
-            -- ── Update waypoint pins ──────────────────────────────────
-            if GetSetting("showPins") then
-                self:UpdatePins(px, py, bearing, currentMap)
+            local rawPx, rawPy = pos:GetXY()
+            local sec = U.IsSecret and (U.IsSecret(rawPx) or U.IsSecret(rawPy))
+            local px = not sec and U.SafeNum and U.SafeNum(rawPx) or tonumber(rawPx)
+            local py = not sec and U.SafeNum and U.SafeNum(rawPy) or tonumber(rawPy)
+            if px and py and not sec then
+                if showCoords then
+                    self.frame.coordText:SetFormattedText("%.2f, %.2f", px * 100, py * 100)
+                end
+                if GetSetting("showPins") then
+                    self:UpdatePins(px, py, bearing, currentMap)
+                else
+                    self:HideAllPins()
+                end
             else
                 self:HideAllPins()
             end
         end
+    end
+
+    -- Dispatch to registered tick listeners even when showPins is off or no guide is active
+    -- so AntTrail and GatherTracker keep updating on the HUD.
+    for _, fn in pairs(self._tickListeners) do
+        fn()
     end
 end
 
@@ -399,11 +410,6 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
     if pinIdx == 0 then
         self.frame.distText:SetText("")
         self.frame.stepText:SetText("")
-    end
-
-    -- Dispatch to registered tick listeners (replaces triple hooksecurefunc)
-    for _, fn in pairs(self._tickListeners) do
-        fn()
     end
 end
 

@@ -446,6 +446,24 @@ function M:RefreshBags()
             end
         end
     end
+    -- Combined Bags (Mainline / Forever 1.60.1 unified bag frame)
+    local combined = _G.ContainerFrameCombinedBags
+    if combined and type(combined.EnumerateValidItems) == "function" then
+        local ok, iter, state, init = pcall(combined.EnumerateValidItems, combined)
+        if ok and type(iter) == "function" then
+            for _, btn in iter, state, init do
+                if btn and type(btn.GetBagID) == "function" and type(btn.GetID) == "function" then
+                    local okB, bag = pcall(btn.GetBagID, btn)
+                    local okS, slot = pcall(btn.GetID, btn)
+                    if okB and okS and type(bag) == "number" and type(slot) == "number" then
+                        local link = show and self:BagLink(bag, slot) or nil
+                        local mark = show and type(link) == "string" and self:IsUpgrade(link)
+                        self:SetArrow(btn, mark and true or false)
+                    end
+                end
+            end
+        end
+    end
 end
 
 function M:RefreshLoot()

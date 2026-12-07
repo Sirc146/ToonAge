@@ -1720,23 +1720,28 @@ function H:Render(content, side)
         end
         for _, e in ipairs(Hv:Exports()) do
             local section = e.section
-            if CAPTURE_KIND[section] then
-                row[#row + 1] = {
-                    label = e.label,
-                    tooltip = { e.label, "Copies this character's latest scan. Shift-click to copy every character." },
-                    onClick = function()
-                        local scope = "character"
-                        if shifted() or H:View() == "all" then scope = "all" end
-                        H:Export(section, 1, scope)
-                    end,
-                }
-                row[#row + 1] = {
-                    label = "All characters",
-                    tooltip = { "All characters", "Copies this scan for every character saved on this account." },
-                    onClick = function() H:Export(section, 1, "all") end,
-                }
-                local note = Hv:ForeignNote(section, s)
-                if note then notes[#notes + 1] = e.label .. ": " .. note end
+        local labelStr = tostring(e.label or section)
+        if CAPTURE_KIND[section] then
+            row[#row + 1] = {
+                label = labelStr,
+                tooltip = { labelStr, "Copies this character's latest scan. Shift-click to copy every character." },
+                onClick = function()
+                    local scope = "character"
+                    if shifted() or H:View() == "all" then scope = "all" end
+                    H:Export(section, 1, scope)
+                    if L and L.RefreshUI then L:RefreshUI() end
+                end,
+            }
+            row[#row + 1] = {
+                label = labelStr .. " — All characters",
+                tooltip = { labelStr .. " — All characters", "Copies this scan for every character saved on this account." },
+                onClick = function()
+                    H:Export(section, 1, "all")
+                    if L and L.RefreshUI then L:RefreshUI() end
+                end,
+            }
+            local note = Hv:ForeignNote(section, s)
+            if note then notes[#notes + 1] = labelStr .. ": " .. note end
             elseif CLASS_EXPORT[section] then
                 row[#row + 1] = {
                     label = e.label,

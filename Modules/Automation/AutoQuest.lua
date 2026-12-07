@@ -256,9 +256,9 @@ function AQ:OnEvent(event)
     elseif event == "QUEST_COMPLETE" then self:OnQuestComplete()
     elseif event == "GOSSIP_SHOW"    then self:OnGossip()
     elseif event == "QUEST_GREETING" then
-        -- Vanilla-era greeting frame: take the first available quest.
+        -- Vanilla-era greeting frame: pick one quest per event (turn-in or accept).
         local numAvailable = Try(GetNumAvailableQuests) or 0
-        if numAvailable > 0 then Try(SelectAvailableQuest, 1) end
+        if numAvailable > 0 then Try(SelectAvailableQuest, 1); return end
         local numActive = Try(GetNumActiveQuests) or 0
         if numActive > 0 then Try(SelectActiveQuest, 1) end
     end

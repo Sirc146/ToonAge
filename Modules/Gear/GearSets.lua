@@ -360,6 +360,12 @@ function GS:HandleSlash(args)
     end
 end
 
+GS.SlashCommands = {
+    gearset = function(self, args)
+        self:HandleSlash(args)
+    end,
+}
+
 -- ── Init ──────────────────────────────────────────────────────────────────────
 
 function GS:Init()

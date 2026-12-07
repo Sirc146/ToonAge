@@ -41,11 +41,12 @@ local function QueryBlizzardPOI(questID, objectiveIdx)
     if not mapID then return nil end
 
     if C_QuestLog.GetNextWaypointForMap then
-        local ok, waypoints = pcall(C_QuestLog.GetNextWaypointForMap, questID, mapID)
-        if ok and type(waypoints) == "table" and #waypoints > 0 then
-            local wp = waypoints[1]
-            if type(wp) == "table" and wp.x and wp.y then
-                return { map = mapID, x = wp.x, y = wp.y, source = "BlizzardPOI" }
+        local ok, a, b = pcall(C_QuestLog.GetNextWaypointForMap, questID, mapID)
+        if ok then
+            if type(a) == "number" and type(b) == "number" and (a > 0 or b > 0) then
+                return { map = mapID, x = a, y = b, source = "BlizzardPOI" }
+            elseif type(a) == "table" and #a > 0 and type(a[1]) == "table" and a[1].x and a[1].y then
+                return { map = mapID, x = a[1].x, y = a[1].y, source = "BlizzardPOI" }
             end
         end
     end
@@ -164,8 +165,10 @@ end
 
 local function QueryTaskQuest(questID)
     if not C_TaskQuest or not C_TaskQuest.GetQuestLocation then return nil end
-    local ok, mapID, x, y = pcall(C_TaskQuest.GetQuestLocation, questID)
-    if ok and mapID and x and x > 0 then
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not mapID then return nil end
+    local ok, x, y = pcall(C_TaskQuest.GetQuestLocation, questID, mapID)
+    if ok and type(x) == "number" and type(y) == "number" and (x > 0 or y > 0) then
         return { map = mapID, x = x, y = y, source = "TaskQuest" }
     end
     return nil
@@ -231,9 +234,9 @@ end
 --- @param objectiveIdx number|nil — specific objective index
 --- @return table|nil — { map, x, y, source, worldX?, worldY? } or nil
 function CR:Resolve(questID, step, objectiveIdx)
-    -- Check cache first
-    local cacheKey = tostring(questID or 0) .. ":" .. tostring(objectiveIdx or 0)
-    local cached = self.cache[cacheKey]
+    -- Check cache first (only cache real questIDs so non-quest steps don't collide on "0:0")
+    local cacheKey = questID and (tostring(questID) .. ":" .. tostring(objectiveIdx or 0)) or nil
+    local cached = cacheKey and self.cache[cacheKey]
     if cached and (GetTime() - cached.time) < CACHE_TTL then
         return cached
     end

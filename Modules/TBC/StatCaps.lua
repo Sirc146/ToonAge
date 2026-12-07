@@ -623,9 +623,10 @@ M.SlashCommands = {
         local want = (args or ""):upper()
         if want == "AUTO" then want = "auto" end
         if valid[want] then
+            local prev = U.InferRole()
             TA.charDB.roleOverride = want
             TA:Printf(TA.LOG.OUTPUT, nil, "Role set to |cFFFFD100%s|r (was inferred as %s).",
-                want, U.InferRole())
+                want, prev)
             if TA.UI and TA.UI:IsVisible() then TA.UI:Refresh() end
         else
             TA:Printf(TA.LOG.OUTPUT, nil,

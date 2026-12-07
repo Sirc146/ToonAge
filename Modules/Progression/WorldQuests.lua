@@ -108,8 +108,10 @@ local function ClassifyReward(questID)
         end
     end
     local currText
-    if C_QuestLog and C_QuestLog.GetQuestRewardCurrencies then
-        local ok, currencies = pcall(C_QuestLog.GetQuestRewardCurrencies, questID)
+    local currFn = (C_QuestInfoSystem and C_QuestInfoSystem.GetQuestRewardCurrencies)
+        or (C_QuestLog and C_QuestLog.GetQuestRewardCurrencies)
+    if type(currFn) == "function" then
+        local ok, currencies = pcall(currFn, questID)
         if ok and type(currencies) == "table" and #currencies > 0 then
             local first = currencies[1]
             currText = (first.totalRewardAmount and (first.totalRewardAmount .. " ") or "") .. (first.name or "Currency")

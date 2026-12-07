@@ -1235,9 +1235,10 @@ function U.SpellRankDisagreements(chains, subtextFor)
                         checked = checked + 1
                         -- A loaded subtext with no rank number, or a different
                         -- number than the chain position, is a disagreement.
-                        if n ~= i then
+                        local expected = tonumber(r.n) or i
+                        if n ~= expected then
                             out[#out + 1] = {
-                                name = tostring(name), id = r.id, file = i,
+                                name = tostring(name), id = r.id, file = expected,
                                 sub = sub, got = n,
                             }
                         end

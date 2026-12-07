@@ -136,8 +136,8 @@ function DG:GetFormattedSuggestions()
     -- Fallback: scan equipped items for lowest ilvl slots
     local weakSlots = {}
 
-    for slotID = 1, 18 do
-        if slotID ~= 4 then  -- skip shirt
+    for slotID = 1, 17 do
+        if slotID ~= 4 then  -- skip shirt (slot 18 Ranged removed after MoP)
             local link = GetInventoryItemLink("player", slotID)
             if link then
                 local ilvl = ReadItemLevel(link)
@@ -184,7 +184,7 @@ function DG:RankDungeons(maxDungeons)
 
     -- Build current score per slot
     local slotScores = {}
-    for slotID = 1, 18 do
+    for slotID = 1, 17 do
         if slotID ~= 4 then
             local link = GetInventoryItemLink("player", slotID)
             if link and Gear and Gear.CalculateItemScore then

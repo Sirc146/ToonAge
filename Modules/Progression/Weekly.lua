@@ -982,7 +982,30 @@ function Weekly:Init()
 end
 
 Weekly.SlashCommands = {
-    todo = function(self)
+    todo = function(self, args)
+        local raw = tostring(args or ""):match("^%s*(.-)%s*$")
+        if raw:lower():match("^add%s+") then
+            local body = raw:sub(5)
+            local text, freq = body:match('^"([^"]+)"%s*(%S*)$')
+            if not text then text, freq = body:match("^(.-)%s+(weekly)$") end
+            if not text then text, freq = body:match("^(.-)%s+(daily)$") end
+            text = text or body
+            freq = (freq and freq:lower() == "daily") and "daily" or "weekly"
+            if text ~= "" and self.AddCustomTask then
+                self:AddCustomTask(text, freq)
+                TA:Raw(TA.LOG.OUTPUT, "|cFF4AFF7A[ToonAge Weekly]|r Added " .. freq .. " task: " .. text)
+                if TA.UI and TA.UI:IsVisible() and TA.UI.activeTab == "weekly" then TA.UI:Refresh() end
+                return
+            end
+        elseif raw:lower():match("^done%s+") then
+            local id = raw:sub(6):match("^%s*(.-)%s*$")
+            if id ~= "" and self.ToggleTask then
+                self:ToggleTask(id)
+                TA:Raw(TA.LOG.OUTPUT, "|cFF4AFF7A[ToonAge Weekly]|r Toggled task: " .. id)
+                if TA.UI and TA.UI:IsVisible() and TA.UI.activeTab == "weekly" then TA.UI:Refresh() end
+                return
+            end
+        end
         local total, done = self:GetTaskSummary()
         TA:Raw(TA.LOG.OUTPUT, string.format("|cFFFFD100[ToonAge Weekly]|r %d/%d tasks done this week.", done, total))
         local cats = self:GetTasksByCategory()

@@ -61,7 +61,8 @@ function M:GetCapGaps()
     meta.role    = data.role
 
     if data.caps.meleeHit then
-        local rating, source = S:PercentToRating("HIT_MELEE", data.caps.meleeHit.needed)
+        local hitKey = (data.role == "RANGED") and "HIT_RANGED" or "HIT_MELEE"
+        local rating, source = S:PercentToRating(hitKey, data.caps.meleeHit.needed)
         gaps.HIT = rating or 0
         if source ~= "derived" then meta.approximate = true end
     end
