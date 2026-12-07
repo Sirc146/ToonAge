@@ -8,7 +8,7 @@
 - **Version:** `v2.0.0-dev.1` · **Language:** Lua 5.1
 - **Lead Client:** **WoW Forever** (`1.60.1`, build `71139`, interface `16001`, `ToonAge_Camelot.toc`)
 - **5 Live Shipped Flavors:** WoW Forever (`ToonAge_Camelot.toc`), Retail — Midnight (`ToonAge_Mainline.toc`), TBC Anniversary (`ToonAge_TBC.toc`), Classic Era / Hardcore / SoD (`ToonAge_Vanilla.toc`), Mists Classic (`ToonAge_Mists.toc`) · Legacy scaffolds: Cata (`ToonAge_Cata.toc`), Wrath (`ToonAge_Wrath.toc`)
-- **Last Verified State:** `2026-12-04` · Branch `antigravity/sprint2-public-polish` (`190b656` pushed · all 5 live clients installed & synced · `0` PII/hygiene findings · live `/ta test` `0 fail` verified on Forever `94 pass`, TBC `89 pass`, Retail `73 pass`, Mists `71 pass`)
+- **Last Verified State:** `2026-12-06` · Branch `antigravity/sprint2-public-polish` (`c71f7d9` pushed · all 7 live client folders installed & synced · `100/100` Python test suites · `0` PII/hygiene findings · live `/ta test` `0 fail` verified on Forever `99 pass`, TBC `93 pass`, Era/HC/SoD `78–81 pass`, Mists `77 pass`, Retail `12.1.7` `76 pass`)
 
 ---
 
@@ -52,6 +52,10 @@ Base: `origin/test @ 6eeb530` (do NOT drop/pop `stash@{0}`; do NOT rebase/force-
 | **UI + Era** | `antigravity/sprint2-public-polish` | `01d2240` | Pushed & installed | Unified Forever 3D portrait sidebar, `DataRow` dynamic value width, non-truncating title-bar badges, Retail Reputation/Gear/Weekly/Talents polish, TBC Title Case headers + `StatBar` attributes, and graduated **Classic Era / Hardcore / SoD (`11509`)** to full 9-tab Lv 60 advisor |
 | **Mists + CB** | `antigravity/sprint2-public-polish` | `a46b6fd` | Pushed & installed | Mists shared `Settings.lua`, 3D Character sidebar, pooled `Gear`/`Guide`/`PetCare`, 5-digit Reputation column width, Forever `SpellRanks` fixes, removed manual `ProfessionBatch` from Forever TOC, added `CraftBuddy` to `AddonBridge` |
 | **Release Prep** | `antigravity/sprint2-public-polish` | `190b656` | Pushed & installed | Synchronized `.pkgmeta`/`release.yml`/`build_release_layout.ps1` exclusions (`deepseek-tui`, `_workflows`, `.agents`, `Releases`), CI `test` gate in `release.yml`, multi-TOC version bump in `release.ps1`, Forever Addon Compartment, verified `Docs/LAUNCH_AND_MAINTENANCE_GUIDE.md` |
+| **Discord Copy** | `antigravity/sprint2-public-polish` | `31410ed` | Pushed & installed | Fixed Forever `Legacy.lua` forward ref (`InferTreeName`), added 100% lossless `<2k` Discord split pagination (`Split (<2k)` / `Prev` / `Next`) in `ToonAgeCopyWindow` & `/ta test discord` |
+| **Waves 1–4** | `antigravity/sprint2-public-polish` | `9d0954a` | Pushed & installed | 81-file 5-flavor audit repair: removed dead Settings toggles/buttons & unwired `VersionCheck`, fixed `ContextAction` `ClearOverrideBindings`, fixed Forever `Legacy` textures/`Talents` 3-tree headers/`TalentIntel`/`MageSuggest`/`SessionCheck`/`StatPriority`/`Now`, fixed TBC Expertise/Armor/Spell schools/`AutoEquip`, fixed Mists duplicate `QuestTracker` stubs/compass rotation/`Character`/`Gear`, hardened Retail Midnight secret values/Vault enums/`TooltipScorer`/`AutoEquip`/`intro.lua` |
+| **Wave 5** | `antigravity/sprint2-public-polish` | `67e7d74` | Pushed & installed | Fixed `Utils.SpellRankDisagreements` (`r.n` vs index — 0 remaining Forever spell-rank warnings), combined-bag `GearAdvice`, TBC ranged hit cap & `/ta role`, Retail `TalentsHelpers`/`CoordResolver`/`NavHud`/`DungeonTalents`/`AltQuickStart`/`DungeonGear`/`WorldQuests`/`Weekly`/`GearSets` |
+| **Wave 6** | `antigravity/sprint2-public-polish` | `c71f7d9` | Pushed & installed | Live-synced `Layout.lua`/`UIModern.lua` theme refs, pooled `RebuildTabs`/`RefreshSettingsDrawer`/`Settings.lua`/`UIModern.RebuildDrawerChild`/`Restock`/`Heirlooms`/`WorldQuests`/`AltTracker`/`Delves`/`Weekly`/`Rotation`/TBC tabs, added opt-in Automation Settings toggles, populated Era `WeaponSkills`/`SubTypeToSkill`/`Professions`, added Mists `GatherTracker:GetSummary()`/bag upgrades/guide level+race filters, removed fake Retail `DungeonGear` IDs & `639` ilvl |
 
 ---
 
@@ -76,12 +80,18 @@ Base: `origin/test @ 6eeb530` (do NOT drop/pop `stash@{0}`; do NOT rebase/force-
 
 ---
 
-## 4. Rubric v2 Baseline Scores (Verified `2026-11-21`)
+## 4. Rubric v2 Baseline Scores (Verified `2026-12-06` at `c71f7d9`)
 
-Full criteria, weights, and hard fails live in [Docs/AUDIT_RUBRIC.md](AUDIT_RUBRIC.md). Run `python Tools/score_rubric.py` anytime to re-measure Part 1.
+Full criteria, weights, and hard fails live in [Docs/AUDIT_RUBRIC.md](AUDIT_RUBRIC.md). Run `python Tools/score_rubric.py` anytime to re-measure the automated Part 1 gates.
 
-- **Part 1 (Addon & PR Quality):** **9.6 / 10.0** (Merge Bar `>= 8.0`: **PASS** · `0` Hard Fails · `8/8` TOCs · `88/88` test suites · `0` PII findings)
-- **Part 2 (Forever `1.60.1` Character & Game Data):** **8.5 / 10.0** (Strongest: Racials `9.5`, Live Telemetry `9.5`, Enchants `9.0`, Faction Rewards `9.0`, Reagents `8.5` · Remaining upside: Multi-class SpellRanks `8.0`, Live PvP Currency & Profession Skill IDs `7.5`)
+- **Automated Part 1 (`Tools/score_rubric.py`):** **9.6 / 10.0** (`0` Hard Fails · `8/8` TOCs · `100/100` test suites · `0` PII findings across 520 files).
+- **Honest Manual Audit Part 1 (All 5 Flavors + Live Screenshots `c71f7d9`):** **7.3 / 10.0** *(Automated tests pass, but live screenshots & line-by-line review surfaced real gaps in `#2` API/Secret Safety `5.5`, `#4` Frame Pooling `6.0`, `#5` Data Honesty `6.5`, and `#7` UX & Modern Azeroth Craft `5.5` — all queued in Wave 7 & Wave 8 to bring honest Part 1 to `>= 9.2 / 10.0` before `v2.0.0` tag).*
+- **Honest Manual Audit Part 2 (Game Data by Flavor at `c71f7d9`):**
+  - **WoW Forever (`16001`):** **8.2 / 10.0** (Target after Wave 7: **9.4+**)
+  - **TBC Anniversary (`20506`):** **6.8 / 10.0** (Target after Wave 7: **9.0+**)
+  - **Classic Era / HC / SoD (`11509`):** **6.5 / 10.0** (Target after Wave 7: **8.8+**)
+  - **Mists Classic (`50504`):** **5.6 / 10.0** (Target after Wave 7–8: **8.8+**)
+  - **Retail — Midnight (`120107`):** **5.2 / 10.0** (Target after Wave 7–8: **8.5+**)
 
 ---
 
@@ -111,6 +121,68 @@ Check items off here as they complete so nothing is rebuilt twice.
 - [x] **R5. Weekly Great Vault Thresholds & Ready Banner:** Derived Great Vault labels dynamically from live `tier.threshold` (`Kill 2/4/6` for Midnight Raid) and clarified `"Claim last week's Great Vault reward!"` (`Prior week`).
 - [x] **R6. Gear Tab Layout & Cosmetic Slot Noise:** Marked `Shirt`/`Tabard` as `isCosmetic = true` (never flagged red `"Missing Item"`), cleaned up single-line `"GEAR ADVISOR"` header with zero button overlap, and hid empty `"No heirloom upgrades"` card at max level (`Lv 80+`).
 - [x] **R7. Guide & Reputation Tab Polish:** Gated Chromie Time `(Suggested)` badge to `level < 80` in `QuestTracker.lua` and populated Retail Reputation's sidebar via `L:CharacterSidebar(side)` in `FactionTracker.lua`.
+
+### Part 4 — Wave 7: Full 5-Flavor Stabilization, Live Screenshot Fixes & UI/UX Cohesion (Queued)
+*Sourced from the post-Wave-6 (`c71f7d9`) line-by-line 5-flavor audit, dedicated UI/UX scorecard, and 6 live `/ta test` passes + 5 live client screenshots (`2026-12-06`).*
+
+- [ ] **W7.1 Core Safety, Copy Window & Event Fixes (All 5 Flavors):**
+  - Fix combat-lockdown `_laSecure` recycling in `Core/UI.lua` (`RebuildChild`), `Core/Layout.lua` (`ReleasePane`), and `Core/UIModern.lua` (`RebuildDrawerChild`), plus `PetCare` `RegisterForClicks("AnyUp")`.
+  - Release override keybinds when `ContextAction` hides (`Paint(nil)` -> `ClearOverrideBindings`) and guard `EnsureButton()` / key-capture against combat.
+  - Replace `UI.lua` `Plain()` with `U.StripMarkup()` (stop raw `|H`/`|T` leaks), add read-only `OnTextChanged` restore in `ToonAgeCopyWindow` (pressing `W` won't wipe reports), show `Clear Errors` only on error views, and route `ErrorLog` through `ToonAgeCopyWindow`.
+  - Fix `Init.lua` empty `EVENT_ROUTES` blackhole (`COMBAT_RATING_UPDATE`, `UNIT_ATTACK_POWER`), `PLAYER_LOGOUT` `elseif`, double `ErrorLog:Log`, `ErrorLog` non-string error guard, and `Utils.SafeGetNum`/`SafeCall` secret-value crashes.
+  - Fix `TestHarness` `SuiteSettings` false-FAIL when a module is toggled off, `Analytics.lua` `modules:loaded` / `errors:session`, `RotationLists.lua` `C_SpellBook.IsSpellKnown` + `TA.Compat.GetSpellInfo`, and `Harvester` `< Prev`/`Next >` UI refresh.
+- [ ] **W7.2 Live Screenshot & Core UI/UX Polish (All 5 Flavors):**
+  - Fix **Background Opacity** floor/sync (raise readable floor from `0.15` to `0.50` / default `0.85` and sync Settings drawer opacity so the main window never goes invisible while the drawer stays solid dark).
+  - Fix **drawer-on-drawer collision**: suppress `ToonAgeDrawer` (Guide Tracker) whenever `TASettingsDrawer` opens, and anchor `ToonAgeDrawer`'s edge toggle outside the drawer with corrected chevron direction + tooltip.
+  - Fix **Settings Drawer** text wrapping & collisions: fix truncated `QUEST AUTOMATION` toggle labels on Classic, dynamically measure `ncNote` & footer `note` (stop collision with `"Run setup wizard"` and bottom clipping), preserve scroll on toggle (`preserveScroll = true`), use dedicated `"settings"` pool key, deduplicate the 7 repeated module toggles, gate individual `COMBAT`/`GEAR` rows, add `Reduced Motion`, `Visible Tabs` (retire dead `OpenOptionsFrame`), and `repairFromGuild` toggles, hide `Accent theme pack` in Classic, hide `GUIDE ADDONS` on Forever, and pool `AddonBridge:DrawReport` + `ContextAction:DrawKeybindRow`.
+  - Fix **Tab Bar & Theme Cohesion**: clamp `btn.label` right edge when scaled down (stop label bleed at 12+ tabs), add `Legacy` tab icon (`TAB_GLYPH`), add tab hover tooltips, standardize `Theme.lua` `glass.rim` (`shell_rim`/`sheet_rim`), fix Classic `_glassFrost` `FrameLevel`, theme `Layout.lua` (`StyleButton`, `SectionHeader`, `Divider`, `CapBar`, `CharacterSidebar`) & `ShowQuickStart`/`Self-test` button, fix `L:CapBar` / `L:DataRow` / `L:ProfessionGearRow` wrapping & `TOPRIGHT` anchoring, and replace hardcoded `"Fonts\\FRIZQT__.TTF"` with `STANDARD_TEXT_FONT`.
+- [ ] **W7.3 WoW Forever (`16001`) Fixes:**
+  - Fix `MageSuggest` `OnUpdate` dying on hidden frame (reload/login/empty combat) and stop showing an empty black 64×76 box when `C_AssistedCombat` is `nil`.
+  - Fix `Forever/Gear.lua` Wave 6 `TA.GearAdvice` lookup (vendor tooltip dedup) and `FullInfo(link)` OH weapon + held-item enchant check.
+  - Fix `SessionCheck:Summary()` missing `self._loginSnap or` (6s `Now` tab reset), `Pins.lua` unfiltered `UNIT_SPELLCAST_SUCCEEDED` secret hazard, `GearAdvice` class/DW/2H/`sameAs` checks, `LootWatch` `|cnIQ...:` link parsing, and `Modules/Automation/RestOptimizer.lua` 8× rate (`0.00625/hr`) + false quest-XP copy.
+  - Fix `Character.lua` school-specific Spell Power/Crit (`2..7` max instead of Arcane-only), `Talents.lua` Warlock 11-col headers + 18px scroll drift + `whyBar`/`MountDetailDock` wrapping, `Legacy.lua` dock wrapping, `Restock.lua` Mage-only reagent class filter, and `CastLog.lua` stale beta/Lv-20 warning + instant-cast active time.
+- [ ] **W7.4 TBC Anniversary (`20506`) & Classic Era (`11509`) Fixes:**
+  - Fix `TBC/Gear.lua` symmetric `adjGaps` scoring (score both equipped & candidate against `adjGaps`), add `ITEM_MOD_DAMAGE_PER_SECOND_SHORT` & `ITEM_MOD_FERAL_ATTACK_POWER_SHORT` weights + stop Healer SP double-count, fix Druid Polearms / DW / Relic checks & 1H-vs-2H `worstSlot`, and drop unneeded `Heirlooms` card on TBC (`0.0` leaks on all 12 tabs!).
+  - Fix `TBC/StatCaps.lua` 4× Expertise bug + polluted `GetExpertiseRatingPerPoint()` + parry cap (`20`/`56`), and update TBC 2.4.3 racials (`+5 Expertise` / `+1% Crit`) in `TBCRaces.lua` / `WeaponSkill.lua` / `RaceAdvisor.lua`.
+  - Fix `TBC/AutoEquip.lua` (guard 2H on slot 17, enforce class/DW/minLevel/proc checks, stop ilvl-vs-score mixing) and `AutoQuest.lua` (`QUEST_GREETING` complete-only active check + stop ilvl-vs-score mixing + pool `Render()`).
+  - Fix Classic Era `RotationBoard` for Lv 1–19 (default class leveling spec or clear `"Choose a specialization / talent tree"` note), `Vanilla/Gear.lua` 2H/DW/Relic/Weapon DPS checks, `Vanilla/StatCaps.lua` level-appropriate display + `/ta role` override, `Data/Vanilla/VanillaStats.lua` `tier = "secondary"` key for `SkillScan`, and `PetFoods.lua` required-level ladder.
+- [ ] **W7.5 Mists of Pandaria Classic (`50504`) Fixes:**
+  - Implement `InitDrawerMode` / `UpdateDrawer` in `Mists/QuestTracker.lua` so the default Unified HUD Guide Tracker drawer renders live steps instead of a blank box!
+  - Fix `Mists/Character.lua` & `Mists/Gear.lua` for unchosen/initial spec IDs (e.g. `1448` Lv 21 Hunter showing `Intellect` as Primary — fall back to class primary stat `Agility` and show clean spec-unlock message on `Rotation`).
+  - Fix `Mists/QuestTracker.lua` `type="quest"` auto-advance (`IsReadyForTurnIn`), Horde faction check in `AutoSelectGuide`, `autoRewardPick = false` honor + combat-safe `CloseQuest`/`WatchFrame`, `ShouldShowStep` class filtering on Wandering Isle, and `_stepRing` vs `x` close button collision.
+  - Fix `Mists/CoordResolver.lua` step-aware cache key (stop `"questID:0"` collision), `Mists/Arrow.lua` subzone `coordMap` bug + `coord=nil` `CoordResolver` fallback (49 steps), `Mists/Gear.lua` `claimedBags` `_` vs `:` mismatch + `SP`/`DPS` weights + `"Equipped Gear"` header placement + Shield/Weapon/Ring2 checks, `Mists/AutoEquip` scale mixing, `Mists/Character.lua` healer/caster/hunter stat APIs, and `FactionTracker` Exalted `0/999` full bar.
+- [ ] **W7.6 Retail — Midnight (`12.1.7` / `120107`) Hardening:**
+  - Bump `ToonAge_Mainline.toc` `## Interface: 120107, 120105`.
+  - Replace all 6 raw removed global item calls (`AutoEquip`, `QuestRewardAdvisor`, `GearSets`, `QuestTracker`, `AltQuickStart`) with `C_Item.*` / `TA.Compat.*`.
+  - Fix inverted `NavHud.lua` secret guard (`tonumber(rawPx)` crash), `AntTrail` secret guards + compass sign, `CoordResolver` `nil`-key crash + `GetMapPosFromWorldPos` arg order, `Arrow`/`NavHud` `coord=nil` bypass (490+ Midnight steps), `PullPlanner` combat/instance/secret guards, and `CombatRecorder`/`CombatState`/`Gear` secret checks.
+  - Fix `Gear.lua` & `Rotation.lua` direct `self:Render` stacking pooled buttons (route through `TA:QueueUIRefresh` / `ReleasePane`), `Gear.lua` Target Scouter `ilvlBox` overlap & sidebar `hint` overlap, `Weekly.lua` `AddTask` & Vault ilvl, `GuideContextMenu` `ownerRegion.id` & `addon:ToonAge:` hover regex, `TalentsPvP` Class Tree / PvP Talent APIs, `WorldQuests` sidebar title/reward overlap, `Delves` card overflow, and `Heirlooms` secure button pooling & scroll clipping.
+
+### Part 5 — Wave 8: Deep Retail Legacy Tab Migration, CI Guardrails & `main` Sync (Post-Wave 7)
+- [ ] **W8.1 Permanent Regression Guardrails (`Tools/test_audit_invariants.py` + CI):** Add automated checks failing CI on unregistered `TA:GetModule("...")` names, bare removed Retail 12.x globals (`GetItemInfo*`/`GetDetailedItemLevelInfo`), missing `Media\*` asset paths, unread `Settings.lua` keys, sparse `ipairs(GetProfessions)` loops, Blizzard-frame `SetScript` taint, and optional `luacheck` shadowed-local lint.
+- [ ] **W8.2 Harvester Wave 9/10 API Probe:** Add a 1-click probe in `Modules/Infrastructure/Harvester.lua` checking `C_TransmogCollection`, `C_MountJournal`, `C_AuctionHouse`, `C_DamageMeter`, and `GetNumSavedInstances`/`GetSavedInstanceInfo` on live Forever `1.60.1` to settle `UNVERIFIED` blockers before implementation.
+- [ ] **W8.3 Migrate Remaining 7 Legacy Retail Tabs onto `Core/Layout.lua`:** Convert `Character`, `Guide`, `Gear`, `Talents`, `Rotation`, `Delves`, `Weekly`, and `Pets` off raw `CreateFrame` onto pooled Modern Azeroth `TA.Layout` (`0.0` leaks across all 10 Retail tabs + unified theme + central secret-string protection).
+- [ ] **W8.4 Mists & Retail Content Polish:** Add Mists `CutsceneSkip`/`AutoMount` Settings toggles & Guide tab switcher; fix `Mists/GatherTracker` mob-loot filter & skinning tracking; fix Retail `DungeonGuide` unknown-instance popup in Midnight dungeons; evaluate trimming ~1.2 MB unused `Data/Retail/Midnight/professions/*.lua`.
+- [ ] **W8.5 Owner-Approved Orphan Cleanup & `main` Branch Sync:** Review and `git rm` unwired files (`Modules/Infrastructure/VersionCheck.lua`, `Tools/test_version_check.py`, `Tools/Update-ToonAge.bat`, `Tools/Send-ToonAge-Test.bat`, `ToonAge_Wrath.toc`, `ToonAge_Cata.toc`, `Data/TBC/StatWeights.lua`, `Data/Mists/Guides/TAG_Exiles_Reach.lua`, `Modules/Character/ProfessionBatch.lua`, `Modules/Harvest/Domains/TalentTrees.lua`, `Modules/Infrastructure/BlockWatch.lua`, `Modules/Mists/Settings.lua`), then merge `antigravity/sprint2-public-polish` -> `test` -> `main` on owner approval so `origin/main` reflects all 87+ Forever files and Waves 1–8.
+
+### Part 6 — Wave 9: High-ROI Quick-Win Elevators (Forever + Retail)
+*Verified against `c71f7d9` crawl (excluding 11 features already shipped on `antigravity/sprint2-public-polish`).*
+
+- [ ] **W9.1 `/simc`-Style Character Export (`#3`):** Add `/ta simc` and Gear-tab Export button outputting gear/talents/stats/bags into `ToonAgeCopyWindow` (bridge to MythicSim / Raidbots / Timesaver.gg; Forever + Retail).
+- [ ] **W9.2 Transmog `"Can I learn this?"` Tooltip Line (`#10`):** Add lightweight `C_TransmogCollection` appearance-known status line to `GearAdvice` (Forever) and `TooltipScorer` (Retail); coexist with CanIMogIt.
+- [ ] **W9.3 Forever Instance Lockout Tracker (`#43`):** Surface `GetNumSavedInstances` / `GetSavedInstanceInfo` raid/dungeon lockouts and reset timers in `Now` & `Character` (supports Barrow Deeps 10, Hyjal Summit 20, Onyxia 40).
+- [ ] **W9.4 Wire Safe Automation Modules to Forever (`#39`):** Wire flavor-neutral `VendorAssist` (`C_Container`) and `AutoQuest` (and `AutoMount` if `W8.2` confirms `C_MountJournal`) into `ToonAge_Camelot.toc` with zero `Data/Retail` dependencies.
+- [ ] **W9.5 Forever Target Inspect (`#16`):** Port `CanInspect` / `NotifyInspect` / `INSPECT_READY` target gear inspection from Retail `Gear.lua` into `Modules/Forever/Gear.lua` with full secret-value degradation.
+- [ ] **W9.6 Forever Consumables & Pawn String Import (`#19`, `#21`):** Add sourced `Data/Forever/Consumables.lua` (elixirs, food, oils, potions, First Aid poultices, campsite stacking rules per Rubric `G`) and `Pawn:v1:` custom stat-weight import in `Settings`.
+
+### Part 7 — Wave 10: Flagship Expansion Builds (Forever-Primary)
+*Scoped by owner calls: Coexist on Combined Bags (`BagTriage` + Blizzard Combine Bags / Bagnon), Coexist on Damage Meter (`CastLog` + Details!/Blizzard meter), Coexist on Boss Mods/Collections/External Sims, Skip Party Guide Sync & Forever Achievements/Housing.*
+
+- [ ] **W10.1 Forever Leveling Guides (`#7` — Scope A First):** Port `QuestTracker` onto `ToonAge_Camelot.toc` (building on already-shipped `Arrow` + `MapPins`) and author verified leveling routes for Forever-exclusive zones (Hyjal, Riverglades, Shen'dralas, Dalaran, Zephras Isle) + Lv 25–60 path first, then expand 1–25 Classic routes. Coexist with Questie for map markers.
+- [ ] **W10.2 Leveling BiS Per Slot & Hunt Tracker (`#1`):** Build harvested `Data/Forever/BiS.lua` (extending `RareGearQuests.lua`) showing top 1–3 slot upgrades by class/spec/level with source and active hunt tracking + drop toast.
+- [ ] **W10.3 Forever Raid & Dungeon Boss Strats (`#18`):** Port display-only `DungeonGuide` + `Data/Forever/Dungeons.lua` (Barrow Deeps 10, Hyjal Summit 20, Onyxia 40, Classic 5-mans); coexist with DBM/BigWigs.
+- [ ] **W10.4 Cross-Character Inventory, Bank & Gold Lookup (`#17` + `#25`):** Extend account-wide SavedVariables store with per-character bag/bank/gold/currency snapshots searchable from `AltTracker` across Forever + Retail (without replacing Blizzard's bag window), plus custom checklist tasks.
+- [ ] **W10.5 Standalone Gold / AH Scanner & Craft Profit (`#11`, `#12`):** Build `C_AuctionHouse` scan, tooltip market prices, shopping lists, and per-recipe craft cost/profit + skill-up leveling routes inside `Professions` (pending `W8.2` probe; coexist with TSM).
+- [ ] **W10.6 Sim-Verified Rotation Conditions, Trinket Rankings & Mounts (`#2`, `#4`, `#14`):** Author open-world `when`-conditions for Forever specs (verified against `wowsims/forever`/`simc-forever`, display-only in restricted content), trinket rankings, and `C_MountJournal` mount collection tracker (pending `W8.2` probe).
 
 ---
 
