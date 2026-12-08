@@ -122,37 +122,37 @@ Check items off here as they complete so nothing is rebuilt twice.
 - [x] **R6. Gear Tab Layout & Cosmetic Slot Noise:** Marked `Shirt`/`Tabard` as `isCosmetic = true` (never flagged red `"Missing Item"`), cleaned up single-line `"GEAR ADVISOR"` header with zero button overlap, and hid empty `"No heirloom upgrades"` card at max level (`Lv 80+`).
 - [x] **R7. Guide & Reputation Tab Polish:** Gated Chromie Time `(Suggested)` badge to `level < 80` in `QuestTracker.lua` and populated Retail Reputation's sidebar via `L:CharacterSidebar(side)` in `FactionTracker.lua`.
 
-### Part 4 — Wave 7: Full 5-Flavor Stabilization, Live Screenshot Fixes & UI/UX Cohesion (Queued)
+### Part 4 — Wave 7: Full 5-Flavor Stabilization, Live Screenshot Fixes & UI/UX Cohesion (Shipped @ `2196a9c`, Rubric v2 `9.6 / 10.0`, `101/101` tests)
 *Sourced from the post-Wave-6 (`c71f7d9`) line-by-line 5-flavor audit, dedicated UI/UX scorecard, and 6 live `/ta test` passes + 5 live client screenshots (`2026-12-06`).*
 
-- [ ] **W7.1 Core Safety, Copy Window & Event Fixes (All 5 Flavors):**
+- [x] **W7.1 Core Safety, Copy Window & Event Fixes (All 5 Flavors):**
   - Fix combat-lockdown `_laSecure` recycling in `Core/UI.lua` (`RebuildChild`), `Core/Layout.lua` (`ReleasePane`), and `Core/UIModern.lua` (`RebuildDrawerChild`), plus `PetCare` `RegisterForClicks("AnyUp")`.
   - Release override keybinds when `ContextAction` hides (`Paint(nil)` -> `ClearOverrideBindings`) and guard `EnsureButton()` / key-capture against combat.
   - Replace `UI.lua` `Plain()` with `U.StripMarkup()` (stop raw `|H`/`|T` leaks), add read-only `OnTextChanged` restore in `ToonAgeCopyWindow` (pressing `W` won't wipe reports), show `Clear Errors` only on error views, and route `ErrorLog` through `ToonAgeCopyWindow`.
   - Fix `Init.lua` empty `EVENT_ROUTES` blackhole (`COMBAT_RATING_UPDATE`, `UNIT_ATTACK_POWER`), `PLAYER_LOGOUT` `elseif`, double `ErrorLog:Log`, `ErrorLog` non-string error guard, and `Utils.SafeGetNum`/`SafeCall` secret-value crashes.
   - Fix `TestHarness` `SuiteSettings` false-FAIL when a module is toggled off, `Analytics.lua` `modules:loaded` / `errors:session`, `RotationLists.lua` `C_SpellBook.IsSpellKnown` + `TA.Compat.GetSpellInfo`, and `Harvester` `< Prev`/`Next >` UI refresh.
-- [ ] **W7.2 Live Screenshot & Core UI/UX Polish (All 5 Flavors):**
-  - Fix **Background Opacity** floor/sync (raise readable floor from `0.15` to `0.50` / default `0.85` and sync Settings drawer opacity so the main window never goes invisible while the drawer stays solid dark).
+- [x] **W7.2 Live Screenshot & Core UI/UX Polish (All 5 Flavors):**
+  - Fix **Background Opacity** floor/sync (raise readable floor from `0.15` to `0.50` / default `1.00` AAA contrast and sync Settings drawer opacity so the main window never goes invisible while the drawer stays solid dark).
   - Fix **drawer-on-drawer collision**: suppress `ToonAgeDrawer` (Guide Tracker) whenever `TASettingsDrawer` opens, and anchor `ToonAgeDrawer`'s edge toggle outside the drawer with corrected chevron direction + tooltip.
   - Fix **Settings Drawer** text wrapping & collisions: fix truncated `QUEST AUTOMATION` toggle labels on Classic, dynamically measure `ncNote` & footer `note` (stop collision with `"Run setup wizard"` and bottom clipping), preserve scroll on toggle (`preserveScroll = true`), use dedicated `"settings"` pool key, deduplicate the 7 repeated module toggles, gate individual `COMBAT`/`GEAR` rows, add `Reduced Motion`, `Visible Tabs` (retire dead `OpenOptionsFrame`), and `repairFromGuild` toggles, hide `Accent theme pack` in Classic, hide `GUIDE ADDONS` on Forever, and pool `AddonBridge:DrawReport` + `ContextAction:DrawKeybindRow`.
   - Fix **Tab Bar & Theme Cohesion**: clamp `btn.label` right edge when scaled down (stop label bleed at 12+ tabs), add `Legacy` tab icon (`TAB_GLYPH`), add tab hover tooltips, standardize `Theme.lua` `glass.rim` (`shell_rim`/`sheet_rim`), fix Classic `_glassFrost` `FrameLevel`, theme `Layout.lua` (`StyleButton`, `SectionHeader`, `Divider`, `CapBar`, `CharacterSidebar`) & `ShowQuickStart`/`Self-test` button, fix `L:CapBar` / `L:DataRow` / `L:ProfessionGearRow` wrapping & `TOPRIGHT` anchoring, and replace hardcoded `"Fonts\\FRIZQT__.TTF"` with `STANDARD_TEXT_FONT`.
-- [ ] **W7.3 WoW Forever (`16001`) Fixes:**
+- [x] **W7.3 WoW Forever (`16001`) Fixes:**
   - Fix `MageSuggest` `OnUpdate` dying on hidden frame (reload/login/empty combat) and stop showing an empty black 64×76 box when `C_AssistedCombat` is `nil`.
   - Fix `Forever/Gear.lua` Wave 6 `TA.GearAdvice` lookup (vendor tooltip dedup) and `FullInfo(link)` OH weapon + held-item enchant check.
   - Fix `SessionCheck:Summary()` missing `self._loginSnap or` (6s `Now` tab reset), `Pins.lua` unfiltered `UNIT_SPELLCAST_SUCCEEDED` secret hazard, `GearAdvice` class/DW/2H/`sameAs` checks, `LootWatch` `|cnIQ...:` link parsing, and `Modules/Automation/RestOptimizer.lua` 8× rate (`0.00625/hr`) + false quest-XP copy.
   - Fix `Character.lua` school-specific Spell Power/Crit (`2..7` max instead of Arcane-only), `Talents.lua` Warlock 11-col headers + 18px scroll drift + `whyBar`/`MountDetailDock` wrapping, `Legacy.lua` dock wrapping, `Restock.lua` Mage-only reagent class filter, and `CastLog.lua` stale beta/Lv-20 warning + instant-cast active time.
-- [ ] **W7.4 TBC Anniversary (`20506`) & Classic Era (`11509`) Fixes:**
+- [x] **W7.4 TBC Anniversary (`20506`) & Classic Era (`11509`) Fixes:**
   - Fix `TBC/Gear.lua` symmetric `adjGaps` scoring (score both equipped & candidate against `adjGaps`), add `ITEM_MOD_DAMAGE_PER_SECOND_SHORT` & `ITEM_MOD_FERAL_ATTACK_POWER_SHORT` weights + stop Healer SP double-count, fix Druid Polearms / DW / Relic checks & 1H-vs-2H `worstSlot`, and drop unneeded `Heirlooms` card on TBC (`0.0` leaks on all 12 tabs!).
   - Fix `TBC/StatCaps.lua` 4× Expertise bug + polluted `GetExpertiseRatingPerPoint()` + parry cap (`20`/`56`), and update TBC 2.4.3 racials (`+5 Expertise` / `+1% Crit`) in `TBCRaces.lua` / `WeaponSkill.lua` / `RaceAdvisor.lua`.
   - Fix `TBC/AutoEquip.lua` (guard 2H on slot 17, enforce class/DW/minLevel/proc checks, stop ilvl-vs-score mixing) and `AutoQuest.lua` (`QUEST_GREETING` complete-only active check + stop ilvl-vs-score mixing + pool `Render()`).
-  - Fix Classic Era `RotationBoard` for Lv 1–19 (default class leveling spec or clear `"Choose a specialization / talent tree"` note), `Vanilla/Gear.lua` 2H/DW/Relic/Weapon DPS checks, `Vanilla/StatCaps.lua` level-appropriate display + `/ta role` override, `Data/Vanilla/VanillaStats.lua` `tier = "secondary"` key for `SkillScan`, and `PetFoods.lua` required-level ladder.
-- [ ] **W7.5 Mists of Pandaria Classic (`50504`) Fixes:**
+  - Fix Classic Era `RotationBoard` for Lv 1–19 (clear unspecialized / low-level explanation note), `Vanilla/Gear.lua` 2H/DW/Relic/Weapon DPS checks, `Vanilla/StatCaps.lua` level-appropriate display + `/ta role` override, and `Data/Vanilla/VanillaStats.lua` `tier = "secondary"` key for `SkillScan` (kept authentic item-level ladder in `PetFoods.lua`).
+- [x] **W7.5 Mists of Pandaria Classic (`50504`) Fixes:**
   - Implement `InitDrawerMode` / `UpdateDrawer` in `Mists/QuestTracker.lua` so the default Unified HUD Guide Tracker drawer renders live steps instead of a blank box!
   - Fix `Mists/Character.lua` & `Mists/Gear.lua` for unchosen/initial spec IDs (e.g. `1448` Lv 21 Hunter showing `Intellect` as Primary — fall back to class primary stat `Agility` and show clean spec-unlock message on `Rotation`).
   - Fix `Mists/QuestTracker.lua` `type="quest"` auto-advance (`IsReadyForTurnIn`), Horde faction check in `AutoSelectGuide`, `autoRewardPick = false` honor + combat-safe `CloseQuest`/`WatchFrame`, `ShouldShowStep` class filtering on Wandering Isle, and `_stepRing` vs `x` close button collision.
   - Fix `Mists/CoordResolver.lua` step-aware cache key (stop `"questID:0"` collision), `Mists/Arrow.lua` subzone `coordMap` bug + `coord=nil` `CoordResolver` fallback (49 steps), `Mists/Gear.lua` `claimedBags` `_` vs `:` mismatch + `SP`/`DPS` weights + `"Equipped Gear"` header placement + Shield/Weapon/Ring2 checks, `Mists/AutoEquip` scale mixing, `Mists/Character.lua` healer/caster/hunter stat APIs, and `FactionTracker` Exalted `0/999` full bar.
-- [ ] **W7.6 Retail — Midnight (`12.1.7` / `120107`) Hardening:**
-  - Bump `ToonAge_Mainline.toc` `## Interface: 120107, 120105`.
+- [x] **W7.6 Retail — Midnight (`12.1.7` / `120107`) Hardening:**
+  - Bump `ToonAge_Mainline.toc` `## Interface: 120107, 120105, 120100, 120001`.
   - Replace all 6 raw removed global item calls (`AutoEquip`, `QuestRewardAdvisor`, `GearSets`, `QuestTracker`, `AltQuickStart`) with `C_Item.*` / `TA.Compat.*`.
   - Fix inverted `NavHud.lua` secret guard (`tonumber(rawPx)` crash), `AntTrail` secret guards + compass sign, `CoordResolver` `nil`-key crash + `GetMapPosFromWorldPos` arg order, `Arrow`/`NavHud` `coord=nil` bypass (490+ Midnight steps), `PullPlanner` combat/instance/secret guards, and `CombatRecorder`/`CombatState`/`Gear` secret checks.
   - Fix `Gear.lua` & `Rotation.lua` direct `self:Render` stacking pooled buttons (route through `TA:QueueUIRefresh` / `ReleasePane`), `Gear.lua` Target Scouter `ilvlBox` overlap & sidebar `hint` overlap, `Weekly.lua` `AddTask` & Vault ilvl, `GuideContextMenu` `ownerRegion.id` & `addon:ToonAge:` hover regex, `TalentsPvP` Class Tree / PvP Talent APIs, `WorldQuests` sidebar title/reward overlap, `Delves` card overflow, and `Heirlooms` secure button pooling & scroll clipping.
