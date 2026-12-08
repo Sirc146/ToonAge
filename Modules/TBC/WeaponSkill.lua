@@ -196,18 +196,22 @@ function M:Render(content, side)
         "A new weapon type starts at 1 and has to be levelled from scratch. Picking up "
         .. "an upgrade in a weapon class you have never used is a real, temporary DPS loss.")
     y = L:Bullet(content, y,
-        "Racial bonuses stack on top of the cap, so a Human with swords or an Orc with "
-        .. "axes reaches a lower effective hit requirement than anyone else can.")
+        "In TBC 2.4.3, racial weapon traits (Human Swords/Maces, Orc Axes) grant +5 Expertise "
+        .. "(-1.25% boss dodge) rather than raising weapon skill above the cap.")
 
     local m = TA.Data.RaceMechanics[raceToken]
-    if m and m.weaponSkill then
+    if m and (m.expertise or m.rangedCrit or m.weaponSkill) then
         y = L:Spacer(y, 4)
+        local map = m.expertise or m.rangedCrit or m.weaponSkill
         local names = {}
-        for skillName in pairs(m.weaponSkill) do names[#names + 1] = skillName end
+        for skillName in pairs(map) do names[#names + 1] = skillName end
         table.sort(names)
+        local effect = m.expertise and "grants +5 Expertise (-1.25% boss dodge)."
+            or (m.rangedCrit and "grants +1% ranged critical strike chance."
+                or "lowers the hit percentage you need to reach.")
         y = L:Paragraph(content, y, string.format(
-            "|cFF4AFF7AYour race favours:|r %s (%s). Using one of these lowers the hit "
-            .. "percentage you need to reach.", table.concat(names, ", "), m.source),
+            "|cFF4AFF7AYour race favours:|r %s (%s). Using one of these %s",
+            table.concat(names, ", "), m.source, effect),
             { color = L.C_SUCCESS })
     end
 

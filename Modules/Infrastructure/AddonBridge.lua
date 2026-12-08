@@ -293,29 +293,52 @@ function B:DrawReport(content, y, width, frames)
     frames = frames or {}
     y = y or 0
     width = width or 200
-    local function keep(obj)
-        if obj then frames[#frames + 1] = obj end
+    content._abRegions = content._abRegions or { FS = {}, Tex = {} }
+    local function Acquire(kind, layer)
+        local list = content._abRegions[kind]
+        local r = table.remove(list)
+        if r then
+            if r.ClearAllPoints then r:ClearAllPoints() end
+            if r.Show then r:Show() end
+        else
+            if kind == "FS" then
+                r = content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+            elseif content.CreateTexture then
+                r = content:CreateTexture(nil, layer or "ARTWORK")
+            end
+        end
+        if r then
+            r._releasePool = list
+            frames[#frames + 1] = r
+        end
+        return r
     end
-    local hdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local isModern = TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
+    local accent = isModern and TA.Theme.active.accent and TA.Theme.active.accent.primary
+    local hdr = Acquire("FS", "OVERLAY")
     if hdr then
         if hdr.SetFont and STANDARD_TEXT_FONT then
             pcall(hdr.SetFont, hdr, STANDARD_TEXT_FONT, 10, "OUTLINE")
         end
         if hdr.SetText then hdr:SetText("OTHER ADDONS") end
-        if hdr.SetTextColor then hdr:SetTextColor(0.55, 0.40, 0.08, 1) end
-        if hdr.SetPoint then hdr:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
-        keep(hdr)
-    end
-    if content.CreateTexture then
-        local line = content:CreateTexture(nil, "ARTWORK")
-        if line then
-            if line.SetHeight then line:SetHeight(1) end
-            if line.SetPoint then
-                line:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - 14)
-                line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y - 14)
+        if hdr.SetTextColor then
+            if isModern and type(accent) == "table" then
+                hdr:SetTextColor(accent[1], accent[2], accent[3], 1)
+            else
+                hdr:SetTextColor(0.55, 0.40, 0.08, 1)
             end
-            if line.SetColorTexture then line:SetColorTexture(0.40, 0.32, 0.08, 0.5) end
-            keep(line)
+        end
+        if hdr.SetPoint then hdr:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+    end
+    local line = Acquire("Tex", "ARTWORK")
+    if line then
+        if line.SetHeight then line:SetHeight(1) end
+        if line.SetPoint then
+            line:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - 14)
+            line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y - 14)
+        end
+        if line.SetColorTexture then
+            if isModern then line:SetColorTexture(1, 1, 1, 0.10) else line:SetColorTexture(0.40, 0.32, 0.08, 0.5) end
         end
     end
     y = y - 22
@@ -330,7 +353,7 @@ function B:DrawReport(content, y, width, frames)
         for i = 1, #rows do
             local row = rows[i]
             if type(row) == "table" then
-                local lbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                local lbl = Acquire("FS", "OVERLAY")
                 if lbl then
                     if lbl.SetFont and STANDARD_TEXT_FONT then
                         pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
@@ -347,10 +370,9 @@ function B:DrawReport(content, y, width, frames)
                             lbl:SetTextColor(0.55, 0.58, 0.64, 1)
                         end
                     end
-                    keep(lbl)
                 end
 
-                local val = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                local val = Acquire("FS", "OVERLAY")
                 if val then
                     if val.SetFont and STANDARD_TEXT_FONT then
                         pcall(val.SetFont, val, STANDARD_TEXT_FONT, 10, "")
@@ -361,7 +383,6 @@ function B:DrawReport(content, y, width, frames)
                     if val.SetText then
                         val:SetText(row.loaded and "|cFF46C86ALoaded|r" or "|cFF6E7682Not loaded|r")
                     end
-                    keep(val)
                 end
                 y = y - 18
             end
@@ -374,7 +395,7 @@ function B:DrawReport(content, y, width, frames)
     if not ok or type(lines) ~= "table" then return y end
     for i = 1, #lines do
         local text = tostring(lines[i] or "")
-        local lbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local lbl = Acquire("FS", "OVERLAY")
         local stepH = 16
         if lbl then
             if lbl.SetFont and STANDARD_TEXT_FONT then
@@ -389,7 +410,6 @@ function B:DrawReport(content, y, width, frames)
             local h = (lbl.GetStringHeight and lbl:GetStringHeight()) or 0
             local estLines = math.max(1, math.ceil(#text / math.max(20, math.floor(rowW / 5.5))))
             stepH = math.max(16, math.ceil(math.max(h, estLines * 13)) + 5)
-            keep(lbl)
         end
         y = y - stepH
     end

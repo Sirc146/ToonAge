@@ -698,6 +698,7 @@ local function EnsureDetailDock(parent)
         dock.links:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", 12, 10)
         dock.links:SetPoint("BOTTOMRIGHT", dock, "BOTTOMRIGHT", -12, 10)
         dock.links:SetJustifyH("LEFT")
+        if dock.links.SetWordWrap then dock.links:SetWordWrap(false) end
     else
         dock:SetParent(parent)
     end
@@ -725,7 +726,7 @@ function M:Render(content, side)
     if FC and FC.RenderSidebarPublic then
         pcall(FC.RenderSidebarPublic, FC, side)
     elseif L.CharacterSidebar then
-        L:CharacterSidebar(side)
+        pcall(L.CharacterSidebar, L, side)
     end
 
     local st = self:ReadState()

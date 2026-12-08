@@ -505,8 +505,8 @@ local function UpdateCooldowns(spellIDs)
         return
     end
     for _, spellID in ipairs(spellIDs) do
-        local cdInfo = C_Spell.GetSpellCooldown(spellID)
-        if cdInfo then
+        local okCd, cdInfo = pcall(C_Spell.GetSpellCooldown, spellID)
+        if okCd and cdInfo then
             -- Coerced on the way in, so every reader gets plain numbers.
             -- IsReady() adds these together; arithmetic on a secret throws.
             s.cooldowns[spellID] = {
@@ -627,7 +627,9 @@ local function UpdateGroup()
                 if pct < 20 then urgency = urgency + 50 end
                 if (100 - pct) > 15 and urgency > bestUrgency then
                     bestUrgency = urgency
-                    best = { name = UnitName(unit) or unit, unit = unit, pct = pct, role = role, urgency = urgency }
+                    local rawName = UnitName(unit)
+                    local safeName = (rawName and not U.IsSecret(rawName)) and rawName or unit
+                    best = { name = safeName, unit = unit, pct = pct, role = role, urgency = urgency }
                 end
             end
         end

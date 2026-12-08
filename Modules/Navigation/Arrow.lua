@@ -594,7 +594,7 @@ function Arrow:Tick(f)
             return
         end
 
-        if not step or not step.coord then
+        if not step then
             U.RevealWaypoint(f, true)
             HideArrowArt(f)
             f.distF:SetText("---")
@@ -623,12 +623,14 @@ function Arrow:Tick(f)
             if qTitle and qTitle ~= "" then label = qTitle end
         end
 
+        -- Resolve coordinates BEFORE checking step.coord so questID-only
+        -- steps (e.g. Midnight live POI / CoordResolver steps) still guide!
         coordMap, cx, cy = GetEffectiveCoord(step)
 
         -- Still nothing after trying the live quest-waypoint fallback — stub
         -- coords (map=0, x=0, y=0) must NOT be treated as a real waypoint, or
         -- the arrow would point at the map's top-left corner.
-        if coordMap == 0 and cx == 0 and cy == 0 then
+        if (not coordMap or coordMap == 0) and (not cx or cx == 0) and (not cy or cy == 0) then
             U.RevealWaypoint(f, true)
             HideArrowArt(f)
             f.distF:SetText("No Loc")
@@ -923,7 +925,10 @@ function Arrow:FindNearestFlightMaster(currentMap)
 
     local pos = C_Map.GetPlayerMapPosition(currentMap, "player")
     if not pos then return nil, nil, nil end
-    local px, py = pos:GetXY()
+    local rawPx, rawPy = pos:GetXY()
+    if U.IsSecret and (U.IsSecret(rawPx) or U.IsSecret(rawPy)) then return nil, nil, nil end
+    local px, py = tonumber(rawPx), tonumber(rawPy)
+    if not px or not py then return nil, nil, nil end
 
     local bestDist = math.huge
     local bestX, bestY, bestName = nil, nil, nil

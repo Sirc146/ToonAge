@@ -1189,8 +1189,8 @@ function M:Refresh()
         suggestion = M.Suggest(state, state.class == "MAGE" and M.Spells() or nil)
     end
 
-    -- Show the capsule whenever enabled (in combat it stays ready for Assisted Combat).
-    local show = (suggestion ~= nil) or InCombat()
+    -- Show the capsule only when there is an actual suggestion (never an empty black box).
+    local show = (suggestion ~= nil)
     self._wantShow = show and true or false
     if self._frame then
         self:ApplyTheme(classToken)
@@ -1391,6 +1391,15 @@ function M:CreateFrame()
         end
         if M:IsEnabled() then
             M._dirty = true
+            -- WoW does not fire OnUpdate on hidden frames; wake up via a throttled refresh when hidden.
+            if frame.IsShown and not frame:IsShown() then
+                local now = (type(GetTime) == "function" and GetTime()) or 0
+                if (now - (M._lastHiddenRefresh or 0)) >= UPDATE_INTERVAL or event == "PLAYER_REGEN_DISABLED" then
+                    M._lastHiddenRefresh = now
+                    M._dirty = nil
+                    pcall(M.Refresh, M)
+                end
+            end
         end
     end)
 

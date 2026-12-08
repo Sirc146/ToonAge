@@ -48,7 +48,8 @@ end
 --- @return number|nil, number|nil
 local function FindInBags(itemLink)
     if not itemLink then return nil, nil end
-    local targetID = GetItemInfoInstant(itemLink)
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local targetID = getInstant and getInstant(itemLink)
     if not targetID then return nil, nil end
 
     -- First pass: exact link match (catches enchant/gem differences)
@@ -161,7 +162,12 @@ function GS:EquipSet(name)
                 -- Pickup from bag, then place into equipment slot
                 if U.PickupContainerItem and U.PickupContainerItem(bag, slot) then
                     EquipCursorItem(slotID)
-                    equipped = equipped + 1
+                    if CursorHasItem and CursorHasItem() then
+                        ClearCursor()
+                        skipped = skipped + 1
+                    else
+                        equipped = equipped + 1
+                    end
                 else
                     skipped = skipped + 1
                 end

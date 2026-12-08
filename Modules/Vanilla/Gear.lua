@@ -76,7 +76,9 @@ local CLASS_MAX_ARMOR = {
     HUNTER = 3, SHAMAN = 3,
     WARRIOR = 4, PALADIN = 4,
 }
-local CLASS_SHIELDS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_SHIELDS    = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_DUAL_WIELD = { WARRIOR = true, ROGUE = true, HUNTER = true }
+local CLASS_RELIC_SUB  = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
 local CLASS_WEAPONS = {
     WARRIOR = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
     PALADIN = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
@@ -86,13 +88,14 @@ local CLASS_WEAPONS = {
     SHAMAN  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
     MAGE    = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
     WARLOCK = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
-    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
 }
 
 local function CanWear(classToken, level, equipLoc, itemSubType, classID, subClassID)
     if not classToken then return true end
     if classID == 4 and type(subClassID) == "number" then
         if subClassID == 6 then return CLASS_SHIELDS[classToken] == true end
+        if CLASS_RELIC_SUB[subClassID] then return CLASS_RELIC_SUB[subClassID] == classToken end
         if subClassID >= 1 and subClassID <= 4 and equipLoc ~= "INVTYPE_CLOAK" then
             local maxSub = CLASS_MAX_ARMOR[classToken] or 4
             if (classToken == "WARRIOR" or classToken == "PALADIN") and level < 40 then maxSub = 3 end
@@ -102,6 +105,7 @@ local function CanWear(classToken, level, equipLoc, itemSubType, classID, subCla
     elseif classID == 2 and type(itemSubType) == "string" then
         local allowed = CLASS_WEAPONS[classToken]
         if allowed and not allowed[itemSubType] then return false end
+        if equipLoc == "INVTYPE_WEAPONOFFHAND" and not CLASS_DUAL_WIELD[classToken] then return false end
     end
     return true
 end
@@ -126,12 +130,14 @@ function M:Render(content, side)
     -- Equipped slots + score cache for bag comparison
     local slotScores = {}
     local slotHidden = {}
+    local wearing2H = false
     local equippedRows = {}
     for _, s in ipairs(SLOTS) do
         local link = Try(GetInventoryItemLink, "player", s.id)
         local score = ScoreLink(link, rInfo.weights)
         slotScores[s.id] = score
         local _, _, _, ilvl, _, _, _, _, equipLoc = link and Try(GetItemInfo, link) or nil
+        if s.id == 16 and equipLoc == "INVTYPE_2HWEAPON" then wearing2H = true end
         if link and TA.TooltipScan and TA.TooltipScan.HasHiddenValue then
             local okH, hidden = pcall(TA.TooltipScan.HasHiddenValue, TA.TooltipScan, link, score, equipLoc)
             if okH and hidden then slotHidden[s.id] = true end
@@ -160,7 +166,12 @@ function M:Render(content, side)
                     if targets and (not reqLv or reqLv <= playerLv)
                         and CanWear(classToken, playerLv, equipLoc, itemSubType, classID, subClassID) then
                         local bagScore = ScoreLink(link, rInfo.weights)
-                        if bagScore > 0 then
+                        local bagHidden = false
+                        if TA.TooltipScan and TA.TooltipScan.HasHiddenValue then
+                            local okH, h = pcall(TA.TooltipScan.HasHiddenValue, TA.TooltipScan, link, bagScore, equipLoc)
+                            if okH and h then bagHidden = true end
+                        end
+                        if bagScore > 0 and not bagHidden then
                             local baseline
                             if equipLoc == "INVTYPE_2HWEAPON" then
                                 if not (slotHidden[16] or slotHidden[17]) then
@@ -168,7 +179,9 @@ function M:Render(content, side)
                                 end
                             else
                                 for _, sid in ipairs(targets) do
-                                    if not slotHidden[sid] then
+                                    local skipOH = (sid == 17) and (wearing2H
+                                        or (equipLoc == "INVTYPE_WEAPON" and classToken and not CLASS_DUAL_WIELD[classToken]))
+                                    if not skipOH and not slotHidden[sid] then
                                         local sc = slotScores[sid] or 0
                                         if baseline == nil or sc < baseline then baseline = sc end
                                     end

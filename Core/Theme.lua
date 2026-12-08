@@ -466,6 +466,8 @@ modernAzeroth.glass = {
     sheet_fill   = { 0.055, 0.082, 0.110, 0.86 }, -- #0E151C @ 0.86
     capsule_fill = { 0.094, 0.141, 0.180, 0.68 }, -- #18242E @ 0.68
     rim          = { 0.722, 0.776, 0.820, 0.50 }, -- #B8C6D1 @ 0.50
+    shell_rim    = { 0.722, 0.776, 0.820, 0.50 }, -- alias for shell border callers
+    sheet_rim    = { 0.722, 0.776, 0.820, 0.50 }, -- alias for sheet/drawer callers
     specular     = { 0.902, 0.910, 0.918, 0.40 }, -- #E6E8EA @ 0.40
     shadow       = { 0.000, 0.000, 0.000, 0.60 }, -- #000000 @ 0.60
     sheen_h      = 48,
@@ -585,6 +587,8 @@ local function ApplyPackToActive(self, packName, classToken)
 
     Sync(self.active.glass.shell_fill, pack.shell_fill)
     Sync(self.active.glass.rim, pack.rim)
+    if type(self.active.glass.shell_rim) == "table" then Sync(self.active.glass.shell_rim, pack.rim) end
+    if type(self.active.glass.sheet_rim) == "table" then Sync(self.active.glass.sheet_rim, pack.rim) end
     Sync(self.active.ui_frame_bg, pack.shell_fill)
     Sync(self.active.ui_frame_edge, pack.rim)
     Sync(self.active.ui_title_bg, pack.shell_fill)

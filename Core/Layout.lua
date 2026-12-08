@@ -54,8 +54,20 @@ L.STATUS.stat = L.C_STAT_BASE
 L.PAD  = 14   -- side padding
 L.RPAD = 8    -- between rows
 
-local FONT = "Fonts\\FRIZQT__.TTF"
+local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 local MONO = "Fonts\\ARIALN.TTF"
+
+local function IsModernSkin()
+    return TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
+end
+
+local function ActiveAccentRGB()
+    local a = TA.Theme and TA.Theme.active and TA.Theme.active.accent
+    if type(a) == "table" and type(a.primary) == "table" then
+        return a.primary[1], a.primary[2], a.primary[3]
+    end
+    return 0.40, 0.75, 1.00
+end
 
 -- ─── Text Helpers ───────────────────────────────────────────────────────────
 
@@ -184,10 +196,13 @@ function L:ReleasePane(pane)
     local used = pane and pane._laUsed
     if not used then return end
     local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown() or false
+    local kept = {}
     for i = #used, 1, -1 do
         local o = used[i]
         used[i] = nil
-        if not (o._laSecure and inCombat) then
+        if o._laSecure and inCombat then
+            kept[#kept + 1] = o
+        else
             o:Hide()
             o:ClearAllPoints()
             if o._laKind then
@@ -204,6 +219,7 @@ function L:ReleasePane(pane)
             end
         end
     end
+    for i = 1, #kept do used[i] = kept[i] end
 end
 
 --- Pool sizes, for /ta test and debugging.
@@ -319,7 +335,12 @@ function L:SectionHeader(parent, y, title, subtitle)
     line:SetHeight(1)
     line:SetPoint("TOPLEFT",  parent, "TOPLEFT",  L.PAD, y)
     line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -L.PAD, y)
-    line:SetColorTexture(0.30, 0.28, 0.22, 0.60)
+    if IsModernSkin() then
+        local d = TA.Theme.active.surface and TA.Theme.active.surface.divider
+        if d then line:SetColorTexture(d[1], d[2], d[3], 0.85) else line:SetColorTexture(1, 1, 1, 0.12) end
+    else
+        line:SetColorTexture(0.30, 0.28, 0.22, 0.60)
+    end
 
     return y - 10
 end
@@ -367,6 +388,9 @@ function L:DataRow(parent, y, opts)
     row.label:SetWidth(labelW)
     if row.label.SetWordWrap then row.label:SetWordWrap(true) end
     row.label:SetJustifyH("LEFT")
+    row.label:SetHeight(200)
+    local lblH = math.max(14, math.ceil((row.label:GetStringHeight() or 14) + 2))
+    row.label:SetHeight(lblH)
 
     row.value:ClearAllPoints()
     row.value:SetPoint("TOPLEFT", row, "TOPLEFT", w - VALUE_W - EDGE, -2)
@@ -374,19 +398,22 @@ function L:DataRow(parent, y, opts)
     if row.value.SetWordWrap then row.value:SetWordWrap(false) end
 
     if hasNote then
+        local noteTop = -(lblH + 3)
         StyleText(row.note, { text = opts.note, size = 9, color = opts.noteColor or L.C_DIM })
         row.note:ClearAllPoints()
-        row.note:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -16)
+        row.note:SetPoint("TOPLEFT", row, "TOPLEFT", 0, noteTop)
         row.note:SetWidth(w)
         if row.note.SetWordWrap then row.note:SetWordWrap(true) end
         row.note:SetJustifyH("LEFT")
         row.note:SetHeight(200)
-        local noteH = math.max(12, math.floor((row.note:GetStringHeight() or 12) + 2))
+        local noteH = math.max(12, math.ceil((row.note:GetStringHeight() or 12) + 2))
         row.note:SetHeight(noteH)
-        height = math.max(height, 18 + noteH)
+        height = math.max(height, lblH + 5 + noteH)
         row:SetHeight(height)
         row.note:Show()
     else
+        height = math.max(height, lblH + 4)
+        row:SetHeight(height)
         row.note:SetText("")
         row.note:Hide()
     end
@@ -423,8 +450,20 @@ function L:CapBar(parent, y, opts)
     local status = opts.capped and "good" or (opts.urgent and "bad" or "warn")
     StyleText(card.right, { text = opts.value, size = 11, flags = "OUTLINE",
                             color = status, justify = "RIGHT" })
+    local rightW = math.min(math.floor(w * 0.55), 220)
+    if card.right.GetStringWidth then
+        local mw = card.right:GetStringWidth()
+        if type(mw) == "number" and mw > 0 then
+            rightW = math.max(70, math.min(math.floor(w * 0.60), math.ceil(mw + 12)))
+        end
+    end
+    card.title:SetWidth(math.max(40, w - rightW - 8))
+    if card.title.SetWordWrap then card.title:SetWordWrap(false) end
+    -- Left-anchored fixed box (avoids Forever TOPRIGHT blank-text quirk)
     card.right:ClearAllPoints()
-    card.right:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 0)
+    card.right:SetPoint("TOPLEFT", card, "TOPLEFT", w - rightW, 0)
+    card.right:SetWidth(rightW)
+    if card.right.SetWordWrap then card.right:SetWordWrap(false) end
 
     -- Track
     local track = card.track
@@ -432,7 +471,11 @@ function L:CapBar(parent, y, opts)
     track:SetSize(w, BAR_H)
     track:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -16)
     if TA._ApplyBackdrop then
-        TA._ApplyBackdrop(track, 0.10, 0.09, 0.08, 1.00, 0.28, 0.26, 0.22, 1.00)
+        if IsModernSkin() then
+            TA._ApplyBackdrop(track, 0.08, 0.11, 0.15, 0.96, 1.00, 1.00, 1.00, 0.12)
+        else
+            TA._ApplyBackdrop(track, 0.10, 0.09, 0.08, 1.00, 0.28, 0.26, 0.22, 1.00)
+        end
     end
 
     local pct = 0
@@ -474,10 +517,15 @@ function L:CapBar(parent, y, opts)
     card.note:ClearAllPoints()
     card.note:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -33)
     card.note:SetWidth(w)
-    card.note:SetHeight(0)
+    if card.note.SetWordWrap then card.note:SetWordWrap(true) end
+    card.note:SetHeight(400)
+    local noteH = (opts.note and opts.note ~= "") and math.max(12, math.ceil((card.note:GetStringHeight() or 12) + 2)) or 0
+    card.note:SetHeight(noteH)
+    local finalH = math.max(ROW_H, 34 + noteH)
+    card:SetHeight(finalH)
 
     RowTooltip(card, opts.label, opts.tooltip)
-    return y - ROW_H - L.RPAD
+    return y - finalH - L.RPAD
 end
 
 --- The shared maximum a group of stat bars is drawn against.
@@ -877,6 +925,7 @@ function L:ProfessionGearRow(parent, y, opts)
         extra:Hide()
     end
 
+    local maxColH = ROW_H
     for i, slot in ipairs(slots) do
         local col = row.cols[i]
         if not col then
@@ -895,21 +944,34 @@ function L:ProfessionGearRow(parent, y, opts)
         col.label:ClearAllPoints()
         col.label:SetPoint("TOPLEFT", col, "TOPLEFT", 0, 0)
         col.label:SetWidth(colW)
-        col.label:SetHeight(0)
+        col.label:SetHeight(14)
 
         local eqColor = slot.empty and L.C_DIM or L.C_PRIMARY
         StyleText(col.equipped, { text = slot.equipped or "", size = 10, color = eqColor })
         col.equipped:ClearAllPoints()
         col.equipped:SetPoint("TOPLEFT", col, "TOPLEFT", 0, -14)
         col.equipped:SetWidth(colW)
-        col.equipped:SetHeight(0)
+        if col.equipped.SetWordWrap then col.equipped:SetWordWrap(true) end
+        col.equipped:SetHeight(120)
+        local rawEqH = col.equipped.GetStringHeight and col.equipped:GetStringHeight()
+        local eqH = math.max(14, math.ceil((type(rawEqH) == "number" and rawEqH or 14) + 2))
+        col.equipped:SetHeight(eqH)
 
+        local sugY = -(16 + eqH)
         StyleText(col.suggest, { text = slot.suggestion or "", size = 10, color = L.C_PRIMARY })
         col.suggest:ClearAllPoints()
-        col.suggest:SetPoint("TOPLEFT", col, "TOPLEFT", 0, -30)
+        col.suggest:SetPoint("TOPLEFT", col, "TOPLEFT", 0, sugY)
         col.suggest:SetWidth(colW)
-        col.suggest:SetHeight(0)
+        if col.suggest.SetWordWrap then col.suggest:SetWordWrap(true) end
+        col.suggest:SetHeight(120)
+        local rawSugH = col.suggest.GetStringHeight and col.suggest:GetStringHeight()
+        local sugH = (slot.suggestion and slot.suggestion ~= "") and math.max(14, math.ceil((type(rawSugH) == "number" and rawSugH or 14) + 2)) or 0
+        col.suggest:SetHeight(sugH)
         col.suggest._text = slot.suggestion
+
+        local colH = math.max(ROW_H, 18 + eqH + sugH)
+        if colH > maxColH then maxColH = colH end
+        col:SetHeight(colH)
 
         col._equip = slot.equip
         col._why = slot.why
@@ -938,7 +1000,8 @@ function L:ProfessionGearRow(parent, y, opts)
         end
     end
 
-    return y - ROW_H - L.RPAD, row
+    row:SetHeight(maxColH)
+    return y - maxColH - L.RPAD, row
 end
 
 --- A stat bar split into the pieces that make it up.
@@ -1105,7 +1168,12 @@ function L:Divider(parent, y)
     line:SetHeight(1)
     line:SetPoint("TOPLEFT",  parent, "TOPLEFT",  L.PAD, y)
     line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -L.PAD, y)
-    line:SetColorTexture(0.25, 0.23, 0.20, 0.50)
+    if IsModernSkin() then
+        local d = TA.Theme.active.surface and TA.Theme.active.surface.divider
+        if d then line:SetColorTexture(d[1], d[2], d[3], 0.70) else line:SetColorTexture(1, 1, 1, 0.10) end
+    else
+        line:SetColorTexture(0.25, 0.23, 0.20, 0.50)
+    end
     return y - 8
 end
 
@@ -1170,6 +1238,7 @@ local function SharedSidebarHolder()
             pcall(fade.SetGradient, fade, "VERTICAL",
                 CreateColor(0.05, 0.05, 0.06, 0),
                 CreateColor(0.05, 0.05, 0.06, 0.95))
+            m._fade = fade
         end
         h.model = m
     end
@@ -1205,6 +1274,13 @@ function L:CharacterSidebar(side)
     local model = h.model
     if model then
         model:Show()
+        if model._fade and CreateColor then
+            local sb = (IsModernSkin() and TA.Theme.active.surface and TA.Theme.active.surface.sidebar)
+                or { 0.05, 0.05, 0.06 }
+            pcall(model._fade.SetGradient, model._fade, "VERTICAL",
+                CreateColor(sb[1], sb[2], sb[3], 0),
+                CreateColor(sb[1], sb[2], sb[3], 0.95))
+        end
         pcall(model.SetUnit, model, "player")
         pcall(model.SetAnimation, model, 0)
         pcall(model.SetCamDistanceScale, model, 1.10)
@@ -1248,7 +1324,7 @@ function L:CharacterSidebar(side)
         local slotTag = (counted and counted > 0) and string.format("  |cFF555049(%d)|r", counted) or ""
         rows[#rows + 1] = { string.format("Item level %d%s", math.floor(ilvl), slotTag), 10, 0.55, 0.45, 0.75 }
     end
-    if role and role ~= "" then
+    if role and role ~= "" and tostring(role):upper() ~= "NONE" then
         local prettyRole = role:sub(1, 1):upper() .. role:sub(2):lower()
         rows[#rows + 1] = { "Role: " .. prettyRole, 9, 0.50, 0.47, 0.42 }
     end
@@ -1310,6 +1386,7 @@ function TA._ApplyBackdrop(frame, br, bg, bb, ba, er, eg, eb, ea)
 end
 
 local function StyleButton(btn, lbl, active, hover, danger, gold)
+    local modern = IsModernSkin()
     if danger then
         -- Same red as a danger action (L.C_DANGER text, dark red fill).
         if hover then
@@ -1320,8 +1397,16 @@ local function StyleButton(btn, lbl, active, hover, danger, gold)
             lbl:SetTextColor(L.C_DANGER[1], L.C_DANGER[2], L.C_DANGER[3], 1)
         end
     elseif gold then
-        -- Gilder gold (#E8B35A) for the one primary action on a tab.
-        if hover then
+        if modern then
+            local ar, ag, ab = ActiveAccentRGB()
+            if hover then
+                TA._ApplyBackdrop(btn, ar * 0.28, ag * 0.28, ab * 0.28, 0.96, ar, ag, ab, 1)
+                lbl:SetTextColor(0.98, 0.99, 1.00, 1)
+            else
+                TA._ApplyBackdrop(btn, ar * 0.18, ag * 0.18, ab * 0.18, 0.94, ar, ag, ab, 0.85)
+                lbl:SetTextColor(0.96, 0.97, 0.98, 1)
+            end
+        elseif hover then
             TA._ApplyBackdrop(btn, 0.22, 0.16, 0.06, 1, 0.910, 0.702, 0.353, 1)
             lbl:SetTextColor(0.98, 0.94, 0.84, 1)
         else
@@ -1329,14 +1414,31 @@ local function StyleButton(btn, lbl, active, hover, danger, gold)
             lbl:SetTextColor(0.910, 0.702, 0.353, 1)
         end
     elseif active then
-        TA._ApplyBackdrop(btn, 0.16, 0.13, 0.02, 1, 1.00, 0.82, 0.00, 1)
-        lbl:SetTextColor(1, 0.82, 0, 1)
+        if modern then
+            local ar, ag, ab = ActiveAccentRGB()
+            TA._ApplyBackdrop(btn, ar * 0.20, ag * 0.20, ab * 0.20, 0.95, ar, ag, ab, 0.95)
+            lbl:SetTextColor(ar, ag, ab, 1)
+        else
+            TA._ApplyBackdrop(btn, 0.16, 0.13, 0.02, 1, 1.00, 0.82, 0.00, 1)
+            lbl:SetTextColor(1, 0.82, 0, 1)
+        end
     elseif hover then
-        TA._ApplyBackdrop(btn, 0.13, 0.11, 0.08, 1, 0.60, 0.52, 0.30, 1)
-        lbl:SetTextColor(0.92, 0.90, 0.87, 1)
+        if modern then
+            local ar, ag, ab = ActiveAccentRGB()
+            TA._ApplyBackdrop(btn, 0.11, 0.15, 0.20, 0.96, ar, ag, ab, 0.55)
+            lbl:SetTextColor(0.96, 0.97, 0.98, 1)
+        else
+            TA._ApplyBackdrop(btn, 0.13, 0.11, 0.08, 1, 0.60, 0.52, 0.30, 1)
+            lbl:SetTextColor(0.92, 0.90, 0.87, 1)
+        end
     else
-        TA._ApplyBackdrop(btn, 0.08, 0.07, 0.06, 1, 0.30, 0.28, 0.24, 1)
-        lbl:SetTextColor(0.78, 0.74, 0.68, 1)
+        if modern then
+            TA._ApplyBackdrop(btn, 0.07, 0.09, 0.12, 0.95, 1.00, 1.00, 1.00, 0.14)
+            lbl:SetTextColor(0.84, 0.86, 0.89, 1)
+        else
+            TA._ApplyBackdrop(btn, 0.08, 0.07, 0.06, 1, 0.30, 0.28, 0.24, 1)
+            lbl:SetTextColor(0.78, 0.74, 0.68, 1)
+        end
     end
 end
 

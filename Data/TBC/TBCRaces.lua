@@ -67,9 +67,12 @@ TA.Data.SubTypeToSkill = {
 
 -- ─── MECHANICAL (drives calculations) ────────────────────────────────────────
 
+-- TBC 2.4.3 mechanics: Human Sword/Mace and Orc Axe grant +5 Expertise
+-- (reducing target dodge by 1.25%, NOT lowering the melee hit cap), while
+-- Dwarf Gun and Troll Bow/Throwing grant +1% Crit with those weapon types.
 TA.Data.RaceMechanics = {
     Human = {
-        weaponSkill = {
+        expertise = {
             ["Swords"]            = 5,
             ["Two-Handed Swords"] = 5,
             ["Maces"]             = 5,
@@ -78,18 +81,18 @@ TA.Data.RaceMechanics = {
         source = "Sword Specialization, Mace Specialization",
     },
     Orc = {
-        weaponSkill = {
+        expertise = {
             ["Axes"]            = 5,
             ["Two-Handed Axes"] = 5,
         },
         source = "Axe Specialization",
     },
     Dwarf = {
-        weaponSkill = { ["Guns"] = 5 },
+        rangedCrit = { ["Guns"] = 1 },
         source = "Gun Specialization",
     },
     Troll = {
-        weaponSkill = { ["Bows"] = 5, ["Thrown"] = 5 },
+        rangedCrit = { ["Bows"] = 1, ["Thrown"] = 1 },
         source = "Bow Specialization, Throwing Specialization",
     },
     Draenei = {
@@ -125,37 +128,37 @@ TA.Data.RaceTraits = {
     Human = {
         name = "Human",
         traits = {
-            { n = "Sword Specialization", d = "+5 skill with one- and two-handed swords", combat = true },
-            { n = "Mace Specialization",  d = "+5 skill with one- and two-handed maces",  combat = true },
+            { n = "Sword Specialization", d = "+5 Expertise with one- and two-handed swords (-1.25% boss dodge)", combat = true },
+            { n = "Mace Specialization",  d = "+5 Expertise with one- and two-handed maces (-1.25% boss dodge)",  combat = true },
             { n = "The Human Spirit",     d = "+5% Spirit — more out-of-combat and Five Second Rule regen" },
             { n = "Perception",           d = "Active: large stealth-detection boost for 20s" },
             { n = "Diplomacy",            d = "+10% reputation gain" },
         },
-        advice = "Two weapon-skill lines is the widest melee coverage of any race. "
-              .. "Using a sword or mace effectively lowers your hit cap by 1%, which "
-              .. "is 15.77 rating at 70 you can spend elsewhere.",
+        advice = "Two weapon-expertise lines give Humans the widest melee coverage. "
+              .. "+5 Expertise with swords or maces saves ~20 expertise rating at 70 "
+              .. "and is already counted in your character sheet's Expertise stat.",
     },
     Orc = {
         name = "Orc",
         traits = {
-            { n = "Axe Specialization", d = "+5 skill with one- and two-handed axes", combat = true },
+            { n = "Axe Specialization", d = "+5 Expertise with one- and two-handed axes (-1.25% boss dodge)", combat = true },
             { n = "Blood Fury",         d = "Active: large attack power (or spell damage) burst", combat = true },
             { n = "Hardiness",          d = "Reduced chance to be affected by stun effects" },
             { n = "Command",            d = "+5% damage from your pets (Hunter, Warlock)", combat = true },
         },
-        advice = "Axes lower your effective hit cap by 1% when your axe skill is capped. "
+        advice = "Axes grant +5 Expertise (~20 expertise rating saved at 70 toward the 26 dodge cap). "
               .. "Blood Fury is a free damage cooldown — bind it.",
     },
     Dwarf = {
         name = "Dwarf",
         traits = {
-            { n = "Gun Specialization", d = "+5 skill with guns", combat = true },
+            { n = "Gun Specialization", d = "+1% ranged critical strike chance with guns", combat = true },
             { n = "Stoneform",          d = "Active: removes bleed, poison and disease; +armour", combat = true },
             { n = "Frost Resistance",   d = "Bonus frost resistance" },
             { n = "Find Treasure",      d = "Shows nearby chests on the minimap" },
         },
-        advice = "Gun Specialization only matters if you actually use a gun — for a "
-              .. "Hunter that is a real ranged-hit saving, for anyone else it is cosmetic.",
+        advice = "Gun Specialization grants +1% crit when using a gun (~22 crit rating at 70); "
+              .. "for non-gun classes Stoneform is the standout survival cooldown.",
     },
     NightElf = {
         name = "Night Elf",
@@ -217,14 +220,14 @@ TA.Data.RaceTraits = {
     Troll = {
         name = "Troll",
         traits = {
-            { n = "Bow Specialization",      d = "+5 skill with bows", combat = true },
-            { n = "Throwing Specialization", d = "+5 skill with thrown weapons", combat = true },
+            { n = "Bow Specialization",      d = "+1% critical strike chance with bows", combat = true },
+            { n = "Throwing Specialization", d = "+1% critical strike chance with thrown weapons", combat = true },
             { n = "Berserking",              d = "Active: haste burst, stronger at low health", combat = true },
             { n = "Beast Slaying",           d = "+5% damage to Beasts", combat = true },
             { n = "Regeneration",            d = "Improved health regeneration, partly active in combat" },
         },
         advice = "Berserking is a haste cooldown available to every spec — it is the "
-              .. "reason Trolls are picked, far more than the bow skill.",
+              .. "reason Trolls are picked, alongside +1% crit with bows for Hunters.",
     },
     BloodElf = {
         name = "Blood Elf",

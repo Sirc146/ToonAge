@@ -242,7 +242,8 @@ end
 function NavHud:Tick()
     if not self.frame or not self.frame:IsShown() then return end
 
-    local bearing = GetPlayerFacing()
+    local rawBearing = GetPlayerFacing and GetPlayerFacing()
+    local bearing = (rawBearing and not (U.IsSecret and U.IsSecret(rawBearing)) and tonumber(rawBearing)) or nil
     if not bearing then
         -- Fallback: try to infer from Arrow module's last known facing
         local Arrow = TA:GetModule("Arrow")
@@ -278,19 +279,23 @@ function NavHud:Tick()
         if pos then
             local rawPx, rawPy = pos:GetXY()
             local sec = U.IsSecret and (U.IsSecret(rawPx) or U.IsSecret(rawPy))
-            local px = not sec and U.SafeNum and U.SafeNum(rawPx) or tonumber(rawPx)
-            local py = not sec and U.SafeNum and U.SafeNum(rawPy) or tonumber(rawPy)
-            if px and py and not sec then
-                if showCoords then
-                    self.frame.coordText:SetFormattedText("%.2f, %.2f", px * 100, py * 100)
-                end
-                if GetSetting("showPins") then
-                    self:UpdatePins(px, py, bearing, currentMap)
+            if sec then
+                self:HideAllPins()
+            else
+                local px = (U.SafeNum and U.SafeNum(rawPx)) or tonumber(rawPx)
+                local py = (U.SafeNum and U.SafeNum(rawPy)) or tonumber(rawPy)
+                if px and py then
+                    if showCoords then
+                        self.frame.coordText:SetFormattedText("%.2f, %.2f", px * 100, py * 100)
+                    end
+                    if GetSetting("showPins") then
+                        self:UpdatePins(px, py, bearing, currentMap)
+                    else
+                        self:HideAllPins()
+                    end
                 else
                     self:HideAllPins()
                 end
-            else
-                self:HideAllPins()
             end
         end
     end
@@ -325,11 +330,11 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
         if not step then break end  -- stop scanning (real break)
 
         repeat  -- continue wrapper
-            if not step.coord then break end
             if step.type == "text" then break end
             if step.noArrow then break end
 
-            -- Get effective coord (falls back to Blizzard waypoint data)
+            -- Get effective coord (falls back to Blizzard waypoint / CoordResolver data
+            -- even when step.coord is absent, e.g. Midnight questID-only steps)
             local coordMap, cx, cy = 0, 0, 0
             if Arrow and Arrow.GetEffectiveCoord then
                 coordMap, cx, cy = Arrow.GetEffectiveCoord(step)
@@ -337,7 +342,8 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
                 coordMap, cx, cy = step.coord.map or 0, step.coord.x, step.coord.y
             end
 
-            if coordMap == 0 and cx == 0 and cy == 0 then break end
+            if (not coordMap or coordMap == 0) and (not cx or cx == 0) and (not cy or cy == 0) then break end
+            if not cx or not cy then break end
 
             -- Zone check: skip pins from other zones
             if coordMap ~= 0 and coordMap ~= currentMap then break end
@@ -352,11 +358,12 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
             local dy = cy - playerY
             local dist = math.sqrt(dx * dx + dy * dy)
 
-            -- Angle from player to target (world space)
+            -- Angle from player to target (world space, clockwise from North)
             local angle = math.atan2(dx, -dy)  -- same convention as Arrow.lua
 
-            -- Rotate by player bearing so "ahead" is always up
-            local screenAngle = angle - bearing
+            -- Rotate by player bearing (CCW from North) so "ahead" is always up,
+            -- matching the cardinal labels (fs.rad + bearing).
+            local screenAngle = angle + bearing
 
             -- Scale distance into HUD radius. Normalize using a sensible max range.
             -- At max zoom (0), minimap covers ~500 yards. Use 0.15 as max normalized
@@ -467,9 +474,11 @@ function NavHud:Show()
     self.frame:Show()
     self:ApplySettings()
 
-    -- Force rotate minimap on (restore on hide)
-    self._prevRotate = GetCVar("rotateMinimap")
-    SetCVar("rotateMinimap", "1")
+    -- Force rotate minimap on (restore on hide; skip in combat lockdown)
+    if not (InCombatLockdown and InCombatLockdown()) then
+        self._prevRotate = GetCVar("rotateMinimap")
+        SetCVar("rotateMinimap", "1")
+    end
 
     -- Start ticker if not running
     if not self.ticker then
@@ -485,11 +494,11 @@ function NavHud:Show()
     TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA NavHud]|r Shown. Type |cFFFFD100/ta hud|r to hide.")
 end
 
-function NavHud:Hide()
+function NavHud:Hide(temporary)
     if self.frame then self.frame:Hide() end
 
-    -- Restore rotateMinimap CVar
-    if self._prevRotate then
+    -- Restore rotateMinimap CVar (skip in combat lockdown)
+    if self._prevRotate and not (InCombatLockdown and InCombatLockdown()) then
         SetCVar("rotateMinimap", self._prevRotate)
         self._prevRotate = nil
     end
@@ -500,7 +509,7 @@ function NavHud:Hide()
         self.ticker = nil
     end
 
-    if TA.charDB then
+    if not temporary and TA.charDB then
         TA.charDB.navhud = TA.charDB.navhud or {}
         TA.charDB.navhud.visible = false
     end
@@ -541,7 +550,7 @@ function NavHud:OnEvent(event, ...)
     if event == "UNIT_ENTERED_VEHICLE" or event == "PET_BATTLE_OPENING_START" or event == "ENCOUNTER_START" then
         if self.frame and self.frame:IsShown() then
             self._hiddenByEvent = true
-            self:Hide()
+            self:Hide(true)
         end
     elseif event == "UNIT_EXITED_VEHICLE" or event == "PET_BATTLE_OVER" or event == "ENCOUNTER_END" then
         if self._hiddenByEvent then

@@ -184,39 +184,51 @@ local function BestSlotForItem(itemLink, equipLoc, newIlvl)
         if ohLink then return nil end
     end
 
-    -- Stat-weight scoring via Gear module if available
-    local GearMod = TA:GetModule("Gear")
-    local useScoring = (GearMod and GearMod.CalculateItemScore)
+    -- Off-hand guard: never equip into slot 17 while wearing a 2H weapon in slot 16.
+    local mhLink = GetInventoryItemLink("player", INVSLOT_MAINHAND)
+    local wearing2H = false
+    if mhLink then
+        local _, _, _, _, _, _, _, _, mhLoc = GetItemInfo(mhLink)
+        wearing2H = (mhLoc == "INVTYPE_2HWEAPON" or mhLoc == "INVTYPE_RANGED" or mhLoc == "INVTYPE_RANGEDRIGHT")
+    end
 
-    local newScore = newIlvl  -- fallback to ilvl
-    if useScoring then
+    -- Stat-weight scoring via Gear module if available. Never compare raw ilvl
+    -- against stat-weight scores in the same slot evaluation.
+    local GearMod = TA:GetModule("Gear")
+    local hasScorer = (GearMod and type(GearMod.CalculateItemScore) == "function")
+    local newStatScore
+    if hasScorer then
         local ok, s = pcall(GearMod.CalculateItemScore, itemLink)
-        if ok and type(s) == "number" and s > 0 then newScore = s end
+        if ok and type(s) == "number" and s > 0 then newStatScore = s end
     end
 
     -- For slots with two candidates (rings, trinkets, weapons), pick the
     -- slot where the new item is the biggest upgrade.
     local bestSlot, bestCurrentScore = nil, math.huge
     for _, slotID in ipairs(candidates) do
-        local curLink = GetInventoryItemLink("player", slotID)
-        local curScore = 0
-        if curLink then
-            if useScoring then
-                local ok, s = pcall(GearMod.CalculateItemScore, curLink)
-                if ok and type(s) == "number" and s > 0 then
-                    curScore = s
-                else
-                    curScore = EquippedIlvl(slotID)
-                end
+        if not (slotID == INVSLOT_OFFHAND and wearing2H) then
+            local curLink = GetInventoryItemLink("player", slotID)
+            local newMetric, curMetric
+            if not curLink then
+                newMetric, curMetric = newStatScore or newIlvl, 0
             else
-                curScore = EquippedIlvl(slotID)
+                local curStatScore
+                if hasScorer then
+                    local ok, s = pcall(GearMod.CalculateItemScore, curLink)
+                    if ok and type(s) == "number" and s > 0 then curStatScore = s end
+                end
+                if newStatScore and curStatScore then
+                    newMetric, curMetric = newStatScore, curStatScore
+                elseif not hasScorer then
+                    newMetric, curMetric = newIlvl, EquippedIlvl(slotID)
+                end
             end
-        end
 
-        -- Only equip if new item scores HIGHER than what's in the slot
-        if newScore > curScore and curScore < bestCurrentScore then
-            bestCurrentScore = curScore
-            bestSlot = slotID
+            -- Only equip if new item scores HIGHER on the same metric
+            if newMetric and curMetric and newMetric > curMetric and curMetric < bestCurrentScore then
+                bestCurrentScore = curMetric
+                bestSlot = slotID
+            end
         end
     end
 

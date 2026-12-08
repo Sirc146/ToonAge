@@ -57,16 +57,21 @@ function M.Collect()
     }
     local role = (U and U.InferRole) and U.InferRole() or "MELEE"
     local lv = (type(UnitLevel) == "function" and tonumber(Try(UnitLevel, "player"))) or 1
-    local mhSkill = MainHandSkill() or (lv * 5)
-    local has305 = mhSkill >= C.weaponSkillSweet
-    local def = DefenseTotal() or (lv * 5)
+    local isEndgame = (lv >= 60)
+    local levelSkillCap = lv * 5
+    local mhSkill = MainHandSkill() or levelSkillCap
+    local has305 = isEndgame and (mhSkill >= C.weaponSkillSweet)
+    local def = DefenseTotal() or levelSkillCap
     local meleeHit = MeleeHitPct()
     local spellHit = SpellHitPct()
+    local targetLabel = isEndgame and "Lv 63 raid boss" or string.format("Level %d leveling", lv)
 
     if role == "HEALER" then
         return {
             role = role,
-            targetName = "Lv 63 raid boss",
+            level = lv,
+            isEndgame = isEndgame,
+            targetName = targetLabel,
             noCaps = true,
             caps = {},
             weaponSkill = mhSkill,
@@ -75,7 +80,7 @@ function M.Collect()
 
     local caps = {}
     if role == "MELEE" or role == "TANK" then
-        local target = has305 and C.meleeHitAt305 or C.meleeHitAt300
+        local target = isEndgame and (has305 and C.meleeHitAt305 or C.meleeHitAt300) or 5
         local need = math.max(0, target - meleeHit)
         caps.meleeHit = {
             label = "Melee Hit",
@@ -84,31 +89,36 @@ function M.Collect()
             needed = need,
             capped = need <= 0.01,
             unit = "pct",
-            note = has305
-                and string.format("Weapon skill %d >= 305: yellow hit cap drops to 6%%.", mhSkill)
-                or string.format("Weapon skill %d < 305: 9%% hit cap (reaches 6%% at 305 skill).", mhSkill),
+            note = not isEndgame
+                and string.format("Level %d vs same-level mobs: 5%% hit cap (Lv 60 raid bosses need 9%%, or 6%% at 305 skill).", lv)
+                or (has305
+                    and string.format("Weapon skill %d >= 305: yellow hit cap drops to 6%%.", mhSkill)
+                    or string.format("Weapon skill %d < 305: 9%% hit cap (reaches 6%% at 305 skill).", mhSkill)),
         }
-        local wsNeed = math.max(0, C.weaponSkillSweet - mhSkill)
+        local wsTarget = isEndgame and C.weaponSkillSweet or levelSkillCap
+        local wsNeed = math.max(0, wsTarget - mhSkill)
         caps.weaponSkill = {
             label = "Weapon Skill",
             current = mhSkill,
-            target = C.weaponSkillSweet,
+            target = wsTarget,
             needed = wsNeed,
-            capped = mhSkill >= C.weaponSkillSweet,
+            capped = mhSkill >= wsTarget,
             unit = "points",
-            note = mhSkill >= C.weaponSkillNear
-                and "308+ skill: glancing blow penalty reduced to ~5%."
-                or (has305
-                    and "305+ sweet spot reached (6% hit cap, glancing penalty cut to ~15%)."
-                    or "305 skill cuts glancing penalty (~35% -> ~15%) and saves 3% hit."),
+            note = not isEndgame
+                and string.format("Keep weapon skill near %d (5 x your level) to avoid extra misses while leveling.", levelSkillCap)
+                or (mhSkill >= C.weaponSkillNear
+                    and "308+ skill: glancing blow penalty reduced to ~5%."
+                    or (has305
+                        and "305+ sweet spot reached (6% hit cap, glancing penalty cut to ~15%)."
+                        or "305 skill cuts glancing penalty (~35% -> ~15%) and saves 3% hit.")),
         }
     end
 
     if role == "RANGED" then
         local rBase, rMod = Try(UnitRangedAttack, "player")
         local rangedSkill = (tonumber(rBase) or 0) + (tonumber(rMod) or 0)
-        local rangedHas305 = (rangedSkill >= C.weaponSkillSweet)
-        local target = rangedHas305 and C.rangedHitAt305 or C.rangedHitAt300
+        local rangedHas305 = isEndgame and (rangedSkill >= C.weaponSkillSweet)
+        local target = isEndgame and (rangedHas305 and C.rangedHitAt305 or C.rangedHitAt300) or 5
         local need = math.max(0, target - meleeHit)
         caps.meleeHit = {
             label = "Ranged Hit",
@@ -117,14 +127,16 @@ function M.Collect()
             needed = need,
             capped = need <= 0.01,
             unit = "pct",
-            note = rangedHas305
-                and "305+ ranged weapon skill (Troll Bow / Dwarf Gun): 6% hit cap vs Lv 63 boss."
-                or "Base 300 ranged skill: 9% hit cap vs Lv 63 raid boss.",
+            note = not isEndgame
+                and string.format("Level %d vs same-level mobs: 5%% hit cap (Lv 60 raid bosses need 9%%, or 6%% with +5 Bow/Gun).", lv)
+                or (rangedHas305
+                    and "305+ ranged weapon skill (Troll Bow / Dwarf Gun): 6% hit cap vs Lv 63 boss."
+                    or "Base 300 ranged skill: 9% hit cap vs Lv 63 raid boss."),
         }
     end
 
     if role == "CASTER" then
-        local target = C.spellHitBoss
+        local target = isEndgame and C.spellHitBoss or 3
         local need = math.max(0, target - spellHit)
         caps.spellHit = {
             label = "Spell Hit",
@@ -133,12 +145,14 @@ function M.Collect()
             needed = need,
             capped = need <= 0.01,
             unit = "pct",
-            note = "16% spell hit caps Lv 63 raid bosses (1% always resists in Classic Era; talents like Elemental Precision count toward this).",
+            note = not isEndgame
+                and string.format("Level %d vs same-level mobs: 3%% spell hit cap (Lv 60 raid bosses require 16%%).", lv)
+                or "16% spell hit caps Lv 63 raid bosses (1% always resists in Classic Era; talents like Elemental Precision count toward this).",
         }
     end
 
     if role == "TANK" then
-        local target = C.defenseCap
+        local target = isEndgame and C.defenseCap or levelSkillCap
         local need = math.max(0, target - def)
         caps.defense = {
             label = "Defense",
@@ -147,13 +161,17 @@ function M.Collect()
             needed = need,
             capped = need <= 0,
             unit = "points",
-            note = "440 Defense (300 base + 140) grants crit immunity against Lv 63 raid bosses.",
+            note = not isEndgame
+                and string.format("Keep Defense trained near %d (5 x your level). Crit immunity (440) applies at Lv 60 raids.", levelSkillCap)
+                or "440 Defense (300 base + 140) grants crit immunity against Lv 63 raid bosses.",
         }
     end
 
     return {
         role = role,
-        targetName = "Lv 63 raid boss",
+        level = lv,
+        isEndgame = isEndgame,
+        targetName = targetLabel,
         noCaps = false,
         caps = caps,
         weaponSkill = mhSkill,
@@ -168,7 +186,13 @@ function M:Render(content, side)
     local data = M.Collect()
     local y = -8
     local modeLabel = (TA.ClassicModeLabel and TA.ClassicModeLabel()) or "Classic Era"
-    y = L:SectionHeader(content, y, "Stat Caps", modeLabel .. " · Lv 60 / Lv 63 raid boss")
+    local sub = data.isEndgame
+        and (modeLabel .. " · Lv 60 / Lv 63 raid boss")
+        or (modeLabel .. " · Level " .. tostring(data.level or 1) .. " (scales to raid caps at Lv 60)")
+    y = L:SectionHeader(content, y, "Stat Caps", sub)
+    if L.RoleButtons then
+        y = L:RoleButtons(content, y)
+    end
 
     if data.noCaps then
         y = L:Paragraph(content, y,
@@ -204,5 +228,19 @@ function M:Render(content, side)
 
     L:Finish(content, y)
 end
+
+M.SlashCommands = {
+    role = function(_, arg)
+        local VALID = { auto = "auto", melee = "MELEE", ranged = "RANGED", caster = "CASTER", healer = "HEALER", tank = "TANK" }
+        local pick = VALID[(arg or ""):lower():match("^%s*(%S*)") or ""]
+        if not pick then
+            TA:Print(TA.LOG.OUTPUT, nil, "Usage: /ta role auto|melee|ranged|caster|healer|tank")
+            return
+        end
+        if TA.charDB then TA.charDB.roleOverride = pick end
+        TA:Print(TA.LOG.OUTPUT, nil, "Role override set to: " .. pick)
+        if TA.Layout and TA.Layout.RefreshUI then TA.Layout:RefreshUI() end
+    end,
+}
 
 return M

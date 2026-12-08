@@ -24,6 +24,7 @@ TA.Data.ForeverReagents = {
         itemID = 17056,
         name = "Light Feather",
         defaultTarget = 20,
+        classes = { MAGE = true, PRIEST = true },
         source = "https://db.icy-veins.com/wow-forever/items/17056",
         uses = {
             { spellID = 1302508, name = "Study" },
@@ -36,6 +37,7 @@ TA.Data.ForeverReagents = {
         itemID = 17020,
         name = "Arcane Powder",
         defaultTarget = 20,
+        classes = { MAGE = true },
         source = "https://db.icy-veins.com/wow-forever/items/17020",
         uses = {
             { name = "Arcane Brilliance" },
@@ -45,6 +47,7 @@ TA.Data.ForeverReagents = {
         itemID = 17031,
         name = "Rune of Teleportation",
         defaultTarget = 10,
+        classes = { MAGE = true },
         source = "https://db.icy-veins.com/wow-forever/items/17031",
         uses = {
             { name = "Teleport" },
@@ -54,6 +57,7 @@ TA.Data.ForeverReagents = {
         itemID = 17032,
         name = "Rune of Portals",
         defaultTarget = 10,
+        classes = { MAGE = true },
         source = "https://db.icy-veins.com/wow-forever/items/17032",
         uses = {
             { name = "Portal" },

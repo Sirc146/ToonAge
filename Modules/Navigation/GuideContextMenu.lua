@@ -187,8 +187,9 @@ local function SetupMenuHooks()
 
     -- Hook the Objective Tracker quest context menu
     local function AddToonAgeButton(ownerRegion, rootDescription, contextData)
-        -- contextData contains questID for quest menus
-        local questID = contextData and contextData.questID
+        -- contextData contains questID for quest menus; fall back to ownerRegion.id / .questID
+        local questID = (contextData and contextData.questID)
+                     or (ownerRegion and (ownerRegion.questID or ownerRegion.id))
         if TA.debug then
             TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA GCM]|r AddToonAgeButton fired. questID=" .. tostring(questID))
         end
@@ -343,7 +344,8 @@ local function SetupHyperlinkHook()
     hooksecurefunc("SetItemRef", function(link, text, button, chatFrame)
         -- SetItemRef fires for every hyperlink click of any kind, and can
         -- be called with a nil link in some cases — always guard first.
-        if not link then return end
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
         -- Parse our custom hyperlink format: "addon:ToonAge:questID:guideID" (or legacy "toonage:...")
         local questIDStr, guideID = link:match("^addon:ToonAge:(%d+):(.+)$")
         if not questIDStr then
@@ -369,9 +371,13 @@ end
 local function SetupHyperlinkTooltip()
     -- Hook all chat frames for OnHyperlinkEnter/Leave
     local function OnHyperlinkEnter(chatFrame, link)
-        if not link then return end
-        local prefix, questIDStr, guideID = link:match("^(%a+):(%d+):(.+)$")
-        if prefix ~= HYPERLINK_PREFIX then return end
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
+        local questIDStr, guideID = link:match("^addon:ToonAge:(%d+):(.+)$")
+        if not questIDStr then
+            questIDStr, guideID = link:match("^toonage:(%d+):(.+)$")
+        end
+        if not questIDStr then return end
 
         local guide = guideID and TA.Guides and TA.Guides[guideID]
         local guideName = guide and guide.title or guideID
@@ -384,9 +390,9 @@ local function SetupHyperlinkTooltip()
     end
 
     local function OnHyperlinkLeave(chatFrame, link)
-        if not link then return end
-        local prefix = link:match("^(%a+):")
-        if prefix == HYPERLINK_PREFIX then
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
+        if link:match("^addon:ToonAge:") or link:match("^toonage:") then
             GameTooltip:Hide()
         end
     end

@@ -46,7 +46,7 @@ function PP:RefreshObjectiveTargets()
     end
 
     for _, obj in ipairs(objectives) do
-        if not obj.finished and obj.type == "monster" then
+        if not obj.finished and obj.type == "monster" and type(obj.text) == "string" then
             local name = obj.text:gsub("%d+/%d+%s*", ""):gsub(":%s*%d+/%d+", "")
             name = name:gsub("%s+slain$", ""):gsub("%s+killed$", ""):gsub("%s+defeated$", "")
             name = name:match("^%s*(.-)%s*$")
@@ -78,11 +78,13 @@ function PP:ScanAndCluster()
         local unit = "nameplate" .. i
         if UnitExists(unit) and not UnitIsDead(unit) and UnitCanAttack("player", unit) then
             local name = UnitName(unit)
-            local ok, lname = pcall(string.lower, name)
-            if ok and lname and self.objectiveCreatures[lname] then
-                local plate = C_NamePlate.GetNamePlateForUnit(unit)
-                if plate and not (plate.IsForbidden and plate:IsForbidden()) then
-                    table.insert(mobs, { unit = unit, name = name, plate = plate })
+            if name and not (U.IsSecret and U.IsSecret(name)) then
+                local ok, lname = pcall(string.lower, name)
+                if ok and lname and self.objectiveCreatures[lname] then
+                    local plate = C_NamePlate.GetNamePlateForUnit(unit)
+                    if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+                        table.insert(mobs, { unit = unit, name = name, plate = plate })
+                    end
                 end
             end
         end
@@ -110,12 +112,12 @@ function PP:ScanAndCluster()
             -- use frame distance as a proxy
             local plateA = mob.plate
             local ax, ay = plateA:GetCenter()
-            if ax and ay then
+            if ax and ay and not (U.IsSecret and (U.IsSecret(ax) or U.IsSecret(ay))) then
                 for j = i + 1, #mobs do
                     if not assigned[j] and #cluster < MAX_PULL_SIZE then
                         local plateB = mobs[j].plate
                         local bx, by = plateB:GetCenter()
-                        if bx and by then
+                        if bx and by and not (U.IsSecret and (U.IsSecret(bx) or U.IsSecret(by))) then
                             local screenDist = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
                             if screenDist < 200 then
                                 table.insert(cluster, mobs[j])
@@ -144,6 +146,11 @@ function PP:ShowClusterIndicators()
     -- Hide all existing indicators
     for _, ind in ipairs(self._indicators) do
         ind:Hide()
+    end
+
+    -- Never reparent onto protected nameplates during combat lockdown or inside instances.
+    if (InCombatLockdown and InCombatLockdown()) or (U.InInstance and U.InInstance()) then
+        return
     end
 
     for i, cluster in ipairs(self.clusters) do

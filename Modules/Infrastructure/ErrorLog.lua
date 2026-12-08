@@ -168,8 +168,12 @@ function EL:ShowCopyFrame()
         self.copyFrame = f
     end
 
-    -- Populate with current log
+    -- Route to unified Modern Azeroth Copy Window when available
     local text = self:FormatLog()
+    if TA.ShowCopyWindow then
+        TA:ShowCopyWindow("ToonAge Error Log", text)
+        return
+    end
     self.copyFrame.editBox:SetText(text)
     self.copyFrame.countLbl:SetText(self:GetCount() .. " errors")
     self.copyFrame:Show()
@@ -181,7 +185,7 @@ end
 -- Hooks into WoW's error handler to capture ToonAge-related errors specifically.
 
 local function IsOurError(msg)
-    if not msg then return false end
+    if type(msg) ~= "string" then return false end
     return msg:find("ToonAge") or msg:find("/ToonAge/") or msg:find("\\ToonAge\\") or msg:find("%[TA%]")
 end
 

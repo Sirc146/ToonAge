@@ -34,6 +34,17 @@ function B:Render(content, side)
     local aoe = RL.Resolve(nil, class, spec, level, "aoe")
     if (not st or st.empty) and (not aoe or aoe.empty) then
         y = RL.DrawList(content, y, L, { empty = true }, "Rotation")
+        local noSpec = (spec == nil or spec == "" or spec == "Initial")
+        if noSpec then
+            local hint = (TA.flavor == "mists")
+                and "No specialization chosen yet. Press N to choose a specialization (available from level 10) to see your spec rotation."
+                or "No specialization tree active yet. Spend talent points (available from level 10) to unlock your spec's leveling rotation."
+            y = L:Paragraph(content, y, hint, { color = L.C_SECONDARY })
+        elseif type(level) == "number" and level < 20 then
+            y = L:Paragraph(content, y,
+                string.format("Level %d starter band: use your trained core abilities while leveling; spec priorities unlock as you gain more spells.", level),
+                { color = L.C_SECONDARY })
+        end
     else
         if st and not st.empty then
             y = RL.DrawList(content, y, L, st, "Single Target")

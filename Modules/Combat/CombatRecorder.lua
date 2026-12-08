@@ -282,7 +282,7 @@ function R:OnEvent(event, ...)
         -- already counts SPELL_CAST_SUCCESS and this would count every cast twice.
         if self._hasCombatLog then return end
         local unit, _, spellID = ...
-        if unit ~= "player" or spellID == nil or isSecret(spellID) then return end
+        if unit == nil or isSecret(unit) or unit ~= "player" or spellID == nil or isSecret(spellID) then return end
         self:RecordCast(spellID, nil)
     elseif event == "PLAYER_REGEN_DISABLED" then
         self:OnCombatStart()

@@ -83,7 +83,15 @@ function Rotation:OnEvent(event, ...)
         self.currentRole = UnitGroupRolesAssigned("player") or "DAMAGER"
 
         if TA.UI and TA.UI.activeTab == "rotation" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh()
+            else
+                if TA.Layout and TA.Layout.ReleasePane then
+                    TA.Layout:ReleasePane(TA.UI.contentChild)
+                    TA.Layout:ReleasePane(TA.UI.sideChild)
+                end
+                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            end
         end
         if self.predictBar then self:UpdatePrediction() end
     end
@@ -102,7 +110,15 @@ function Rotation:OnEvent(event, ...)
             -- currentView but never refreshed the visible tab, so the old
             -- view stayed on screen until something else forced a rebuild.
             if TA.UI and TA.UI.activeTab == "rotation" then
-                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                if TA.QueueUIRefresh then
+                    TA:QueueUIRefresh()
+                else
+                    if TA.Layout and TA.Layout.ReleasePane then
+                        TA.Layout:ReleasePane(TA.UI.contentChild)
+                        TA.Layout:ReleasePane(TA.UI.sideChild)
+                    end
+                    self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                end
             end
             if self.predictBar then self:UpdatePrediction() end
         end
@@ -1090,7 +1106,8 @@ function Rotation:UpdatePrediction()
         if t and IsInGroup and IsInGroup() then
             local pct = math.floor(t.pct + 0.5)
             local col = (pct < 40 and "|cFFFF4444") or (pct < 70 and "|cFFFF9A1A") or "|cFF4AFF7A"
-            self.triageLabel:SetText(string.format("Heal: %s%s|r %s%d%%|r%s", col, t.name, col, pct,
+            local tName = (t.name and not (U.IsSecret and U.IsSecret(t.name))) and tostring(t.name) or (t.unit or "Ally")
+            self.triageLabel:SetText(string.format("Heal: %s%s|r %s%d%%|r%s", col, tName, col, pct,
                 t.role == "TANK" and " |cFF888780(tank)|r" or ""))
             self.triageLabel:Show()
         else

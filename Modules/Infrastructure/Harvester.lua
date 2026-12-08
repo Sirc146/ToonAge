@@ -1775,9 +1775,13 @@ function H:Render(content, side)
     if (self._pages or 1) > 1 then
         y = L:ButtonRow(content, y, {
             { label = "< Prev", onClick = function()
-                H:Export(H._section, math.max(1, (H._page or 1) - 1), H._scope) end },
+                H:Export(H._section, math.max(1, (H._page or 1) - 1), H._scope)
+                if TA.Layout and TA.Layout.RefreshUI then TA.Layout:RefreshUI() end
+            end },
             { label = "Next >", onClick = function()
-                H:Export(H._section, math.min(H._pages or 1, (H._page or 1) + 1), H._scope) end },
+                H:Export(H._section, math.min(H._pages or 1, (H._page or 1) + 1), H._scope)
+                if TA.Layout and TA.Layout.RefreshUI then TA.Layout:RefreshUI() end
+            end },
         }, { label = ("Page %d of %d:"):format(self._page or 1, self._pages or 1) })
     end
 

@@ -270,7 +270,9 @@ local function EvaluateItem(itemLink)
     if IsShiftKeyDown() then return end
     if InPvPInstance() then return end
 
-    local _, _, _, ilvl, _, _, _, _, equipLoc = GetItemInfo(itemLink)
+    local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not getItemInfo then return end
+    local itemName, _, _, ilvl, _, _, _, _, equipLoc = getItemInfo(itemLink)
     if ilvl then ilvl = EffectiveIlvl(itemLink) end
     if not ilvl then return end   -- level unknown on this client: skip, don't guess
     if not ilvl or ilvl == 0 then return end
@@ -313,7 +315,7 @@ local function EvaluateItem(itemLink)
         return
     end
 
-    local itemName = GetItemInfo(itemLink) or itemLink
+    itemName = itemName or itemLink
     TA:Raw(TA.LOG.OUTPUT, string.format(("|cFFFFD100[TA]|r Auto-equipped |cFF1EFF00%s|r (ilvl %d " .. ToonAge.Utils.Glyph("arrow") .. " slot %d)."),
         itemName, ilvl, targetSlot))
 end

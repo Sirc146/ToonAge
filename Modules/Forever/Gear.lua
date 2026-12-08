@@ -38,6 +38,10 @@ end
 
 local function Num(v)
     if v == nil then return nil end
+    if type(issecretvalue) == "function" then
+        local ok, sec = pcall(issecretvalue, v)
+        if ok and sec then return nil end
+    end
     return tonumber(tostring(v))
 end
 
@@ -998,31 +1002,40 @@ local function RenderStatPriority(content, y)
             { color = L.C_DIM })
         return y
     end
-    y = L:DataRow(content, y, {
-        label = specName,
-        value = "CONFLICT",
-        note = M._showConflictHelp and nil or "Icy Veins and Wowhead disagree -- click 'Why CONFLICT?' above for the breakdown.",
-        status = "warn",
-    })
-    if M._showConflictHelp then
-        local info = M.ExplainConflict(entry)
-        y = L:Paragraph(content, y, info.summary, { color = L.C_TEXT })
-        if #info.shared > 0 then
-            y = L:DataRow(content, y, {
-                label = "Both guides agree",
-                value = "Safe to prioritize",
-                note = table.concat(info.shared, " -> "),
-                status = "good",
-            })
+    local conflictInfo = M.ExplainConflict(entry)
+    local hasConflict = (mode == "both") and conflictInfo and type(conflictInfo.diffs) == "table" and #conflictInfo.diffs > 0
+    if hasConflict then
+        y = L:DataRow(content, y, {
+            label = specName,
+            value = "CONFLICT",
+            note = M._showConflictHelp and nil or "Icy Veins and Wowhead disagree -- click 'Why CONFLICT?' above for the breakdown.",
+            status = "warn",
+        })
+        if M._showConflictHelp then
+            y = L:Paragraph(content, y, conflictInfo.summary, { color = L.C_PRIMARY })
+            if #conflictInfo.shared > 0 then
+                y = L:DataRow(content, y, {
+                    label = "Both guides agree",
+                    value = "Safe to prioritize",
+                    note = table.concat(conflictInfo.shared, " -> "),
+                    status = "good",
+                })
+            end
+            for _, d in ipairs(conflictInfo.diffs) do
+                y = L:DataRow(content, y, {
+                    label = "Where they differ",
+                    value = "Guide diff",
+                    note = d,
+                    status = "warn",
+                })
+            end
         end
-        for _, d in ipairs(info.diffs) do
-            y = L:DataRow(content, y, {
-                label = "Where they differ",
-                value = "Guide diff",
-                note = d,
-                status = "warn",
-            })
-        end
+    else
+        y = L:DataRow(content, y, {
+            label = specName,
+            value = (mode == "iv" and "Icy Veins") or (mode == "wh" and "Wowhead") or "Aligned",
+            status = "good",
+        })
     end
     local rows = SP.Rows and SP:Rows(entry) or { entry }
     for _, row in ipairs(rows) do
@@ -1551,13 +1564,9 @@ RenderEnchants = function(content, y)
     end
     for _, slot in ipairs(checkSlots) do
         local link = Try(GetInventoryItemLink, "player", slot)
-        -- Slot 17 is enchantable when wearing a shield OR a dual-wield weapon (classID 2).
-        local ohWeapon = false
-        if slot == 17 and link then
-            local ohInfo = ItemInfo(link)
-            ohWeapon = (ohInfo and ohInfo.classID == 2) or false
-        end
-        local relevant = link and (slot ~= 17 or hasShield or ohWeapon)
+        -- Slot 17 is enchantable when wearing a shield, a dual-wield weapon (classID 2), or a holdable off-hand.
+        local ohWeapon = (slot == 17 and ohInfo and ohInfo.classID == 2) or false
+        local relevant = link and (slot ~= 17 or hasShield or ohWeapon or hasHoldable)
         if relevant then
             local enchanted = (EnchantID(link) or 0) > 0
             if not enchanted then
@@ -1992,7 +2001,7 @@ local function Badge(btn)
             nameFS:SetText(U.MarkItemName(nameFS:GetText() or "",
                 (r.verdict == "better") and "upgrade" or "sidegrade", true))
         end
-        local ga = TA.GetModule and TA:GetModule("ForeverGearAdvice")
+        local ga = TA.GearAdvice
         local adviceTooltipOn = ga and ga.TooltipsOn and ga:TooltipsOn()
         if not adviceTooltipOn then
             GameTooltip:AddLine(" ")

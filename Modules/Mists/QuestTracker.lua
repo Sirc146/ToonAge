@@ -180,6 +180,9 @@ function QT:IsStepComplete(step)
                               or text:match("^speak")
                               or text:match("^talk")
             if isAcceptStep and IsInLog(step.questID) then return true end
+            if not text:match("^turn in") and IsReadyForTurnIn(step.questID) then
+                return true
+            end
         end
         return false
     end
@@ -351,10 +354,23 @@ end
 -- GUIDE MANAGEMENT
 -- ══════════════════════════════════════════════════════════════════════════════
 
+local function GuideMatchesFaction(g, playerFaction)
+    if not g or not g.faction or g.faction == "" or g.faction == "Neutral" or g.faction == "Both" then
+        return true
+    end
+    if not playerFaction or playerFaction == "" or playerFaction == "Neutral" then
+        return true
+    end
+    return g.faction == playerFaction
+end
+
 function QT:GetSortedGuideList()
+    local playerFaction = UnitFactionGroup and UnitFactionGroup("player") or nil
     local list = {}
     for id, g in pairs(TA.Guides or {}) do
-        table.insert(list, { id = id, title = g.title, minLevel = g.minLevel or 1 })
+        if GuideMatchesFaction(g, playerFaction) then
+            table.insert(list, { id = id, title = g.title, minLevel = g.minLevel or 1 })
+        end
     end
     table.sort(list, function(a, b)
         return a.minLevel < b.minLevel or (a.minLevel == b.minLevel and a.id < b.id)
@@ -499,7 +515,7 @@ function QT:HandleAutoQuest(event)
 
     if event == "QUEST_DETAIL" then
         AcceptQuest()
-        if QuestFrame and QuestFrame:IsShown() then
+        if QuestFrame and QuestFrame:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
             HideUIPanel(QuestFrame)
         end
 
@@ -512,20 +528,38 @@ function QT:HandleAutoQuest(event)
             GetQuestReward(numChoices == 1 and 1 or nil)
             return
         end
-        -- Multiple choices: pick highest ilvl
-        local bestIdx, bestIlvl = 1, 0
+        -- Multiple choices: pick best item (score if available, else ilvl)
+        local bestIdx, bestScore = 1, -1
+        local GearMod = TA:GetModule("Gear")
+        local specID = U and U.GetPlayerSpec and U.GetPlayerSpec()
+        local pvxMode = (TA.charDB and TA.charDB.pvxMode) or "pve"
         for i = 1, numChoices do
             local link = GetQuestItemLink("choice", i)
             if link then
-                local _, _, _, ilvl = GetItemInfo(link)
-                ilvl = ilvl or 0
-                if ilvl > bestIlvl then
-                    bestIlvl = ilvl
+                local score = 0
+                if GearMod and type(GearMod.CalculateItemScore) == "function" then
+                    local okS, s = pcall(GearMod.CalculateItemScore, link, specID, pvxMode)
+                    if okS and type(s) == "number" and s > 0 then score = s end
+                end
+                if score == 0 then
+                    local _, _, _, ilvl = GetItemInfo(link)
+                    score = ilvl or 0
+                end
+                if score > bestScore then
+                    bestScore = score
                     bestIdx = i
                 end
             end
         end
-        GetQuestReward(bestIdx)
+        if TA.charDB and TA.charDB.tracker and TA.charDB.tracker.autoRewardPick == true then
+            GetQuestReward(bestIdx)
+        else
+            local bestLink = GetQuestItemLink("choice", bestIdx)
+            local name = (bestLink and GetItemInfo(bestLink)) or ("choice " .. bestIdx)
+            TA:Raw(TA.LOG.OUTPUT, string.format(
+                "|cFFFFD100[ToonAge]|r %d rewards — paused for you. Best pick: |cFF4AFF7A%s|r.",
+                numChoices, tostring(name)))
+        end
 
     elseif event == "QUEST_GREETING" then
         -- Try to turn in completed quests first
@@ -549,8 +583,9 @@ end
 
 function QT:UpdateBlizzardTrackerVisibility()
     if not (TA.charDB and TA.charDB.tracker) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
     local shouldHide = TA.charDB.tracker.replaceBlizzTracker
-                    and self.window and self.window:IsVisible()
+                    and ((self.window and self.window:IsVisible()) or (TA.Modern and TA.Modern.drawer and TA.Modern.drawer:IsVisible()))
     -- MoP Classic uses WatchFrame (not ObjectiveTrackerFrame)
     if WatchFrame then
         if shouldHide then WatchFrame:Hide() else WatchFrame:Show() end
@@ -574,7 +609,8 @@ function QT:OnEvent(event, ...)
     or event == "QUEST_LOG_UPDATE"     or event == "UNIT_QUEST_LOG_CHANGED" then
         if not self.guideID then return end
         if logSyncTimer then return end
-        logSyncTimer = C_Timer.After(LOG_SYNC_DELAY, function()
+        logSyncTimer = true
+        C_Timer.After(LOG_SYNC_DELAY, function()
             logSyncTimer = nil
             if QT.guideID then QT:FastForward(true) end
         end)
@@ -744,6 +780,7 @@ function QT:InitWindow()
     xBtn:SetPoint("RIGHT", titleBar, "RIGHT", -3, 0)
     xBtn._lbl:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
     xBtn._lbl:SetTextColor(0.85, 0.30, 0.15, 1)
+    win._xBtn = xBtn
 
     -- ── Guide navigation row ─────────────────────────────────────────
     local prevBtn = MakeBtn(win, 24, 20, "<", function() self:CycleGuide(-1) end)
@@ -791,10 +828,7 @@ function QT:InitWindow()
 
     -- ── Bottom buttons ───────────────────────────────────────────────
     local backBtn = MakeBtn(win, 60, 22, "< Back", function()
-        if not self.guideID then return end
-        self.stepIdx = math.max(1, self.stepIdx - 1)
-        self:SaveState()
-        self:UpdateWindow()
+        self:PrevStep()
     end)
     backBtn:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", PAD, PAD)
 
@@ -804,8 +838,8 @@ function QT:InitWindow()
         if not guide then return end
         local step = guide.steps[self.stepIdx]
         if step then step._manualDone = true end
-        for i = self.stepIdx, #guide.steps do
-            if not self:IsStepComplete(guide.steps[i]) then
+        for i = self.stepIdx + 1, #guide.steps do
+            if self:ShouldShowStep(guide.steps[i], i) and not self:IsStepComplete(guide.steps[i]) then
                 self.stepIdx = i; break
             end
         end
@@ -866,7 +900,11 @@ function QT:UpdateWindow()
     if not win._stepRing and TA.Utils and TA.Utils.TEX_RING then
         local ring = CreateFrame("Frame", nil, win)
         ring:SetSize(14, 14)
-        ring:SetPoint("TOPRIGHT", -8, -10)
+        if win._xBtn then
+            ring:SetPoint("RIGHT", win._xBtn, "LEFT", -6, 0)
+        else
+            ring:SetPoint("TOPRIGHT", -30, -7)
+        end
         ring:EnableMouse(true)
         local tex = ring:CreateTexture(nil, "OVERLAY")
         tex:SetAllPoints()
@@ -884,11 +922,106 @@ function QT:UpdateWindow()
     if win._stepRing and step and TA.Utils and TA.Utils.CoordsEstimated then
         if TA.Utils.CoordsEstimated(step, guide) then win._stepRing:Show() else win._stepRing:Hide() end
     end
+    if self._drawerMode then
+        self:UpdateDrawer()
+    end
+end
+
+--- Activate Unified HUD side-drawer mode (called by Core/UIModern.lua:InitDrawer).
+function QT:InitDrawerMode()
+    self._drawerMode = true
+    if self.window and TA.db and TA.db.useUnifiedUI then
+        self.window:Hide()
+    end
+    self:UpdateDrawer()
+end
+
+--- Populate ToonAgeDrawer scroll child with live guide step + controls (0 leaks via Layout pool).
+function QT:UpdateDrawer()
+    local M = TA.Modern
+    local L = TA.Layout
+    if not (M and M.RebuildDrawerChild and L) then return end
+    local content = M:RebuildDrawerChild()
+    if not content then return end
+
+    local guide = self.guideID and TA.Guides and TA.Guides[self.guideID]
+    local y = -6
+    if not guide or not guide.steps or #guide.steps == 0 then
+        y = L:Paragraph(content, y,
+            "No guide active. Click Auto-Select Guide below or open Settings.",
+            { color = L.C_DIM })
+        y = L:ButtonRow(content, y, {
+            { label = "Auto-Select Guide", gold = true, onClick = function()
+                self:AutoSelectGuide()
+                self:UpdateDrawer()
+            end },
+        })
+        L:Finish(content, y)
+        return
+    end
+
+    local total = #guide.steps
+    local curIdx = math.max(1, math.min(self.stepIdx or 1, total))
+    self.stepIdx = curIdx
+    local step = guide.steps[curIdx]
+
+    y = L:SectionHeader(content, y, guide.title or "Active Guide",
+        string.format("Step %d of %d", curIdx, total))
+
+    y = L:ButtonRow(content, y, {
+        { label = "<", onClick = function() self:PrevStep() end },
+        { label = "Done", gold = true, onClick = function()
+            if step then step._manualDone = true end
+            self:NextStep()
+        end },
+        { label = "Sync", onClick = function() self:FastForward(false) end },
+        { label = ">", onClick = function() self:NextStep() end },
+    })
+
+    if step then
+        local badge = BADGE[step.type or "quest"] or "|cFFFFD100"
+        local typeTag = (step.type or "step"):upper()
+        y = L:Paragraph(content, y,
+            badge .. "[" .. typeTag .. "]|r  " .. tostring(step.text or ""),
+            { color = L.C_PRIMARY })
+        if step.questID then
+            local st = self:GetQuestStatus(step.questID)
+            local stTxt = QUEST_STATUS[st] or st
+            y = L:Paragraph(content, y, stTxt, { size = 9, color = L.C_SECONDARY })
+            local objs = GetQuestObjectives(step.questID)
+            if objs then
+                for _, obj in ipairs(objs) do
+                    local mark = obj.finished and "|cFF4AFF7A[x]|r " or "|cFF888780[ ]|r "
+                    y = L:Paragraph(content, y, mark .. tostring(obj.text or ""), { size = 9, color = L.C_SECONDARY })
+                end
+            end
+        end
+    end
+
+    y = L:Divider(content, y)
+    local shown = 0
+    for i = curIdx + 1, total do
+        local upcoming = guide.steps[i]
+        if upcoming and self:ShouldShowStep(upcoming, i) then
+            shown = shown + 1
+            if shown > 6 then break end
+            y = L:Paragraph(content, y,
+                string.format("|cFF888780%d.|r %s", i, tostring(upcoming.text or "")),
+                { size = 9, color = L.C_DIM })
+        end
+    end
+
+    L:Finish(content, y)
 end
 
 function QT:PrevStep()
-    if not (self.guideID and TA.Guides and TA.Guides[self.guideID]) then return end
-    self.stepIdx = math.max(1, (self.stepIdx or 1) - 1)
+    local guide = self.guideID and TA.Guides and TA.Guides[self.guideID]
+    if not (guide and guide.steps) then return end
+    local target = (self.stepIdx or 1) - 1
+    while target > 1 and not self:ShouldShowStep(guide.steps[target], target) do
+        target = target - 1
+    end
+    self.stepIdx = math.max(1, target)
     if self.SaveState then self:SaveState() end
     self:UpdateWindow()
 end
@@ -896,7 +1029,12 @@ end
 function QT:NextStep()
     local guide = self.guideID and TA.Guides and TA.Guides[self.guideID]
     if not (guide and guide.steps) then return end
-    self.stepIdx = math.min(#guide.steps, (self.stepIdx or 1) + 1)
+    local total = #guide.steps
+    local target = (self.stepIdx or 1) + 1
+    while target < total and not self:ShouldShowStep(guide.steps[target], target) do
+        target = target + 1
+    end
+    self.stepIdx = math.min(total, target)
     if self.SaveState then self:SaveState() end
     self:UpdateWindow()
 end
@@ -975,12 +1113,12 @@ function QT:Render(content, sidebar)
         end },
     })
 
-    local startIdx = math.max(1, curIdx - 1)
-    local endIdx = math.min(totalSteps, startIdx + 14)
-
-    for i = startIdx, endIdx do
+    local shown = 0
+    for i = math.max(1, curIdx - 1), totalSteps do
         local step = guide.steps[i]
-        if step then
+        if step and self:ShouldShowStep(step, i) then
+            shown = shown + 1
+            if shown > 15 then break end
             local isCurrent = (i == curIdx)
             local marker = isCurrent and "|cFF4AFF7A>|r " or string.format("|cFF555049%d.|r ", i)
             local text = step.text or ""
@@ -990,7 +1128,7 @@ function QT:Render(content, sidebar)
 
             y = L:DataRow(content, y, {
                 label = marker .. text,
-                labelStatus = isCurrent and L.C_GOOD or L.C_SECONDARY,
+                labelStatus = isCurrent and L.C_SUCCESS or L.C_SECONDARY,
                 value = typeTag ~= "" and (typeTag .. estTag) or estTag,
                 status = isCurrent and "good" or "dim",
             })

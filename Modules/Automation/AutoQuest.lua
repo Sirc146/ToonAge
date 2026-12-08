@@ -193,17 +193,33 @@ function AQ:OnQuestComplete()
     -- leaves the window open.
     local bestIdx, bestScore = 1, -1
     local GearMod = TA:GetModule("Gear")
+    local hasScorer = GearMod and type(GearMod.CalculateItemScore) == "function"
+    local scored, fallbackIlvl = {}, {}
+    local anyScored = false
     for i = 1, numChoices do
         local link = Try(GetQuestItemLink, "choice", i)
         if link then
-            local score = (U and U.GetItemIlvl and U.GetItemIlvl(link)) or 0
-            if GearMod and GearMod.CalculateItemScore then
-                local specID = U and U.GetPlayerSpec and U.GetPlayerSpec()
-                local s = Try(GearMod.CalculateItemScore, link, specID,
-                              (TA.charDB and TA.charDB.pvxMode) or "pve")
-                if type(s) == "number" and s > 0 then score = s end
+            local usable = true
+            local isEq = (C_Item and C_Item.IsEquippableItem) or IsEquippableItem
+            if type(isEq) == "function" and Try(isEq, link) == false then usable = false end
+            if usable then
+                fallbackIlvl[i] = (U and U.GetItemIlvl and U.GetItemIlvl(link)) or 0
+                if hasScorer then
+                    local specID = U and U.GetPlayerSpec and U.GetPlayerSpec()
+                    local s = Try(GearMod.CalculateItemScore, link, specID,
+                                  (TA.charDB and TA.charDB.pvxMode) or "pve")
+                    if type(s) == "number" and s > 0 then
+                        scored[i] = s
+                        anyScored = true
+                    end
+                end
             end
-            if score > bestScore then bestScore, bestIdx = score, i end
+        end
+    end
+    for i = 1, numChoices do
+        local metric = anyScored and scored[i] or fallbackIlvl[i]
+        if metric and metric > bestScore then
+            bestScore, bestIdx = metric, i
         end
     end
 
@@ -256,11 +272,21 @@ function AQ:OnEvent(event)
     elseif event == "QUEST_COMPLETE" then self:OnQuestComplete()
     elseif event == "GOSSIP_SHOW"    then self:OnGossip()
     elseif event == "QUEST_GREETING" then
-        -- Vanilla-era greeting frame: pick one quest per event (turn-in or accept).
-        local numAvailable = Try(GetNumAvailableQuests) or 0
-        if numAvailable > 0 then Try(SelectAvailableQuest, 1); return end
+        -- Vanilla-era greeting frame: complete finished quests first (skipping
+        -- incomplete ones), then accept available quests.
         local numActive = Try(GetNumActiveQuests) or 0
-        if numActive > 0 then Try(SelectActiveQuest, 1) end
+        for i = 1, numActive do
+            local _, isComplete = Try(GetActiveTitle, i)
+            if isComplete == nil and type(IsActiveQuestComplete) == "function" then
+                isComplete = Try(IsActiveQuestComplete, i)
+            end
+            if isComplete then
+                Try(SelectActiveQuest, i)
+                return
+            end
+        end
+        local numAvailable = Try(GetNumAvailableQuests) or 0
+        if numAvailable > 0 then Try(SelectAvailableQuest, 1) end
     end
 end
 
@@ -269,28 +295,41 @@ end
 -- Buttons, not slash commands. On Forever this is the only place these
 -- switches exist, because the Settings tab there is the guide-stack one.
 
+local _aqRowPool = {}
+
 local function ToggleRow(parent, y, width, label, note, key)
-    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local row = table.remove(_aqRowPool)
+    if row then
+        row:SetParent(parent)
+        row:ClearAllPoints()
+        row:Show()
+    else
+        row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        row._laKind = "AutoQuestToggle"
+        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+                          edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        local dot = row:CreateTexture(nil, "ARTWORK")
+        dot:SetSize(10, 10)
+        dot:SetPoint("LEFT", row, "LEFT", 6, 0)
+        row._dot = dot
+
+        local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        lbl:SetTextColor(0.88, 0.83, 0.65, 1)
+        lbl:SetPoint("LEFT", row, "LEFT", 22, 0)
+        row._lbl = lbl
+
+        local status = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        status:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        status:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        row._status = status
+    end
     row:SetSize(width - 28, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
-                      edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     row:SetBackdropColor(0.06, 0.06, 0.06, 1)
+    row._lbl:SetText(label)
 
-    local dot = row:CreateTexture(nil, "ARTWORK")
-    dot:SetSize(10, 10)
-    dot:SetPoint("LEFT", row, "LEFT", 6, 0)
-
-    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
-    lbl:SetText(label)
-    lbl:SetTextColor(0.88, 0.83, 0.65, 1)
-    lbl:SetPoint("LEFT", row, "LEFT", 22, 0)
-
-    local status = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    status:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    status:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-
+    local dot, status = row._dot, row._status
     local function Refresh()
         if Get(key) then
             dot:SetColorTexture(0.20, 0.92, 0.40, 1)
@@ -310,21 +349,21 @@ local function ToggleRow(parent, y, width, label, note, key)
     table.insert(AQ.frames, row)
 
     y = y - 24
-    if note then
-        local hint = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        hint:SetFont(STANDARD_TEXT_FONT, 9, "")
-        hint:SetText(note)
-        hint:SetTextColor(0.53, 0.53, 0.50, 1)
-        hint:SetWidth(width - 44)
-        hint:SetJustifyH("LEFT")
-        hint:SetPoint("TOPLEFT", parent, "TOPLEFT", 22, y)
-        table.insert(AQ.frames, hint)
-        y = y - (hint:GetStringHeight() + 8)
+    if note and TA.Layout and TA.Layout.Paragraph then
+        y = TA.Layout:Paragraph(parent, y, note, { x = 22, width = math.max(width - 44, 60), size = 9, color = TA.Layout.C_DIM })
     end
     return y - 4
 end
 
 function AQ:Render(content, side)
+    for _, f in ipairs(self.frames) do
+        if f.Hide then f:Hide() end
+        if f.ClearAllPoints then f:ClearAllPoints() end
+        if f._laKind == "AutoQuestToggle" then
+            _aqRowPool[#_aqRowPool + 1] = f
+        end
+    end
+    self.frames = {}
     local L = TA.Layout
     if not L then return end
     local w = L:Width(content)

@@ -346,16 +346,24 @@ end
 --- @param func function — the function to call
 --- @param ... any — arguments to pass
 --- @return boolean, any...
+local function PackReturns(...)
+    return { n = select("#", ...), ... }
+end
+
 function U.SafeCall(func, ...)
-    local results = { pcall(func, ...) }
+    local results = PackReturns(pcall(func, ...))
     if results[1] then
-        -- Success — sanitize numeric returns
-        for i = 2, #results do
-            if type(results[i]) == "number" or type(results[i]) == "userdata" then
-                results[i] = tonumber(tostring(results[i])) or 0
+        -- Success — sanitize secret/numeric returns while preserving nil holes
+        for i = 2, results.n do
+            local v = results[i]
+            if U.IsSecret and U.IsSecret(v) then
+                results[i] = 0
+            elseif type(v) == "number" then
+                local okN, n = pcall(tonumber, tostring(v))
+                results[i] = (okN and n) or 0
             end
         end
-        return unpack(results)
+        return unpack(results, 1, results.n)
     else
         return false
     end
@@ -374,8 +382,9 @@ end
 --- @return boolean|nil true = unbound and would bind; false = bound or never
 ---   binds on equip; nil = cannot tell on this client
 function U.IsUnboundBindable(bag, slot)
-    local link = C_Container and C_Container.GetContainerItemLink
-        and C_Container.GetContainerItemLink(bag, slot)
+    local link = (C_Container and C_Container.GetContainerItemLink and C_Container.GetContainerItemLink(bag, slot))
+        or (TA.Compat and TA.Compat.GetContainerItemLink and TA.Compat.GetContainerItemLink(bag, slot))
+        or (GetContainerItemLink and GetContainerItemLink(bag, slot))
     if not link then return nil end
     local info = { pcall(TA.Compat.GetItemInfo, link) }
     local bindType = info and info[1] and info[15]   -- GetItemInfo's 14th return
@@ -426,8 +435,9 @@ end
 function U.SafeGetNum(func, ...)
     local ok, val = pcall(func, ...)
     if ok and val ~= nil then
-        local n = tonumber(tostring(val))
-        return n or 0
+        if U.IsSecret and U.IsSecret(val) then return 0 end
+        local okN, n = pcall(tonumber, tostring(val))
+        return (okN and n) or 0
     end
     return 0
 end
@@ -697,7 +707,10 @@ function U.IsSpellKnown(spellID)
     elseif IsSpellKnown and IsSpellKnown(spellID) then
         return true
     end
-    return IsPlayerSpell(spellID) or false
+    if IsPlayerSpell then
+        return IsPlayerSpell(spellID) or false
+    end
+    return false
 end
 
 --- Cooldown for a spell, normalised to the pre-11.0 (start, duration) shape.

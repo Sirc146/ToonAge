@@ -430,9 +430,18 @@ local function RenderOffense(content, y)
     local rap = Num(rBase)
     if rap then rap = rap + (Num(rPos) or 0) + (Num(rNeg) or 0) end
 
-    -- Spell power is reported per school; arcane (6) stands in for "magic", the
-    -- same way the character sheet does.
-    local sp = Num(Try(GetSpellBonusDamage, 6))
+    -- Spell power is reported per school (2=Holy, 3=Fire, 4=Nature, 5=Frost,
+    -- 6=Shadow, 7=Arcane). Take the highest school so Fire/Frost/Shadow specs
+    -- see their actual spell power instead of only school 6.
+    local sp
+    local spSchool = 6
+    for school = 2, 7 do
+        local v = Num(Try(GetSpellBonusDamage, school))
+        if v and (not sp or v > sp) then
+            sp = v
+            spSchool = school
+        end
+    end
 
     -- One scale for the flat numbers in this section, so attack power and spell
     -- power are comparable. Percentages stay out of it -- they have their own
@@ -461,7 +470,11 @@ local function RenderOffense(content, y)
         y = L:StatBar(content, y, {
             label = "Spell Power", value = sp, scale = offenseScale, text = Show(sp),
         })
-        local spCrit = Num(Try(GetSpellCritChance, 6))
+        local spCrit = Num(Try(GetSpellCritChance, spSchool))
+        for school = 2, 7 do
+            local sc = Num(Try(GetSpellCritChance, school))
+            if sc and (not spCrit or sc > spCrit) then spCrit = sc end
+        end
         y = L:StatBar(content, y, {
             label = "Spell Critical Strike", value = spCrit, scale = PERCENT_SCALE,
             text = Show(spCrit, "%.2f%%"),

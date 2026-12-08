@@ -101,17 +101,21 @@ local PAT_NEED_SELF  = FmtToPattern(_G.LOOT_ROLL_NEED_SELF, "^You have selected 
 function LW.ParseNeedMessage(msg)
     local s = PlainStr(msg)
     if not s then return nil, nil end
+    local function ExtractLink(chunk)
+        return chunk:match("(|c%x+|Hitem:.-|h%[.-%]|h|r)")
+            or chunk:match("(|cn[^:]+:|Hitem:.-|h%[.-%]|h|r)")
+            or chunk:match("(%[.-%])")
+            or chunk
+    end
     local selfItem = s:match(PAT_NEED_SELF)
     if selfItem then
-        local link = selfItem:match("(|c%x+|Hitem:.-|h%[.-%]|h|r)") or selfItem:match("(%[.-%])") or selfItem
-        return "SELF", link
+        return "SELF", ExtractLink(selfItem)
     end
     local who, otherItem = s:match(PAT_NEED_OTHER)
     if who and otherItem then
-        local link = otherItem:match("(|c%x+|Hitem:.-|h%[.-%]|h|r)") or otherItem:match("(%[.-%])") or otherItem
         local cleanWho = who:gsub("%-.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
         if cleanWho ~= "" then
-            return cleanWho, link
+            return cleanWho, ExtractLink(otherItem)
         end
     end
     return nil, nil

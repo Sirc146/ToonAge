@@ -774,7 +774,6 @@ function TA:InitModules()
                 if not ok then
                     mod._initError = tostring(err)
                     TA:NoteError(name, ("init failed: %s"):format(tostring(err)))
-                    if TA.ErrorLog then TA.ErrorLog:Log(name .. " Init", tostring(err), "") end
                 end
             end
         end
@@ -830,8 +829,8 @@ local EVENT_ROUTES = {
     GET_ITEM_INFO_RECEIVED = { "ForeverGear", "Gear", "Heirlooms", "ProfessionGear" },
     QUEST_LOG_UPDATE = { "CoordHarvester", "ForeverDungeonPins", "NameplateObjectives", "PullPlanner", "QuestContext", "QuestTracker", "TargetMarker" },
     UNIT_AURA = { "CombatState", "ForeverMageSuggest" },
-    UNIT_STATS = { "ForeverCharacter", "ForeverScrolls" },
-    COMBAT_RATING_UPDATE = {  },
+    UNIT_STATS = { "Character", "ForeverCharacter", "ForeverScrolls" },
+    COMBAT_RATING_UPDATE = { "Character" },
     UNIT_POWER_UPDATE = { "CombatState", "ForeverMageSuggest" },
     UNIT_HEALTH = { "CombatState", "RoleMorph" },
     CHAT_MSG_SYSTEM = { "ForeverJourney", "ForeverWorldRefresh" },
@@ -859,16 +858,14 @@ local function DispatchToModule(name, mod, event, ...)
                 mod._errorCount = (mod._errorCount or 0) + 1
 
                 if mod._errorCount <= ERROR_PRINT_LIMIT then
-                    TA:NoteError(name, ("OnEvent error: %s"):format(tostring(err)))
+                    TA:NoteError(name, ("OnEvent error (%s): %s"):format(tostring(event or ""), tostring(err)))
                 elseif mod._errorCount == ERROR_PRINT_LIMIT + 1 then
                     TA:Printf(TA.LOG.WARN, nil, "%s keeps failing — muting further errors. "
                           .. "|cFF888780/ta errors to read them.|r", name)
+                    if TA.ErrorLog then TA.ErrorLog:Log(name .. " OnEvent", tostring(err), event or "") end
+                else
+                    if TA.ErrorLog then TA.ErrorLog:Log(name .. " OnEvent", tostring(err), event or "") end
                 end
-
-                -- Pass the event as the stack field. Which event triggered a
-                -- failure is usually the fastest way to find it, and this was
-                -- previously logged as an empty string.
-                if TA.ErrorLog then TA.ErrorLog:Log(name .. " OnEvent", tostring(err), event or "") end
 
                 if mod._errorCount >= ERROR_DISABLE_THRESHOLD then
                     mod._disabled = true
@@ -886,7 +883,7 @@ end
 
 function TA:UpdateModules(event, ...)
     local route = EVENT_ROUTES[event]
-    if route then
+    if route and #route > 0 then
         for i = 1, #route do
             local mod = self.modules[route[i]]
             if mod then DispatchToModule(route[i], mod, event, ...) end
@@ -947,8 +944,7 @@ TA.eventFrame:SetScript("OnEvent", function(self, event, ...)
         -- Only after a login that loaded the DB; a failed login must not
         -- overwrite the last good counts with zeros.
         if TA.db then pcall(TA.GuardSnapshot, TA) end
-    end
-    if event == "ADDON_LOADED" then
+    elseif event == "ADDON_LOADED" then
         -- Only act on our own addon load; unregister immediately
         if arg1 == "ToonAge" then
             self:UnregisterEvent("ADDON_LOADED")
@@ -1065,7 +1061,6 @@ function TA:QueueUIRefresh(event)
         local ok, err = pcall(TA.UI.Refresh, TA.UI, events)
         if not ok then
             TA:NoteError("UI refresh", tostring(err))
-            if TA.ErrorLog then TA.ErrorLog:Log("UI Refresh", tostring(err), "") end
         end
     end
 
@@ -1414,6 +1409,9 @@ local function Dispatch(self, msg)
         options  = function() self:ToggleOptionsPanel() end,
         debug    = function()
             TA.debug = not TA.debug
+            if TA.TestHarness and type(TA.TestHarness.SyncTitleButton) == "function" then
+                pcall(TA.TestHarness.SyncTitleButton, TA.TestHarness)
+            end
             TA:Print(TA.LOG.OUTPUT, nil, "Debug mode: " .. (TA.debug and "ON" or "OFF"))
         end,
         reset    = function()
@@ -1613,6 +1611,49 @@ local function Dispatch(self, msg)
             end
         end,
         help     = function() self:PrintInteractiveHelp() end,
+        verbose  = function()
+            local LEVELS = { error = TA.LOG.ERROR, warn = TA.LOG.WARN,
+                             info  = TA.LOG.INFO,  debug = TA.LOG.DEBUG }
+            local NAMES  = { [1] = "error", [2] = "warn", [3] = "info", [4] = "debug" }
+            local want = LEVELS[args:lower()]
+            if not want then
+                TA:Printf(TA.LOG.OUTPUT, nil, "Chat verbosity is |cFF4AFF7A%s|r.",
+                    NAMES[TA.logLevel] or tostring(TA.logLevel))
+                TA:Print(TA.LOG.OUTPUT, nil, "Usage: /ta verbose error|warn|info|debug")
+                TA:Print(TA.LOG.OUTPUT, nil,
+                    "warn is the default: replies to your commands always show, background chatter does not.")
+                return
+            end
+            self.db.logLevel = want
+            TA.logLevel      = want
+            TA:Printf(TA.LOG.OUTPUT, nil, "Chat verbosity set to |cFF4AFF7A%s|r.", NAMES[want])
+        end,
+        toggle   = function()
+            local modName = args ~= "" and args or nil
+            if not modName then
+                TA:Print(TA.LOG.OUTPUT, nil, "Toggleable modules:")
+                for name, enabled in pairs(self.db.modules or {}) do
+                    local status = enabled and "|cFF4AFF7AON|r" or "|cFFFF4444OFF|r"
+                    local link = self:MakeSlashLink("toggle " .. name:lower(), name .. " " .. status)
+                    TA:Raw(TA.LOG.OUTPUT, "  " .. link)
+                end
+                return
+            end
+            local matchedKey = nil
+            for name in pairs(self.db.modules or {}) do
+                if name:lower() == modName:lower() then matchedKey = name; break end
+            end
+            if not matchedKey then
+                matchedKey = self:FuzzyMatchModule(modName)
+            end
+            if not matchedKey then
+                TA:Print(TA.LOG.OUTPUT, nil, "Unknown module: " .. modName)
+                return
+            end
+            self.db.modules[matchedKey] = not self.db.modules[matchedKey]
+            local status = self.db.modules[matchedKey] and "|cFF4AFF7AON|r" or "|cFFFF4444OFF|r"
+            TA:Print(TA.LOG.OUTPUT, nil, "Module " .. matchedKey .. ": " .. status .. "  (reload to apply)")
+        end,
     }
 
     -- Tab commands, generated from the active flavor. These are PANEL sink:
@@ -1624,59 +1665,6 @@ local function Dispatch(self, msg)
     -- Check exact built-in match
     if BUILTIN[cmd] then
         BUILTIN[cmd]()
-        return
-    end
-
-    -- ── Verbosity subcommand ──────────────────────────────────────────
-    -- Everything printed here is LOG.OUTPUT: the user asked, so the answer must
-    -- appear regardless of the level being set -- including when setting it to
-    -- the quietest one.
-    if cmd == "verbose" then
-        local LEVELS = { error = TA.LOG.ERROR, warn = TA.LOG.WARN,
-                         info  = TA.LOG.INFO,  debug = TA.LOG.DEBUG }
-        local NAMES  = { [1] = "error", [2] = "warn", [3] = "info", [4] = "debug" }
-        local want = LEVELS[args:lower()]
-        if not want then
-            TA:Printf(TA.LOG.OUTPUT, nil, "Chat verbosity is |cFF4AFF7A%s|r.",
-                NAMES[TA.logLevel] or tostring(TA.logLevel))
-            TA:Print(TA.LOG.OUTPUT, nil, "Usage: /ta verbose error|warn|info|debug")
-            TA:Print(TA.LOG.OUTPUT, nil,
-                "warn is the default: replies to your commands always show, background chatter does not.")
-            return
-        end
-        self.db.logLevel = want
-        TA.logLevel      = want
-        TA:Printf(TA.LOG.OUTPUT, nil, "Chat verbosity set to |cFF4AFF7A%s|r.", NAMES[want])
-        return
-    end
-
-    -- ── Toggle subcommand ─────────────────────────────────────────────
-    if cmd == "toggle" then
-        local modName = args ~= "" and args or nil
-        if not modName then
-            TA:Print(TA.LOG.OUTPUT, nil, "Toggleable modules:")
-            for name, enabled in pairs(self.db.modules or {}) do
-                local status = enabled and "|cFF4AFF7AON|r" or "|cFFFF4444OFF|r"
-                local link = self:MakeSlashLink("toggle " .. name:lower(), name .. " " .. status)
-                TA:Raw(TA.LOG.OUTPUT, "  " .. link)
-            end
-            return
-        end
-        local matchedKey = nil
-        for name in pairs(self.db.modules or {}) do
-            if name:lower() == modName:lower() then matchedKey = name; break end
-        end
-        if not matchedKey then
-            -- Fuzzy match for toggle
-            matchedKey = self:FuzzyMatchModule(modName)
-        end
-        if not matchedKey then
-            TA:Print(TA.LOG.OUTPUT, nil, "Unknown module: " .. modName)
-            return
-        end
-        self.db.modules[matchedKey] = not self.db.modules[matchedKey]
-        local status = self.db.modules[matchedKey] and "|cFF4AFF7AON|r" or "|cFFFF4444OFF|r"
-        TA:Print(TA.LOG.OUTPUT, nil, "Module " .. matchedKey .. ": " .. status .. "  (reload to apply)")
         return
     end
 
@@ -1890,7 +1878,7 @@ function TA:PrintInteractiveHelp()
     -- are labels there, not buttons. Every command also has a real button.
     R:Add("Type /ta <command>. Buttons: title bar (? Copy), Character, Spells, Harvest, and the gear drawer.")
     R:Add("")
-    R:Add("  " .. self:MakeSlashLink("", "Open/Close ToonAge"))
+    R:Add("  " .. self:MakeSlashLink("open", "Open/Close ToonAge"))
     R:Add("")
 
     -- ── Tabs ──────────────────────────────────────────────────────────

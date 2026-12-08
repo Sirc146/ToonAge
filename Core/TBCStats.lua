@@ -203,19 +203,25 @@ end
 -- both are derived from a ratio the client states unambiguously: the rating you
 -- hold, divided by the points that rating produced.
 
---- Rating needed for one point of expertise.
+--- Rating needed for one point of expertise (2.5 at 60, ~3.9423 at 70).
+--- Uses the exact TBC level formula (BASE_AT_60.EXPERTISE * 0.25 * LevelFactor)
+--- rather than dividing rating by total GetExpertise(), because GetExpertise()
+--- includes racial and talent expertise points which would understate perPoint.
 --- @return number|nil perPoint, string source
 function S:GetExpertiseRatingPerPoint()
+    local level = U.GetPlayerLevel()
+    local factor = self:LevelFactor(level)
+    local formula = factor and (BASE_AT_60.EXPERTISE * 0.25 * factor) or nil
     local rating = self:GetRating("EXPERTISE")
-    local points = GetExpertise and U.SafeGetNum(GetExpertise) or 0
-    if rating >= 1 and points >= 1 then
-        return rating / points, "derived"
+    local bonus = self:GetRatingBonus("EXPERTISE")
+    if rating >= 1 and bonus >= 1 and formula then
+        local derived = rating / bonus
+        if math.abs(derived - formula) / formula <= 0.15 then
+            return derived, "derived"
+        end
     end
-
-    -- Fall back through the percent path: 1 expertise removes 0.25% avoidance.
-    local perPct, source = self:GetRatingPerPercent("EXPERTISE")
-    if not perPct then return nil, source end
-    return perPct * 0.25, source
+    if not formula then return nil, "unknown" end
+    return formula, (level < 60) and "estimate" or "formula"
 end
 
 --- Rating needed for one point of defense skill.
@@ -638,8 +644,9 @@ function S:GetExpertiseCap(opts)
 
     local dodge     = self:TargetDodgeChance(skill, tDefense)
     local dodgeCap  = math.ceil(dodge / EXPERTISE_PER_POINT)
-    -- Parry uses the same avoidance curve as dodge for a mob of this level.
-    local parryCap  = dodgeCap * 2
+    -- TBC boss (+3) parry is ~14% (56 expertise); same-level mob parry is 5% (20 expertise).
+    local parryPct  = (ctx.delta >= 3) and 14.0 or (5.0 + math.max(tDefense - skill, 0) * 0.1)
+    local parryCap  = math.ceil(parryPct / EXPERTISE_PER_POINT)
 
     local current = self:GetExpertise()
 

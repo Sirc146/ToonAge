@@ -261,7 +261,7 @@ end
 --- Structured read-only summary for the inline Now tab card (zero popups).
 function M:Summary()
     local s, key = Store(), CharKey()
-    local prev = s and key and s[key]
+    local prev = self._loginSnap or (s and key and s[key])
     if type(prev) ~= "table" then return nil end
     local level = tonumber(Plain(Try(UnitLevel, "player")))
     local prevLevel = tonumber(prev.level)

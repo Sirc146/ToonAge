@@ -82,13 +82,18 @@ end
 --- APR uses UnitPosition-style coords (yards in world space).
 --- We convert via C_Map.GetMapPosFromWorldPos if available.
 local function WorldToMapCoord(worldX, worldY, zoneMapID)
-    -- Try the modern API (may not exist or may fail for some zones)
-    if C_Map and C_Map.GetMapPosFromWorldPos then
-        local ok, mapPos = pcall(C_Map.GetMapPosFromWorldPos, worldX, worldY, zoneMapID)
-        if ok and mapPos and type(mapPos) == "table" and mapPos.GetXY then
-            local x, y = mapPos:GetXY()
-            if x and y and x > 0 and y > 0 and x <= 1 and y <= 1 then
-                return x, y
+    -- Modern signature: C_Map.GetMapPosFromWorldPos(continentID, worldPosVec2D, overrideUiMapID)
+    if C_Map and C_Map.GetMapPosFromWorldPos and UnitPosition then
+        local _, _, _, continentID = UnitPosition("player")
+        if continentID and not (U.IsSecret and U.IsSecret(continentID)) then
+            local posVec = (CreateVector2D and CreateVector2D(worldX, worldY)) or { x = worldX, y = worldY }
+            local ok, _, mapPos = pcall(C_Map.GetMapPosFromWorldPos, continentID, posVec, zoneMapID)
+            if ok and mapPos and type(mapPos) == "table" and mapPos.GetXY then
+                local x, y = mapPos:GetXY()
+                if x and y and not (U.IsSecret and (U.IsSecret(x) or U.IsSecret(y)))
+                   and x > 0 and y > 0 and x <= 1 and y <= 1 then
+                    return x, y
+                end
             end
         end
     end
@@ -271,8 +276,8 @@ function CR:Resolve(questID, step, objectiveIdx)
         result = QueryGuideStep(step)
     end
 
-    -- Cache the result
-    if result then
+    -- Cache the result (guard cacheKey so non-quest steps never index nil)
+    if result and cacheKey then
         result.time = GetTime()
         self.cache[cacheKey] = result
     end
@@ -292,9 +297,9 @@ function CR:GetWorldDistance(resolved)
     if not resolved then return nil end
 
     -- If we have world coords (from APR), use UnitPosition for accurate distance
-    if resolved.worldX and resolved.worldY then
+    if resolved.worldX and resolved.worldY and UnitPosition then
         local playerY, playerX = UnitPosition("player")
-        if playerX and playerY then
+        if playerX and playerY and not (U.IsSecret and (U.IsSecret(playerX) or U.IsSecret(playerY))) then
             local dx = playerX - resolved.worldX
             local dy = playerY - resolved.worldY
             return math.sqrt(dx * dx + dy * dy)
@@ -308,7 +313,9 @@ function CR:GetWorldDistance(resolved)
             local pos = C_Map.GetPlayerMapPosition(mapID, "player")
             if pos then
                 local px, py = pos:GetXY()
-                return U.ComputeDistance(px, py, resolved.x, resolved.y)
+                if px and py and not (U.IsSecret and (U.IsSecret(px) or U.IsSecret(py))) then
+                    return U.ComputeDistance(px, py, resolved.x, resolved.y)
+                end
             end
         end
     end

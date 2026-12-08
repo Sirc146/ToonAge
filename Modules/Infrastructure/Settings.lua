@@ -14,7 +14,7 @@ TA:RegisterModule("Settings", Settings)
 Settings.frames = {}
 local _pool = {
     section = {}, toggle = {}, action = {}, choice = {},
-    slider = {}, info = {}, sideBtn = {}, sideHdr = {},
+    slider = {}, info = {}, sideBtn = {}, sideHdr = {}, btn = {},
 }
 
 local function AcquireWidget(kind, parent, creator)
@@ -108,16 +108,18 @@ local function FitStateLabel(row, lbl, statusLbl)
     lbl:SetPoint("LEFT", row, "LEFT", L and L.TOGGLE_LABEL_LEFT or 22, 0)
     lbl:SetWidth(labelW)
     if lbl.SetWordWrap then lbl:SetWordWrap(true) end
+    if lbl.SetNonSpaceWrap then lbl:SetNonSpaceWrap(false) end
     lbl:SetJustifyH("LEFT")
     if lbl.SetHeight then lbl:SetHeight(400) end
     local textH = (lbl.GetStringHeight and lbl:GetStringHeight()) or 14
+    local paddedH = (type(textH) == "number" and textH or 14) + 4
     local rowH = 22
     if L and L.WrappedRowHeight then
-        rowH = L:WrappedRowHeight(textH, 22)
-    elseif type(textH) == "number" and textH + 6 > rowH then
-        rowH = math.ceil(textH + 6)
+        rowH = L:WrappedRowHeight(paddedH, 22)
+    elseif paddedH + 6 > rowH then
+        rowH = math.ceil(paddedH + 6)
     end
-    if lbl.SetHeight then lbl:SetHeight(math.max(math.floor(textH or 14), 12)) end
+    if lbl.SetHeight then lbl:SetHeight(math.max(math.ceil(paddedH), 14)) end
     row:SetHeight(rowH)
     return rowH
 end
@@ -467,22 +469,36 @@ function Settings:Render(content, sidebar)
             end
         end)
 
-        y = MakeChoiceRow(content, y, w, "Accent theme pack", {
-            { value = "class",        text = "|cFF3FC7EBCLASS COLOR|r" },
-            { value = "toonage_gold", text = "|cFFE8B35ATOONAGE GOLD|r" },
-            { value = "blizzard",     text = "|cFFF0C45ABLIZZARD MODERN|r" },
-        }, function()
-            return (TA.db and TA.db.themePack) or (TA.Theme.active and TA.Theme.active.pack) or "class"
-        end, function(v)
+        if IsModern() then
+            y = MakeChoiceRow(content, y, w, "Accent theme pack", {
+                { value = "class",        text = "|cFF3FC7EBCLASS COLOR|r" },
+                { value = "toonage_gold", text = "|cFFE8B35ATOONAGE GOLD|r" },
+                { value = "blizzard",     text = "|cFFF0C45ABLIZZARD MODERN|r" },
+            }, function()
+                return (TA.db and TA.db.themePack) or (TA.Theme.active and TA.Theme.active.pack) or "class"
+            end, function(v)
+                if TA.ApplyTheme then
+                    TA:ApplyTheme(nil, v, nil)
+                elseif TA.Theme and TA.Theme.SelectPack then
+                    if TA.db then TA.db.themePack = v end
+                    TA.Theme:SelectPack(v)
+                end
+            end)
+        end
+
+        y = MakeToggleRow(content, y, w, "Reduced Motion (snap drawers and transitions instantly)", function()
+            return TA.db and TA.db.reducedMotion == true
+        end, function()
+            local nextVal = not (TA.db and TA.db.reducedMotion == true)
             if TA.ApplyTheme then
-                TA:ApplyTheme(nil, v, nil)
-            elseif TA.Theme and TA.Theme.SelectPack then
-                if TA.db then TA.db.themePack = v end
-                TA.Theme:SelectPack(v)
+                TA:ApplyTheme(nil, nil, nextVal)
+            else
+                if TA.db then TA.db.reducedMotion = nextVal end
+                if TA.Theme and TA.Theme.SetReducedMotion then TA.Theme:SetReducedMotion(nextVal) end
             end
         end)
 
-        y = MakeSliderRow(content, y, w, "Background Opacity", 0.15, 1.00, 0.05,
+        y = MakeSliderRow(content, y, w, "Background Opacity", 0.50, 1.00, 0.05,
             function() return (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00 end,
             function(v) if TA.SetBgOpacity then TA:SetBgOpacity(v) end end)
 
@@ -562,7 +578,7 @@ function Settings:Render(content, sidebar)
             end
 
             do
-                local card = content:CreateTexture(nil, "BACKGROUND")
+                local card = AcquireRegion(content, "Tex", "BACKGROUND")
                 card:SetPoint("TOPLEFT",     content, "TOPLEFT",  14, navHudGroupTop)
                 card:SetPoint("BOTTOMRIGHT", content, "TOPRIGHT", -14, y - 2)
                 card:SetColorTexture(1, 1, 1, 0.04)
@@ -684,23 +700,26 @@ function Settings:Render(content, sidebar)
     end
 
     -- Quest automation: the protected-action features. Absent from builds that removed them.
+    local hasGuideDefer = Has("AutoQuest", "AutoEquip", "QuestTracker", "Arrow")
     local guideHosts = Has("AutoQuest", "AutoEquip", "QuestTracker", "VendorAssist")
     if guideHosts then
         y = MakeSection(content, y, w, "QUEST AUTOMATION")
 
-        y = MakeToggleRow(content, y, w, "Let Zygor handle questing, arrow and auto-equip when it's loaded", function()
-            local t = TA.charDB and TA.charDB.tracker
-            return not (t and t.deferToZygor == false)
-        end, function()
-            if TA.charDB then
-                TA.charDB.tracker = TA.charDB.tracker or {}
-                local on = TA.charDB.tracker.deferToZygor ~= false
-                TA.charDB.tracker.deferToZygor = not on
-            end
-        end)
+        if hasGuideDefer then
+            y = MakeToggleRow(content, y, w, "Let Zygor handle questing, arrow and auto-equip when it's loaded", function()
+                local t = TA.charDB and TA.charDB.tracker
+                return not (t and t.deferToZygor == false)
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    local on = TA.charDB.tracker.deferToZygor ~= false
+                    TA.charDB.tracker.deferToZygor = not on
+                end
+            end)
 
-        y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
-        y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+            y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
+            y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+        end
 
         -- Direct opt-in automation switches (always start OFF; Shift pauses).
         if Has("AutoQuest", "QuestTracker") then
@@ -752,6 +771,16 @@ function Settings:Render(content, sidebar)
                     TA.charDB.tracker.autoRepair = not (TA.charDB.tracker.autoRepair == true)
                 end
             end)
+
+            y = MakeToggleRow(content, y, w, "Repair from guild bank when available", function()
+                return not (TA.charDB and TA.charDB.tracker and TA.charDB.tracker.repairFromGuild == false)
+            end, function()
+                if TA.charDB then
+                    TA.charDB.tracker = TA.charDB.tracker or {}
+                    local on = not (TA.charDB.tracker.repairFromGuild == false)
+                    TA.charDB.tracker.repairFromGuild = not on
+                end
+            end)
         end
 
         y = y - 8
@@ -797,26 +826,30 @@ function Settings:Render(content, sidebar)
     end
 
     -- Combat: rotation prediction and nameplate markers.
-    if Has("CombatState", "SpecAdaptive", "NameplateObjectives", "TooltipScorer") then
+    if Has("CombatState", "SpecAdaptive", "NameplateObjectives", "TooltipScorer", "ProfessionOverload") then
         -- ═══════════════════════════════════════════════════════════════════
         -- COMBAT & ROTATION
         -- ═══════════════════════════════════════════════════════════════════
         y = MakeSection(content, y, w, "COMBAT & ROTATION")
 
-        y = MakeToggleRow(content, y, w, "Combat State Tracking (enables 'NEXT' ability highlighting in Rotation tab)", function()
-            return TA.db and TA.db.modules and TA.db.modules.CombatState ~= false
-        end, function()
-            if TA.db and TA.db.modules then
-                TA.db.modules.CombatState = (TA.db.modules.CombatState == false)
-            end
-        end)
+        if Has("CombatState") then
+            y = MakeToggleRow(content, y, w, "Combat State Tracking (enables 'NEXT' ability highlighting in Rotation tab)", function()
+                return TA.db and TA.db.modules and TA.db.modules.CombatState ~= false
+            end, function()
+                if TA.db and TA.db.modules then
+                    TA.db.modules.CombatState = (TA.db.modules.CombatState == false)
+                end
+            end)
+        end
 
-        y = MakeToggleRow(content, y, w, "Floating 'Next 3' Prediction Bar (shows next abilities during combat)", function()
-            return TA.charDB and TA.charDB.predictBar and TA.charDB.predictBar.visible
-        end, function()
-            local Rot = TA:GetModule("Rotation")
-            if Rot then Rot:TogglePredictBar() end
-        end)
+        if Has("Rotation") then
+            y = MakeToggleRow(content, y, w, "Floating 'Next 3' Prediction Bar (shows next abilities during combat)", function()
+                return TA.charDB and TA.charDB.predictBar and TA.charDB.predictBar.visible
+            end, function()
+                local Rot = TA:GetModule("Rotation")
+                if Rot and Rot.TogglePredictBar then Rot:TogglePredictBar() end
+            end)
+        end
 
         if Has("ProfessionOverload") then
             y = MakeToggleRow(content, y, w, "Gathering Overload reminder (context action button above the action bars)", function()
@@ -830,21 +863,25 @@ function Settings:Render(content, sidebar)
             end)
         end
 
-        y = MakeToggleRow(content, y, w, ("Nameplate Quest Markers (X on kill targets, " .. ToonAge.Utils.Glyph("star") .. " on loot targets)"), function()
-            return TA.db and TA.db.modules and TA.db.modules.NameplateObjectives ~= false
-        end, function()
-            if TA.db and TA.db.modules then
-                TA.db.modules.NameplateObjectives = not (TA.db.modules.NameplateObjectives ~= false)
-            end
-        end)
+        if Has("NameplateObjectives") then
+            y = MakeToggleRow(content, y, w, ("Nameplate Quest Markers (X on kill targets, " .. ToonAge.Utils.Glyph("star") .. " on loot targets)"), function()
+                return TA.db and TA.db.modules and TA.db.modules.NameplateObjectives ~= false
+            end, function()
+                if TA.db and TA.db.modules then
+                    TA.db.modules.NameplateObjectives = not (TA.db.modules.NameplateObjectives ~= false)
+                end
+            end)
+        end
 
-        y = MakeToggleRow(content, y, w, "Tooltip Upgrade Scoring (show +% upgrade on item hover)", function()
-            return TA.db and TA.db.modules and TA.db.modules.TooltipScorer ~= false
-        end, function()
-            if TA.db and TA.db.modules then
-                TA.db.modules.TooltipScorer = not (TA.db.modules.TooltipScorer ~= false)
-            end
-        end)
+        if Has("TooltipScorer") then
+            y = MakeToggleRow(content, y, w, "Tooltip Upgrade Scoring (show +% upgrade on item hover)", function()
+                return TA.db and TA.db.modules and TA.db.modules.TooltipScorer ~= false
+            end, function()
+                if TA.db and TA.db.modules then
+                    TA.db.modules.TooltipScorer = not (TA.db.modules.TooltipScorer ~= false)
+                end
+            end)
+        end
 
         y = y - 8
     end
@@ -857,21 +894,25 @@ function Settings:Render(content, sidebar)
         -- ═══════════════════════════════════════════════════════════════════
         y = MakeSection(content, y, w, "GEAR & DUNGEONS")
 
-        y = MakeToggleRow(content, y, w, "Dungeon Gear Suggestions (shows best upgrade per slot from M+ dungeons)", function()
-            return TA.db and TA.db.modules and TA.db.modules.DungeonGear ~= false
-        end, function()
-            if TA.db and TA.db.modules then
-                TA.db.modules.DungeonGear = (TA.db.modules.DungeonGear == false)
-            end
-        end)
+        if Has("DungeonGear") then
+            y = MakeToggleRow(content, y, w, "Dungeon Gear Suggestions (shows best upgrade per slot from M+ dungeons)", function()
+                return TA.db and TA.db.modules and TA.db.modules.DungeonGear ~= false
+            end, function()
+                if TA.db and TA.db.modules then
+                    TA.db.modules.DungeonGear = (TA.db.modules.DungeonGear == false)
+                end
+            end)
+        end
 
-        y = MakeToggleRow(content, y, w, "Gear Sets Auto-Swap (auto-equip sets on spec change or PvP entry)", function()
-            return TA.db and TA.db.modules and TA.db.modules.GearSets ~= false
-        end, function()
-            if TA.db and TA.db.modules then
-                TA.db.modules.GearSets = not (TA.db.modules.GearSets ~= false)
-            end
-        end)
+        if Has("GearSets") then
+            y = MakeToggleRow(content, y, w, "Gear Sets Auto-Swap (auto-equip sets on spec change or PvP entry)", function()
+                return TA.db and TA.db.modules and TA.db.modules.GearSets ~= false
+            end, function()
+                if TA.db and TA.db.modules then
+                    TA.db.modules.GearSets = not (TA.db.modules.GearSets ~= false)
+                end
+            end)
+        end
 
         y = y - 8
     end
@@ -982,18 +1023,24 @@ function Settings:Render(content, sidebar)
         end)
 
         y = y - 4
-        local ncNote = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local ncNote = AcquireRegion(content, "FS", "OVERLAY")
         ncNote:SetFont(STANDARD_TEXT_FONT, 9, "")
         ncNote:SetText("|cFF888780Inherit applies the preset above with no popup — automation, "
                      .. "prediction bar and arrow only. Window positions and per-character tuning "
                      .. "are not copied. The button runs the setup wizard on this character now.|r")
         ncNote:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y)
-        ncNote:SetWidth(w - 28)
+        ncNote:SetWidth(math.max(w - 28, 60))
+        if ncNote.SetWordWrap then ncNote:SetWordWrap(true) end
         ncNote:SetJustifyH("LEFT")
+        if ncNote.SetHeight then ncNote:SetHeight(400) end
+        local ncH = math.max(24, math.ceil(((ncNote.GetStringHeight and ncNote:GetStringHeight()) or 32) + 4))
+        if ncNote.SetHeight then ncNote:SetHeight(ncH) end
         table.insert(self.frames, ncNote)
-        y = y - 34
+        y = y - ncH - 6
 
-        local wizBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        local wizBtn = AcquireWidget("btn", content, function(p)
+            return CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+        end)
         wizBtn:SetSize(150, 22)
         wizBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y)
         wizBtn:SetText("Run setup wizard")
@@ -1004,18 +1051,41 @@ function Settings:Render(content, sidebar)
         y = y - 8
     end
 
+    -- Visible tabs: instant tab visibility control (replaces legacy OpenOptionsFrame).
+    do
+        local tabs = (TA.ProfileTabs and TA:ProfileTabs()) or TA.DEFAULT_TABS or {}
+        local toggleTabs = {}
+        for _, t in ipairs(tabs) do
+            if t.id ~= "character" and (not TA.IsTabAvailable or TA:IsTabAvailable(t.id)) then
+                toggleTabs[#toggleTabs + 1] = t
+            end
+        end
+        if #toggleTabs > 0 then
+            y = MakeSection(content, y, w, "VISIBLE TABS (applies instantly)")
+            for _, t in ipairs(toggleTabs) do
+                local tabID = t.id
+                y = MakeToggleRow(content, y, w, t.label or tabID, function()
+                    return not (TA.db and TA.db.disabledTabs and TA.db.disabledTabs[tabID])
+                end, function()
+                    if not TA.db then return end
+                    TA.db.disabledTabs = TA.db.disabledTabs or {}
+                    if TA.db.disabledTabs[tabID] then
+                        TA.db.disabledTabs[tabID] = nil
+                    else
+                        TA.db.disabledTabs[tabID] = true
+                    end
+                    if TA.UI and TA.UI.RebuildTabs then TA.UI:RebuildTabs() end
+                end)
+            end
+            y = y - 8
+        end
+    end
+
     -- ═══════════════════════════════════════════════════════════════════
-    -- MODULES (advanced — disable features you don't use)
+    -- MODULES (advanced — disable modules that don't have a row above)
     -- ═══════════════════════════════════════════════════════════════════
-    -- Filtered to what this build registered. The full list is every module
-    -- that has ever been toggleable; a toggle for a module the client never
-    -- loaded is a switch wired to nothing. The HEADER is drawn only if at least
-    -- one survives -- a section title over empty space, which is what Forever
-    -- showed, reads as a feature that failed to load.
     local moduleList = {}
-    for _, name in ipairs({ "NavHud", "MapPins", "CombatState", "DungeonGear",
-                            "TravelRouter", "Onboarding", "GearSets",
-                            "NameplateObjectives", "TooltipScorer" }) do
+    for _, name in ipairs({ "NavHud", "Onboarding" }) do
         if Has(name) then moduleList[#moduleList + 1] = name end
     end
 
@@ -1040,7 +1110,9 @@ function Settings:Render(content, sidebar)
         y = MakeInfoRow(content, y, w, "Storage",
             "On this computer only. Never uploaded.")
 
-        local copyBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        local copyBtn = AcquireWidget("btn", content, function(p)
+            return CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+        end)
         copyBtn:SetSize(220, 22)
         copyBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y)
         copyBtn:SetText("Copy recent sessions")
@@ -1051,7 +1123,9 @@ function Settings:Render(content, sidebar)
         table.insert(self.frames, copyBtn)
         y = y - 26
 
-        local clearBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+        local clearBtn = AcquireWidget("btn", content, function(p)
+            return CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+        end)
         clearBtn:SetSize(220, 22)
         clearBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y)
         local function ClearLabel()
@@ -1069,7 +1143,7 @@ function Settings:Render(content, sidebar)
         y = y - 30
     end
 
-    if not guideHosts then
+    if not guideHosts and hasGuideDefer then
         y = MakeSection(content, y, w, "GUIDE ADDONS")
         y = GuideToggle(y, "deferToZygor", "Let Zygor handle questing, arrow and auto-equip when it's loaded")
         y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
@@ -1134,14 +1208,19 @@ function Settings:Render(content, sidebar)
     end
 
     y = y - 16
-    local note = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local note = AcquireRegion(content, "FS", "OVERLAY")
     note:SetFont(STANDARD_TEXT_FONT, 9, "")
-    note:SetText("|cFF888780Settings are saved per-character except where a section says otherwise. Module toggles require /reload to take effect.\nFeature toggles (Arrow, NavHud, Auto-Quest) apply instantly.|r")
+    local instantExamples = Has("Arrow", "NavHud") and "Arrow, NavHud, Auto-Quest, Theme" or "Theme, Tabs, Automation"
+    note:SetText("|cFF888780Settings are saved per-character except where a section says otherwise. Module toggles require /reload to take effect.\nFeature toggles (" .. instantExamples .. ") apply instantly.|r")
     note:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y)
-    note:SetWidth(w - 28)
+    note:SetWidth(math.max(w - 28, 60))
+    if note.SetWordWrap then note:SetWordWrap(true) end
     note:SetJustifyH("LEFT")
+    if note.SetHeight then note:SetHeight(400) end
+    local noteH = math.max(24, math.ceil(((note.GetStringHeight and note:GetStringHeight()) or 30) + 4))
+    if note.SetHeight then note:SetHeight(noteH) end
     table.insert(self.frames, note)
-    y = y - 30
+    y = y - noteH - 10
 
     content:SetHeight(math.abs(y) + 20)
 
@@ -1371,6 +1450,7 @@ local PROFILE_KEYS = {
     "tracker.autoEquip",
     "tracker.autoSellJunk",
     "tracker.autoRepair",
+    "tracker.repairFromGuild",
     "tracker.replaceBlizzTracker",
     "predictBar.visible",
     "arrow.visible",
@@ -1438,6 +1518,9 @@ function Settings:ImportProfile(str)
         return false, "Invalid profile format (missing header)."
     end
 
+    local allowedKeys = {}
+    for _, k in ipairs(PROFILE_KEYS) do allowedKeys[k] = true end
+
     local applied = 0
     for i = 2, #lines do
         local line = lines[i]
@@ -1451,14 +1534,15 @@ function Settings:ImportProfile(str)
                 elseif tonumber(val) then parsed = tonumber(val)
                 else parsed = val end
 
-                -- Module toggles go to TA.db.modules
+                -- Module toggles go to TA.db.modules (validated against known modules)
                 if key:match("^mod%.") then
                     local modName = key:sub(5)
-                    if TA.db and TA.db.modules then
+                    if type(parsed) == "boolean" and TA.db and TA.db.modules
+                        and (TA.db.modules[modName] ~= nil or (TA.GetRegisteredModule and TA:GetRegisteredModule(modName))) then
                         TA.db.modules[modName] = parsed
                         applied = applied + 1
                     end
-                else
+                elseif allowedKeys[key] then
                     WriteKey(key, parsed)
                     applied = applied + 1
                 end

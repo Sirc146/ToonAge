@@ -60,6 +60,16 @@ local PREPULL_SECONDS = 3
 local PREPULL_MAX     = 4
 local prepull = {}
 
+local castBegan, channelBegan
+
+local function AddActive(from)
+    if not current or not from then return end
+    local dt = GetTime() - from
+    if dt and dt > 0 and dt < 30 then
+        current.active = (current.active or 0) + dt
+    end
+end
+
 local function OnCast(spellID)
     if spellID == nil or isSecret(spellID) then return end
     if not current then
@@ -70,6 +80,12 @@ local function OnCast(spellID)
     local n = #current.casts
     if n >= MAX_CASTS then return end
     current.casts[n + 1] = { GetTime() - current.start, spellID }
+    -- Credit instant casts (not preceded by UNIT_SPELLCAST_START/CHANNEL_START)
+    -- one GCD of active time so instant-heavy specs don't read 0% active.
+    if not castBegan and not channelBegan then
+        local dur = math.max(0, GetTime() - current.start)
+        current.active = math.min(dur, (current.active or 0) + GCD_SECONDS)
+    end
 end
 
 local function FightStart()
@@ -81,16 +97,6 @@ local function FightStart()
         end
     end
     prepull = {}
-end
-
-local castBegan, channelBegan
-
-local function AddActive(from)
-    if not current or not from then return end
-    local dt = GetTime() - from
-    if dt and dt > 0 and dt < 30 then
-        current.active = (current.active or 0) + dt
-    end
 end
 
 local function FightEnd()
@@ -317,6 +323,7 @@ local function RenderCoach(content, y, s)
         return L:Paragraph(content, y, "No checked reference for your class yet.", { color = L.C_DIM })
     end
 
+    if not TA.charDB then return y end
     TA.charDB.coachSpec = TA.charDB.coachSpec or {}
     TA.charDB.coachSpecManual = TA.charDB.coachSpecManual or {}
     local detected = DetectSpec(token)
@@ -358,26 +365,7 @@ local function RenderCoach(content, y, s)
         y = L:Paragraph(content, y, "Not in the guide's priority -- worth checking if it earns its "
             .. "cast: " .. table.concat(extras, ", "), { color = L.C_SECONDARY })
     end
-    y = L:Paragraph(content, y, "Reference: Icy Veins " .. chosen .. " guide (written for the "
-        .. "beta's level-20 cap). Only abilities in your spellbook are judged.", { color = L.C_DIM })
-    -- Version stamp (2026-10-03). The references were written for the beta's
-    -- level-20 cap. The beta cap rises to 30 during the test, the beta closes
-    -- 2026-10-21 and live launches 2026-11-04 at cap 60, so the comparison
-    -- carries its own expiry instead of quietly turning into wrong advice.
-    local level = tonumber(UnitLevel("player")) or 0
-    local now = time and time() or 0
-    local BETA_END = 1792566000            -- 2026-10-21 00:00 PDT
-    local stale
-    if level > GUIDE_WRITTEN_FOR then
-        stale = string.format("You are level %d; this reference was written for level %d. "
-            .. "Treat its priority as a starting point, not a check.", level, GUIDE_WRITTEN_FOR)
-    elseif now > BETA_END then
-        stale = "This reference was written for the beta. Live Forever may differ until it is "
-            .. "re-checked against a launch guide."
-    end
-    if stale then
-        y = L:Paragraph(content, y, stale, { color = L.C_WARNING })
-    end
+    y = L:Paragraph(content, y, "Reference: Forever " .. chosen .. " priority guide. Only abilities in your spellbook are judged.", { color = L.C_DIM })
     return y
 end
 
@@ -513,7 +501,13 @@ function M:Init()
         elseif event == "UNIT_SPELLCAST_FAILED" then
             -- Pressing a key during an ongoing cast fires FAILED; only stop
             -- active-time tracking if the player is no longer casting.
-            local stillCasting = (type(UnitCastingInfo) == "function") and (UnitCastingInfo("player") ~= nil)
+            local stillCasting = false
+            if type(UnitCastingInfo) == "function" then
+                local okCast, castName = pcall(UnitCastingInfo, "player")
+                if okCast and castName ~= nil then
+                    stillCasting = true
+                end
+            end
             if not stillCasting then
                 AddActive(castBegan)
                 castBegan = nil

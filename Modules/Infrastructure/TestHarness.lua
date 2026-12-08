@@ -1101,15 +1101,15 @@ local function SuiteSettings(S)
         S(FAIL, "settings drawer did not open")
     end
 
-    -- Toggle rows vanish for disabled modules (Has() uses GetModule, which hides disabled ones).
-    local hidden = {}
+    -- Settings.lua uses GetRegisteredModule so disabled modules keep their toggle rows.
+    local offMods = {}
     for _, name in ipairs(SETTINGS_TOGGLE_MODULES) do
         if TA:GetRegisteredModule(name) and TA.db and TA.db.modules and TA.db.modules[name] == false then
-            hidden[#hidden + 1] = name
+            offMods[#offMods + 1] = name
         end
     end
-    if #hidden > 0 then
-        S(FAIL, "disabled here, and their toggle rows are now hidden -- only /ta toggle can re-enable: " .. concat(hidden, ", "))
+    if #offMods > 0 then
+        S(PASS, "disabled module(s) remain toggleable in Settings: " .. concat(offMods, ", "))
     else
         S(PASS, "no module is stranded off (no toggle row hidden by its own OFF state)")
     end

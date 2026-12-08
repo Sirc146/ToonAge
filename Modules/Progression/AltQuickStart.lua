@@ -56,7 +56,7 @@ end
 
 local function GetGearSummary()
     local _, equipped = GetAverageItemLevel()
-    local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 80
+    local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 90
 
     -- Determine gear milestone
     local milestone = "Leveling"
@@ -340,23 +340,25 @@ function AQS:PopulatePanel()
                 if QT and QT.ShowToast then QT:ShowToast("Can't change talents in combat") end
                 return
             end
-            -- Try direct import via C_ClassTalents (Dragonflight+)
-            if C_ClassTalents and C_ClassTalents.ImportLoadout then
+            -- Try direct import via C_ClassTalents (Dragonflight+ / Midnight)
+            -- Note: C_ClassTalents.ImportLoadout takes (configID, importString, name);
+            -- if unavailable or unsuccessful, fall back to the safe copy window.
+            local imported = false
+            if C_ClassTalents and C_ClassTalents.ImportLoadout and C_ClassTalents.GetActiveConfigID then
                 local configID = C_ClassTalents.GetActiveConfigID()
                 if configID then
-                    local ok, err = pcall(C_ClassTalents.ImportLoadout, capturedString)
-                    if ok then
-                        impLbl:SetText((ToonAge.Utils.Glyph("check") .. " Loaded!"))
-                        impLbl:SetTextColor(0.29, 1.00, 0.48, 1)
-                        C_Timer.After(2, function() impLbl:SetText((ToonAge.Utils.Glyph("bolt") .. " Load This Build")) end)
-                    else
-                        -- Fallback: copy to clipboard
-                        AQS:CopyStringToClipboard(capturedString)
+                    local ok, res = pcall(C_ClassTalents.ImportLoadout, configID, capturedString, buildName or "ToonAge")
+                    if ok and res ~= false then
+                        imported = true
                     end
-                else
-                    AQS:CopyStringToClipboard(capturedString)
                 end
+            end
+            if imported then
+                impLbl:SetText((ToonAge.Utils.Glyph("check") .. " Loaded!"))
+                impLbl:SetTextColor(0.29, 1.00, 0.48, 1)
+                C_Timer.After(2, function() impLbl:SetText((ToonAge.Utils.Glyph("bolt") .. " Load This Build")) end)
             else
+                -- Fallback: open copy dialog
                 AQS:CopyStringToClipboard(capturedString)
             end
         end)
@@ -638,7 +640,8 @@ function AQS:PopulatePanel()
                     lowestIlvl = 0
                     break
                 else
-                    local ilvl = GetDetailedItemLevelInfo and GetDetailedItemLevelInfo(link) or 0
+                    local getIlvl = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+                    local ilvl = (getIlvl and getIlvl(link)) or 0
                     if ilvl < lowestIlvl then
                         lowestIlvl = ilvl
                         lowestSlot = slotID
@@ -725,6 +728,11 @@ function AQS:CopyStringToClipboard(str)
     local Talents = TA:GetModule("Talents")
     if Talents and Talents.OpenSafeCopyFrame then
         Talents:OpenSafeCopyFrame("Talent Build", str)
+        return
+    end
+    -- Use ToonAge's central copy window if available
+    if TA and TA.ShowCopyWindow then
+        TA:ShowCopyWindow("Talent Build Import", str)
         return
     end
     -- Fallback: print to chat

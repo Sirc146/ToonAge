@@ -31,7 +31,19 @@ end
 function M:Catalog()
     local data = TA.Data and TA.Data.ForeverReagents
     if type(data) ~= "table" then return {} end
-    return data
+    local classToken
+    if type(UnitClass) == "function" then
+        local ok, _, tok = pcall(UnitClass, "player")
+        if ok and type(tok) == "string" and tok ~= "" then classToken = tok end
+    end
+    if not classToken then return data end
+    local filtered = {}
+    for _, item in ipairs(data) do
+        if type(item) == "table" and (type(item.classes) ~= "table" or item.classes[classToken]) then
+            filtered[#filtered + 1] = item
+        end
+    end
+    return filtered
 end
 
 function M:ByID(itemID)
@@ -286,7 +298,7 @@ function M:Rows()
                     local ok, known = pcall(compat.PlayerKnowsSpell, study)
                     if ok and known == true then
                         row.studyWarning = true
-                        row.studyText = "Light Feather is below target and Study is known"
+                        row.studyText = (row.name or "Reagent") .. " is below target and Study is known"
                     end
                 end
             end
@@ -342,10 +354,14 @@ function M:RefreshViews()
     local drawer = TA._settingsDrawer
     if type(drawer) == "table" and type(drawer.IsShown) == "function" then
         local ok, shown = pcall(drawer.IsShown, drawer)
-        if ok and shown and drawer.content then
-            local Settings = TA.GetModule and TA:GetModule("Settings")
-            if Settings and type(Settings.Render) == "function" then
-                pcall(Settings.Render, Settings, drawer.content, drawer.sidebar)
+        if ok and shown then
+            if type(TA.RefreshSettingsDrawer) == "function" then
+                pcall(TA.RefreshSettingsDrawer, TA)
+            elseif drawer.content then
+                local Settings = TA.GetModule and TA:GetModule("Settings")
+                if Settings and type(Settings.Render) == "function" then
+                    pcall(Settings.Render, Settings, drawer.content, drawer.sidebar)
+                end
             end
         end
     end

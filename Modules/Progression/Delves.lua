@@ -312,6 +312,9 @@ function Delves:Render(content, sidebar)
         nextLbl:SetText("|cFF4AFF7AMax tier reached!|r  Tier 11 awards Hero Mistcrests; loot stops improving after Tier 8.")
     end
     nextLbl:SetTextColor(0.55, 0.55, 0.55, 1)
+    nextLbl:SetWidth(w - 24)
+    nextLbl:SetJustifyH("LEFT")
+    nextLbl:SetWordWrap(true)
     nextLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -55)
 
     -- Source note
@@ -495,4 +498,8 @@ function Delves:RenderSidebar(sidebar, mode, mc, tier, tc, iLvl)
         row:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, current and -4 or -2)
         anchor = row
     end
+
+    -- Ensure the sidebar scroll child height covers the full tier ladder.
+    local sideH = 8 + 70 + 4 + 34 + 8 + 14 + (#TIERS * 15) + 20
+    if sidebar.SetHeight then sidebar:SetHeight(sideH) end
 end

@@ -547,6 +547,10 @@ local function ReadObserved(row)
     if atMax then
         displayText = "Max"
         barText = "Exalted"
+        if not cap or cap <= 0 or not into or into <= 0 then
+            into = 1
+            cap = 1
+        end
     elseif type(into) == "number" and type(cap) == "number" and cap > 0 then
         local pct = math.floor(math.min(math.max(into / cap, 0), 1) * 100 + 0.5)
         displayText = string.format("%s / %s", FormatComma(into), FormatComma(cap))

@@ -84,9 +84,12 @@ local function IsEquipment(itemLink)
     return EQUIP_LOC_TO_SLOT[equipLoc] ~= nil
 end
 
---- Get the best equipped score across all slots that an item could go into.
+--- Get the lowest equipped score across all slots that an item could go into
+--- (so paired ring/trinket slots compare against the weaker or empty slot).
 local function GetEquippedScore(itemLink, specID)
-    local _, _, _, _, _, _, _, _, equipLoc = GetItemInfo(itemLink)
+    local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not getItemInfo then return 0 end
+    local _, _, _, _, _, _, _, _, equipLoc = getItemInfo(itemLink)
     if not equipLoc then return 0 end
     local slots = EQUIP_LOC_TO_SLOT[equipLoc]
     if not slots then return 0 end
@@ -94,17 +97,19 @@ local function GetEquippedScore(itemLink, specID)
     local Gear = TA:GetModule("Gear")
     if not Gear or not Gear.CalculateItemScore then return 0 end
 
-    local best = 0
+    local lowest = nil
     for _, slotID in ipairs(slots) do
         local equippedLink = GetInventoryItemLink("player", slotID)
-        if equippedLink then
-            local ok, score = pcall(Gear.CalculateItemScore, equippedLink, specID, "pve")
-            if ok and type(score) == "number" and score > best then
-                best = score
-            end
+        if not equippedLink then
+            return 0   -- empty paired slot = guaranteed upgrade
+        end
+        local ok, score = pcall(Gear.CalculateItemScore, equippedLink, specID, "pve")
+        local val = (ok and type(score) == "number") and score or 0
+        if not lowest or val < lowest then
+            lowest = val
         end
     end
-    return best
+    return lowest or 0
 end
 
 -- ── Overlay Frame Management ──────────────────────────────────────────────────
@@ -268,7 +273,7 @@ local function ScoreRewards()
                 elseif data.pct < -1 then
                     overlay.pctText:SetText(string.format("|cFFFF4444%.1f%%|r", data.pct))
                 else
-                    overlay.pctText:SetText("|cFFAAAAAAAA~0%%|r")
+                    overlay.pctText:SetText("|cFFAAAAAAAA~0%|r")
                 end
 
                 -- Best item highlight

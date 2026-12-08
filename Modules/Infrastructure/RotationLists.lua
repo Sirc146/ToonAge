@@ -231,11 +231,16 @@ local function BandAt(bands, level)
 end
 
 function RL.CanAsk()
-    return type(IsPlayerSpell) == "function" or type(IsSpellKnown) == "function"
+    return (C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function")
+        or type(IsPlayerSpell) == "function" or type(IsSpellKnown) == "function"
 end
 
 function RL.Knows(spellID)
     if type(spellID) ~= "number" then return false end
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok and known == true then return true end
+    end
     if type(IsPlayerSpell) == "function" then
         local ok, known = pcall(IsPlayerSpell, spellID)
         if ok and known == true then return true end
@@ -511,6 +516,10 @@ function RL.StatusLine()
     local lookup
     if C_Spell and type(C_Spell.GetSpellInfo) == "function" then
         lookup = C_Spell.GetSpellInfo
+    elseif TA.Compat and type(TA.Compat.GetSpellInfo) == "function" then
+        lookup = TA.Compat.GetSpellInfo
+    elseif type(GetSpellInfo) == "function" then
+        lookup = GetSpellInfo
     end
     local misses, n, asked = RL.Misses(lookup)
     if not misses then return "Rotation spells: no list" end

@@ -142,19 +142,52 @@ local CLASS_ARMOUR = {
     MONK        = { "Leather" },
 }
 
-local function ItemIsWearableByClass(itemLink, equipLoc)
-    -- Universal slots (jewellery, cloaks, weapons, shields, off-hands, ranged/relics)
-    -- Weapons/shields use weapon proficiencies rather than armor subtypes.
-    local nonArmorSlots = {
-        INVTYPE_FINGER = 1, INVTYPE_TRINKET = 1, INVTYPE_NECK = 1, INVTYPE_CLOAK = 1,
-        INVTYPE_WEAPON = 1, INVTYPE_2HWEAPON = 1, INVTYPE_WEAPONMAINHAND = 1,
-        INVTYPE_WEAPONOFFHAND = 1, INVTYPE_SHIELD = 1, INVTYPE_HOLDABLE = 1,
-        INVTYPE_RANGED = 1, INVTYPE_RANGEDRIGHT = 1, INVTYPE_THROWN = 1, INVTYPE_RELIC = 1,
-    }
-    if nonArmorSlots[equipLoc] then return true end
+local CLASS_SHIELDS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_DUAL_WIELD = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
+local CLASS_RELIC_SUB = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
+local CLASS_WEAPONS = {
+    WARRIOR = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PALADIN = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
+    HUNTER  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    ROGUE   = { ["One-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
+    PRIEST  = { ["One-Handed Maces"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    SHAMAN  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
+    MAGE    = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    WARLOCK = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
+}
 
+local function ItemIsWearableByClass(itemLink, equipLoc)
     local _, classFile = UnitClass("player")
     local level = (type(UnitLevel) == "function" and tonumber(UnitLevel("player"))) or 70
+    local _, _, _, _, minLevel, _, itemSubType, _, _, _, _, classID, subClassID = GetItemInfo(itemLink)
+    if type(minLevel) == "number" and minLevel > level then return false end
+
+    -- Jewellery, cloaks, and holdable offhands are universal
+    if equipLoc == "INVTYPE_FINGER" or equipLoc == "INVTYPE_TRINKET"
+        or equipLoc == "INVTYPE_NECK" or equipLoc == "INVTYPE_CLOAK"
+        or equipLoc == "INVTYPE_HOLDABLE" then
+        return true
+    end
+    if not classFile then return true end
+    if equipLoc == "INVTYPE_SHIELD" or (classID == 4 and subClassID == 6) then
+        return CLASS_SHIELDS[classFile] == true
+    end
+    if equipLoc == "INVTYPE_RELIC" or (classID == 4 and type(subClassID) == "number" and CLASS_RELIC_SUB[subClassID]) then
+        if type(subClassID) == "number" and CLASS_RELIC_SUB[subClassID] then
+            return CLASS_RELIC_SUB[subClassID] == classFile
+        end
+        return classFile == "PALADIN" or classFile == "DRUID" or classFile == "SHAMAN"
+    end
+    if classID == 2 or equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_2HWEAPON"
+        or equipLoc == "INVTYPE_WEAPONMAINHAND" or equipLoc == "INVTYPE_WEAPONOFFHAND"
+        or equipLoc == "INVTYPE_RANGED" or equipLoc == "INVTYPE_RANGEDRIGHT" or equipLoc == "INVTYPE_THROWN" then
+        if equipLoc == "INVTYPE_WEAPONOFFHAND" and not CLASS_DUAL_WIELD[classFile] then return false end
+        local wAllowed = CLASS_WEAPONS[classFile]
+        if wAllowed and type(itemSubType) == "string" and not wAllowed[itemSubType] then return false end
+        return true
+    end
+
     local allowed = CLASS_ARMOUR[classFile]
     if not allowed then return true end  -- unknown class: allow
     -- Pre-40 TBC armor progression: Warriors/Paladins wear Mail until 40;
@@ -167,9 +200,7 @@ local function ItemIsWearableByClass(itemLink, equipLoc)
         end
     end
 
-    local _, _, _, _, _, _, itemSubType = GetItemInfo(itemLink)
     if not itemSubType then return true end  -- cache miss: allow
-
     for _, a in ipairs(allowed) do
         if itemSubType:find(a) then return true end
     end
@@ -189,39 +220,72 @@ local function BestSlotForItem(itemLink, equipLoc, newIlvl)
         if ohLink then return nil end
     end
 
-    -- Stat-weight scoring via Gear module if available
-    local GearMod = TA:GetModule("Gear")
-    local useScoring = (GearMod and GearMod.CalculateItemScore)
+    -- Off-hand guard: never auto-equip into slot 17 while wearing a 2H weapon in slot 16.
+    local mhLink = GetInventoryItemLink("player", INVSLOT_MAINHAND)
+    local wearing2H = false
+    if mhLink then
+        local _, _, _, _, _, _, _, _, mhLoc = GetItemInfo(mhLink)
+        wearing2H = (mhLoc == "INVTYPE_2HWEAPON")
+    end
+    local _, classFile = UnitClass("player")
 
-    local newScore = newIlvl  -- fallback to ilvl
-    if useScoring then
+    -- Stat-weight scoring via Gear module if available. Never mix raw ilvl
+    -- with stat-weight scores in the same comparison.
+    local GearMod = TA:GetModule("Gear")
+    local hasScorer = (GearMod and type(GearMod.CalculateItemScore) == "function")
+    local newStatScore
+    if hasScorer then
         local ok, s = pcall(GearMod.CalculateItemScore, itemLink)
-        if ok and type(s) == "number" and s > 0 then newScore = s end
+        if ok and type(s) == "number" and s > 0 then newStatScore = s end
+    end
+    if TA.TooltipScan and TA.TooltipScan.HasHiddenValue then
+        local okH, hidden = pcall(TA.TooltipScan.HasHiddenValue, TA.TooltipScan, itemLink, newStatScore or 0, equipLoc)
+        if okH and hidden then return nil end
     end
 
     -- For slots with two candidates (rings, trinkets, weapons), pick the
     -- slot where the new item is the biggest upgrade.
     local bestSlot, bestCurrentScore = nil, math.huge
     for _, slotID in ipairs(candidates) do
-        local curLink = GetInventoryItemLink("player", slotID)
-        local curScore = 0
-        if curLink then
-            if useScoring then
-                local ok, s = pcall(GearMod.CalculateItemScore, curLink)
-                if ok and type(s) == "number" and s > 0 then
-                    curScore = s
-                else
-                    curScore = EquippedIlvl(slotID)
-                end
-            else
-                curScore = EquippedIlvl(slotID)
+        local skipSlot = false
+        if slotID == INVSLOT_OFFHAND then
+            if wearing2H then skipSlot = true end
+            if equipLoc == "INVTYPE_WEAPON" and classFile and not CLASS_DUAL_WIELD[classFile] then
+                skipSlot = true
             end
         end
-
-        -- Only equip if new item scores HIGHER than what's in the slot
-        if newScore > curScore and curScore < bestCurrentScore then
-            bestCurrentScore = curScore
-            bestSlot = slotID
+        if not skipSlot then
+            local curLink = GetInventoryItemLink("player", slotID)
+            local newMetric, curMetric
+            if not curLink then
+                newMetric = newStatScore or newIlvl
+                curMetric = 0
+            else
+                local curStatScore
+                if hasScorer then
+                    local ok, s = pcall(GearMod.CalculateItemScore, curLink)
+                    if ok and type(s) == "number" and s > 0 then curStatScore = s end
+                end
+                if TA.TooltipScan and TA.TooltipScan.HasHiddenValue then
+                    local _, _, _, _, _, _, _, _, cLoc = GetItemInfo(curLink)
+                    local okH, hidden = pcall(TA.TooltipScan.HasHiddenValue, TA.TooltipScan, curLink, curStatScore or 0, cLoc)
+                    if okH and hidden then skipSlot = true end
+                end
+                if not skipSlot then
+                    if newStatScore and curStatScore then
+                        newMetric, curMetric = newStatScore, curStatScore
+                    elseif not hasScorer then
+                        newMetric, curMetric = newIlvl, EquippedIlvl(slotID)
+                    else
+                        -- One side lacks a stat-weight score: never compare raw ilvl against weights
+                        skipSlot = true
+                    end
+                end
+            end
+            if not skipSlot and newMetric and curMetric and newMetric > curMetric and curMetric < bestCurrentScore then
+                bestCurrentScore = curMetric
+                bestSlot = slotID
+            end
         end
     end
 

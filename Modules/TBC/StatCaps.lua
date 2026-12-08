@@ -388,8 +388,8 @@ function M:Render(content, side)
         if exp.capped then
             note = "Dodge is fully removed. Parry only matters if you are in front of the target."
         else
-            local rating, source = TA.TBCStats:PercentToRating("EXPERTISE",
-                (exp.cap - exp.current) * 0.25)
+            local perPoint, source = TA.TBCStats:GetExpertiseRatingPerPoint()
+            local rating = perPoint and ((exp.cap - exp.current) * perPoint) or nil
             if rating then
                 note = string.format("Need %d more expertise (%s%s rating)",
                     exp.needed, U.Rating(rating), source == "derived" and "" or " approx.")

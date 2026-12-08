@@ -1108,11 +1108,13 @@ function QT:HandleAutoQuest(event)
         local offeredByPlayer = (QuestIsFromAreaTrigger and not QuestIsFromAreaTrigger())
                              and UnitIsPlayer("questnpc")
         if offeredByPlayer then
-            -- Only auto-accept shares from friends/guild
+            -- Only auto-accept shares from friends/guild (guard Retail 12.x secrets)
             local name = UnitName("questnpc")
-            local isFriend = name and (C_FriendList.IsFriend(name)
-                          or (C_BattleNet and C_BattleNet.GetAccountInfoByGUID
-                              and C_BattleNet.GetAccountInfoByGUID(UnitGUID("questnpc"))))
+            local guid = UnitGUID("questnpc")
+            if (U.IsSecret and (U.IsSecret(name) or U.IsSecret(guid))) then return end
+            local isFriend = name and ((C_FriendList and C_FriendList.IsFriend and C_FriendList.IsFriend(name))
+                          or (guid and C_BattleNet and C_BattleNet.GetAccountInfoByGUID
+                              and C_BattleNet.GetAccountInfoByGUID(guid)))
             local isGuild = name and IsInGuild() and UnitIsInMyGuild("questnpc")
             if not isFriend and not isGuild then return end
         end
@@ -1162,7 +1164,8 @@ function QT:HandleAutoQuest(event)
                 for i = 1, numChoices do
                     local link = GetQuestItemLink("choice", i)
                     if link then
-                        local itemID = GetItemInfoInstant(link)
+                        local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+                        local itemID = getInstant and getInstant(link)
                         if itemID == step.reward then
                             GetQuestReward(i)
                             return
@@ -1218,7 +1221,8 @@ function QT:HandleAutoQuest(event)
         -- without the click being taken away. Name it rather than saying
         -- "choice 3", because the window's order is not obvious mid-sentence.
         local bestLink = GetQuestItemLink("choice", bestIdx)
-        local name = bestLink and (GetItemInfo(bestLink)) or ("choice " .. bestIdx)
+        local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local name = (bestLink and getItemInfo and getItemInfo(bestLink)) or ("choice " .. bestIdx)
         TA:Raw(TA.LOG.OUTPUT, ("|cFFFFD100[ToonAge]|r %d rewards to choose from — paused for you. "):format(numChoices)
               .. ("Best for your spec looks like |cFF4AFF7A%s|r."):format(tostring(name)))
         TA:Raw(TA.LOG.OUTPUT, "  |cFF888780Pick one to finish the turn-in. "

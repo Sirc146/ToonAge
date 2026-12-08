@@ -140,13 +140,18 @@ function A:RecordSession()
     -- How much of the addon is alive on this client. A low module count on
     -- retail means ApiGuard or a profile is blocking something it should not.
     local loaded = 0
-    for _ in pairs(TA.modules or {}) do loaded = loaded + 1 end
+    for _, mod in pairs(TA.modules or {}) do
+        if type(mod) == "table" and not mod._disabled and not mod._profileSkipped and not mod._initError then
+            loaded = loaded + 1
+        end
+    end
     self:Set("modules:loaded", loaded)
 
     -- Errors caught this session, as a crash signal we would otherwise only
     -- hear about if someone bothered to open an issue.
-    local errs = TA.ErrorLog and TA.ErrorLog.entries
-    if type(errs) == "table" then self:Set("errors:session", #errs) end
+    if TA.ErrorLog and type(TA.ErrorLog.GetCount) == "function" then
+        self:Set("errors:session", TA.ErrorLog:GetCount() or 0)
+    end
 end
 
 --- One line for /ta health, so the state is inspectable rather than magic.

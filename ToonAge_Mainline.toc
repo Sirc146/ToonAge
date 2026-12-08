@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 120001
+## Interface: 120107, 120105, 120100, 120001
 ## Title: |cFFFFD100ToonAge|r |cFF888780Retail|r
 ## Notes: All-in-one leveling, gear, rotation, and endgame companion.
 ## Author: Sirc
@@ -13,10 +13,10 @@
 ## X-Wago-ID: 56ndnjG9
 ## OptionalDependencies: WagoAnalytics
 # ── Mainline (Retail) TOC ──────────────────────────────────────────────
-# Interface list covers the retail test/live targets, per Warcraft Wiki's
+# Interface list covers the retail live/test targets, per Warcraft Wiki's
 # current-interface table (warcraft.wiki.gg/wiki/.toc):
-#     120100 = Mainline (live)   120105 = Mainline Test (PTR)
-#     120001 = Mainline Beta
+#     120107 = Mainline (Midnight 12.1.7 live)
+#     120105 = Mainline Test (PTR)   120100 = Midnight 12.1.0
 # PTR / XPTR / Beta are TEST AREAS for this one Mainline product, NOT separate
 # flavors. When a new PTR/Beta cycle bumps a build number, update it here — no
 # code branch is needed. Test builds are distinguished by the -dev version

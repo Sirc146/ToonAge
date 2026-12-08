@@ -241,6 +241,7 @@ end
 
 function CA:EnsureButton()
     if self._button then return self._button end
+    if CA.InCombat() then return nil end
     if type(CreateFrame) ~= "function" or not UIParent then return nil end
     local template = "SecureActionButtonTemplate"
     if BackdropTemplateMixin then
@@ -448,6 +449,15 @@ function CA:Paint(plan)
             btn:SetAttribute("item", nil)
             self._armed = false
         end
+        -- Release override binding while hidden so the player's key works normally
+        if self._boundKey then
+            if type(ClearOverrideBindings) == "function" then
+                ClearOverrideBindings(btn)
+            elseif type(ClearOverrideBinding) == "function" then
+                ClearOverrideBinding(btn, self._boundKey)
+            end
+            self._boundKey = nil
+        end
         return
     end
     local icon = CA.IconFor(plan)
@@ -476,6 +486,7 @@ function CA:Paint(plan)
     local was = self._shown
     if not was and btn.Show then btn:Show() end
     self._shown = true
+    self:ApplyBinding()
 end
 
 function CA:Commit(plan)
@@ -511,16 +522,18 @@ function CA:ApplyBinding()
     if not btn then return end
     local key = TA.db and TA.db.contextActionKey
     if type(key) ~= "string" or key == "" then key = nil end
-    if self._boundKey ~= key then
+    -- Only hold an override binding while an active context prompt is shown
+    local effectiveKey = self._shown and key or nil
+    if self._boundKey ~= effectiveKey then
         if type(ClearOverrideBindings) == "function" then
             ClearOverrideBindings(btn)
         elseif self._boundKey and type(ClearOverrideBinding) == "function" then
             ClearOverrideBinding(btn, self._boundKey)
         end
-        if key and type(SetOverrideBindingClick) == "function" then
-            SetOverrideBindingClick(btn, true, key, CA.BUTTON_NAME, "LeftButton")
+        if effectiveKey and type(SetOverrideBindingClick) == "function" then
+            SetOverrideBindingClick(btn, true, effectiveKey, CA.BUTTON_NAME, "LeftButton")
         end
-        self._boundKey = key
+        self._boundKey = effectiveKey
     end
     if btn.keyText and btn.keyText.SetText then
         btn.keyText:SetText(CA.KeyLabel(key))
@@ -557,8 +570,25 @@ end
 
 function CA:DrawKeybindRow(parent, y, width, remember)
     if type(CreateFrame) ~= "function" or not parent then return y end
-    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-    local row = CreateFrame("Button", nil, parent, template)
+    self._kbRowPool = self._kbRowPool or {}
+    local row = table.remove(self._kbRowPool)
+    if row then
+        row:SetParent(parent)
+        row:ClearAllPoints()
+        row:Show()
+    else
+        local template = BackdropTemplateMixin and "BackdropTemplate" or nil
+        row = CreateFrame("Button", nil, parent, template)
+        local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        if lbl.SetFont and STANDARD_TEXT_FONT then
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        end
+        if lbl.SetPoint then lbl:SetPoint("LEFT", row, "LEFT", 8, 0) end
+        row._lbl = lbl
+        row._releasePool = self._kbRowPool
+    end
+    local lbl = row._lbl
+    local isModern = TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
     row:SetSize((width or 300) - 28, 22)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
     if row.SetBackdrop then
@@ -567,15 +597,17 @@ function CA:DrawKeybindRow(parent, y, width, remember)
             edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1,
         })
-        row:SetBackdropColor(0.06, 0.06, 0.06, 1)
-        row:SetBackdropBorderColor(0.30, 0.25, 0.08, 0.4)
+        if isModern then
+            row:SetBackdropColor(0.063, 0.082, 0.110, 0.94)
+            row:SetBackdropBorderColor(1, 1, 1, 0.10)
+        else
+            row:SetBackdropColor(0.06, 0.06, 0.06, 1)
+            row:SetBackdropBorderColor(0.30, 0.25, 0.08, 0.4)
+        end
     end
-    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    if lbl.SetFont and STANDARD_TEXT_FONT then
-        lbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+    if lbl.SetTextColor then
+        if isModern then lbl:SetTextColor(0.88, 0.90, 0.93, 1) else lbl:SetTextColor(0.88, 0.83, 0.65, 1) end
     end
-    if lbl.SetPoint then lbl:SetPoint("LEFT", row, "LEFT", 8, 0) end
-    if lbl.SetTextColor then lbl:SetTextColor(0.88, 0.83, 0.65, 1) end
     local function Show()
         if lbl.SetText then
             lbl:SetText("Context action keybind: " .. CA:KeybindLabel())
@@ -599,7 +631,6 @@ function CA:DrawKeybindRow(parent, y, width, remember)
     end)
     if remember then
         remember(row)
-        remember(lbl)
     end
     return (y or 0) - 26
 end

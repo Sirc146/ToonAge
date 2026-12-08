@@ -214,6 +214,8 @@ local CLASS_MAX_ARMOR_SUB = {
     WARRIOR = 4, PALADIN = 4,
 }
 local CLASS_USES_SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_DUAL_WIELD  = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
+local CLASS_RELIC_SUB   = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
 local CLASS_WEAPONS = {
     WARRIOR = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1, ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1, ["Thrown"]=1 },
     PALADIN = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
@@ -223,17 +225,19 @@ local CLASS_WEAPONS = {
     SHAMAN  = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
     MAGE    = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
     WARLOCK = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
-    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+    DRUID   = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
 }
 
 local function CanPlayerEquipItem(equipLoc, itemSubType, classID, subClassID)
     local _, classToken = UnitClass and UnitClass("player")
     if not classToken then return true end
     local level = U.GetPlayerLevel and U.GetPlayerLevel() or 70
-    -- Armor check (skip cloaks, necks, rings, trinkets, holdables, relics)
+    -- Armor check (skip cloaks, necks, rings, trinkets, holdables)
     if classID == 4 and type(subClassID) == "number" then
         if subClassID == 6 then
             return CLASS_USES_SHIELD[classToken] == true
+        elseif CLASS_RELIC_SUB[subClassID] then
+            return CLASS_RELIC_SUB[subClassID] == classToken
         elseif subClassID >= 1 and subClassID <= 4 and equipLoc ~= "INVTYPE_CLOAK" then
             local maxSub = CLASS_MAX_ARMOR_SUB[classToken] or 4
             if (classToken == "WARRIOR" or classToken == "PALADIN") and level < 40 then maxSub = 3 end
@@ -243,31 +247,49 @@ local function CanPlayerEquipItem(equipLoc, itemSubType, classID, subClassID)
     elseif classID == 2 and type(itemSubType) == "string" then
         local allowed = CLASS_WEAPONS[classToken]
         if allowed and not allowed[itemSubType] then return false end
+        if equipLoc == "INVTYPE_WEAPONOFFHAND" and not CLASS_DUAL_WIELD[classToken] then return false end
     end
     return true
 end
 
---- Re-score a bag item against cap gaps adjusted as if `replacedSlots` were
---- removed first, so hit/expertise on the replaced item isn't double-counted.
-local function ScoreReplacement(self, link, role, gaps, equipped, replacedSlots)
-    if not gaps or not replacedSlots then
-        return self:ScoreItem(link, role, gaps)
+--- Build cap gaps as if `replacedSlots` were removed, then score BOTH the
+--- candidate and the replaced equipped item(s) against those SAME gaps.
+--- Symmetric scoring prevents a capped player from being recommended a strictly
+--- worse item just because removing the equipped hit reopened the cap gap.
+local function ScoreComparison(self, link, role, gaps, equipped, replacedSlots)
+    local effGaps = gaps
+    if gaps and replacedSlots then
+        local adjGaps = {}
+        for k, v in pairs(gaps) do adjGaps[k] = v end
+        local changed = false
+        for _, sid in ipairs(replacedSlots) do
+            local cur = equipped and equipped[sid]
+            if cur and cur.breakdown then
+                for _, b in ipairs(cur.breakdown) do
+                    if b.stat and adjGaps[b.stat] ~= nil and type(b.amount) == "number" then
+                        adjGaps[b.stat] = adjGaps[b.stat] + b.amount
+                        changed = true
+                    end
+                end
+            end
+        end
+        if changed then effGaps = adjGaps end
     end
-    local adjGaps = {}
-    for k, v in pairs(gaps) do adjGaps[k] = v end
-    local changed = false
-    for _, sid in ipairs(replacedSlots) do
-        local cur = equipped and equipped[sid]
-        if cur and cur.breakdown then
-            for _, b in ipairs(cur.breakdown) do
-                if b.stat and adjGaps[b.stat] ~= nil and type(b.amount) == "number" then
-                    adjGaps[b.stat] = adjGaps[b.stat] + b.amount
-                    changed = true
+    local candScore = self:ScoreItem(link, role, effGaps)
+    local curTotal = 0
+    if replacedSlots then
+        for _, sid in ipairs(replacedSlots) do
+            local cur = equipped and equipped[sid]
+            if cur and cur.link then
+                if effGaps == gaps then
+                    curTotal = curTotal + (cur.score or 0)
+                else
+                    curTotal = curTotal + self:ScoreItem(cur.link, role, effGaps)
                 end
             end
         end
     end
-    return self:ScoreItem(link, role, changed and adjGaps or gaps)
+    return candScore, curTotal
 end
 
 --- Bag items that outscore what is in the matching slot.
@@ -312,8 +334,7 @@ function M:FindUpgrades(role, gaps, equipped)
                             -- effect the score can't see — same "don't guess"
                             -- rule as the unscoreable handling below.
                         else
-                            local score2H = ScoreReplacement(self, link, role, gaps, equipped, { 16, 17 })
-                            local combined = (mh and mh.score or 0) + (oh and oh.score or 0)
+                            local score2H, combined = ScoreComparison(self, link, role, gaps, equipped, { 16, 17 })
                             if score2H > combined then
                                 upgrades[#upgrades + 1] = {
                                     link = link, name = name, quality = quality,
@@ -374,8 +395,20 @@ function M:FindUpgrades(role, gaps, equipped)
                         -- no message. A player wearing two on-use trinkets (a common TBC
                         -- loadout) stops seeing trinket upgrades at all, not just the
                         -- ones that fail to beat the current pair.
+                        -- For a one-hand weapon, only check slot 17 if the player can dual-wield
+                        -- and is NOT currently wielding a 2H weapon in slot 16.
+                        local slotsToCheck = targetSlots
+                        if equipLoc == "INVTYPE_WEAPON" then
+                            local _, cls = UnitClass and UnitClass("player")
+                            local mh = equipped[16]
+                            local canDW = (not cls) or CLASS_DUAL_WIELD[cls]
+                            if (not canDW) or (mh and mh.equipLoc == "INVTYPE_2HWEAPON") then
+                                slotsToCheck = { 16 }
+                            end
+                        end
+
                         local worstSlot, worstScore, blockedByHidden
-                        for _, s in ipairs(targetSlots) do
+                        for _, s in ipairs(slotsToCheck) do
                             local cur = equipped[s]
                             if cur and cur.unscoreable then
                                 blockedByHidden = true
@@ -417,15 +450,17 @@ function M:FindUpgrades(role, gaps, equipped)
                             end
                         end
 
-                        local effScore = worstSlot
-                            and ScoreReplacement(self, link, role, gaps, equipped, { worstSlot })
-                            or score
-                        if worstSlot and effScore > (worstScore or -1) then
+                        local effScore, effCur = score, (worstScore or -1)
+                        if worstSlot then
+                            effScore, effCur = ScoreComparison(self, link, role, gaps, equipped, { worstSlot })
+                            if not equipped[worstSlot] then effCur = -1 end
+                        end
+                        if worstSlot and effScore > effCur then
                             upgrades[#upgrades + 1] = {
                                 link = link, name = name, quality = quality,
                                 ilvl = U.SafeNum(ilvl), score = effScore,
-                                slot = worstSlot, currentScore = worstScore,
-                                gain = effScore - math.max(worstScore or 0, 0),
+                                slot = worstSlot, currentScore = effCur,
+                                gain = effScore - math.max(effCur, 0),
                                 unscoreable = candidateHidden,
                                 blockedByHidden = blockedByHidden,
                                 mainHandBlocks = mainHandBlocks,
@@ -781,9 +816,13 @@ function M:Render(content, side)
         })
     end
 
-    local heirlooms = TA:GetModule("Heirlooms")
-    if heirlooms and heirlooms.Draw then
-        y = heirlooms:Draw(content, y, L:Width(content)) or y
+    -- TBC Classic has no heirloom items; skip drawing the Heirlooms card here
+    -- (also eliminates a wasted frame allocation on TBC Gear renders).
+    if not TA.IsTBC then
+        local heirlooms = TA:GetModule("Heirlooms")
+        if heirlooms and heirlooms.Draw then
+            y = heirlooms:Draw(content, y, L:Width(content)) or y
+        end
     end
 
     L:Finish(content, y)

@@ -112,6 +112,18 @@ local function FetchActivities()
             local progress   = act.progress   or 0
             local isUnlocked = act.isUnlocked or (progress >= threshold and threshold > 0)
             local ilvl       = act.rewardItemIlvl or 0
+            if ilvl == 0 and act.id and C_WeeklyRewards.GetExampleRewardItemHyperlinks then
+                local okL, link = pcall(C_WeeklyRewards.GetExampleRewardItemHyperlinks, act.id)
+                if okL and type(link) == "string" and link ~= "" then
+                    local getIlvl = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+                    if getIlvl then
+                        local okI, v = pcall(getIlvl, link)
+                        if okI and type(v) == "number" and v > 0 then
+                            ilvl = v
+                        end
+                    end
+                end
+            end
 
             table.insert(tiers, {
                 activityID = act.id,
@@ -1005,9 +1017,8 @@ Weekly.SlashCommands = {
             if not text then text, freq = body:match("^(.-)%s+(daily)$") end
             text = text or body
             freq = (freq and freq:lower() == "daily") and "daily" or "weekly"
-            if text ~= "" and self.AddCustomTask then
-                self:AddCustomTask(text, freq)
-                TA:Raw(TA.LOG.OUTPUT, "|cFF4AFF7A[ToonAge Weekly]|r Added " .. freq .. " task: " .. text)
+            if text ~= "" and self.AddTask then
+                self:AddTask(text, freq)
                 if TA.UI and TA.UI:IsVisible() and TA.UI.activeTab == "weekly" then TA.UI:Refresh() end
                 return
             end

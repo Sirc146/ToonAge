@@ -264,14 +264,20 @@ end
 
 --- Sum of amount * weight. A key with no stored stat, or a stat with no
 --- weight, adds 0. Caps are not applied here.
-function M:ScoreStats(statTable, weights)
+function M:ScoreStats(statTable, weights, sameAs)
     local total = 0
     if type(statTable) ~= "table" or type(weights) ~= "table" then return 0 end
     for key, amount in pairs(statTable) do
         local stat = ITEM_KEY[key]
         local n = tonumber(amount)
-        if stat and n and weights[stat] then
-            total = total + (n * weights[stat])
+        if stat and n then
+            local w = weights[stat]
+            if not w and type(sameAs) == "table" and sameAs[stat] then
+                w = weights[sameAs[stat]]
+            end
+            if w then
+                total = total + (n * w)
+            end
         end
     end
     return total

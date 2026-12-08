@@ -124,7 +124,7 @@ function M:ApplyGlassBackdrop(frame, opts)
     frame:SetBackdrop(self.GLASS_BACKDROP_BASE)
     local bt = opts.baseTint or (isModern and activeTheme.glass.shell_fill) or { 0.05, 0.05, 0.06, 0.90 }
     frame:SetBackdropColor(bt[1], bt[2], bt[3], bt[4])
-    local bc = opts.borderColor or (isModern and activeTheme.glass.shell_rim) or { 0.30, 0.30, 0.35, 1.00 }
+    local bc = opts.borderColor or (isModern and (activeTheme.glass.shell_rim or activeTheme.glass.rim)) or { 0.30, 0.30, 0.35, 1.00 }
     frame:SetBackdropBorderColor(bc[1], bc[2], bc[3], bc[4])
 
     -- ── Layer 2: Frosted glass overlay texture (Classic glass only) ───
@@ -136,7 +136,7 @@ function M:ApplyGlassBackdrop(frame, opts)
         if not frame._glassFrost then
             local frost = CreateFrame("Frame", nil, frame, "BackdropTemplate")
             frost:SetAllPoints(frame)
-            frost:SetFrameLevel(frame:GetFrameLevel() + 1)
+            frost:SetFrameLevel(frame:GetFrameLevel())
             frame._glassFrost = frost
         end
         frame._glassFrost:SetBackdrop(self.GLASS_BACKDROP_FROST)
@@ -623,10 +623,9 @@ function M:InitDrawer()
     drawerChild:SetSize(self.DRAWER_WIDTH - 28, 400)
     drawerScroll:SetScrollChild(drawerChild)
 
-    -- ── Toggle button (sits on the border) ────────────────────────────
+    -- ── Toggle button (sits outside the right edge — never overlaps drawer content) ──
     local toggle = CreateFrame("Button", nil, mainFrame, "BackdropTemplate")
     toggle:SetSize(18, 48)
-    toggle:SetPoint("RIGHT", mainFrame, "RIGHT", 18, 0)
     toggle:SetFrameStrata("HIGH")
     toggle:SetFrameLevel(mainFrame:GetFrameLevel() + 10)
     self:ApplyBackdrop(toggle, "header")
@@ -642,26 +641,31 @@ function M:InitDrawer()
     local isOpen = true
 
     local function UpdateToggleArrow()
-        if isOpen then
-            toggleArrow:SetText(ToonAge.Utils.Glyph("arrow"))
-        else
+        toggle:ClearAllPoints()
+        if isOpen and drawer:IsShown() then
+            toggle:SetPoint("LEFT", drawer, "RIGHT", 0, 0)
             toggleArrow:SetText(ToonAge.Utils.Glyph("arrowLeft"))
+        else
+            toggle:SetPoint("LEFT", mainFrame, "RIGHT", 0, 0)
+            toggleArrow:SetText(ToonAge.Utils.Glyph("arrow"))
         end
     end
 
     local function SetDrawerOpen(open)
         isOpen = open
-        UpdateToggleArrow()
         if open then
             drawer:Show()
             drawer:SetAlpha(0)
+            UpdateToggleArrow()
             self:AnimateWidth(drawer, self.DRAWER_WIDTH, self.DRAWER_ANIM_DUR)
             self:AnimateAlpha(drawer, 1.0, self.DRAWER_ANIM_DUR)
         else
             self:AnimateWidth(drawer, self.DRAWER_MIN_W, self.DRAWER_ANIM_DUR, function()
                 drawer:Hide()
+                UpdateToggleArrow()
             end)
             self:AnimateAlpha(drawer, 0, self.DRAWER_ANIM_DUR * 0.8)
+            UpdateToggleArrow()
         end
 
         -- Persist state
@@ -673,22 +677,32 @@ function M:InitDrawer()
     toggle:SetScript("OnClick", function()
         SetDrawerOpen(not isOpen)
     end)
-    toggle:SetScript("OnEnter", function()
+    toggle:SetScript("OnEnter", function(btn)
         toggleArrow:SetTextColor(unpack(M.CLR_TEXT_ACCENT))
+        if GameTooltip and GameTooltip.SetOwner then
+            GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+            GameTooltip:SetText(isOpen and "Collapse Guide Tracker" or "Expand Guide Tracker", 1, 0.82, 0)
+            GameTooltip:Show()
+        end
     end)
     toggle:SetScript("OnLeave", function()
         toggleArrow:SetTextColor(unpack(M.CLR_TEXT_SECONDARY))
+        if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
     end)
+
+    -- Keep edge handle synced whenever the drawer is shown/hidden externally
+    drawer:HookScript("OnShow", function() UpdateToggleArrow() end)
+    drawer:HookScript("OnHide", function() UpdateToggleArrow() end)
 
     -- Restore state from DB
     local savedOpen = TA.db and TA.db.drawerOpen
     if savedOpen == nil then savedOpen = true end
     isOpen = savedOpen
-    UpdateToggleArrow()
     if not isOpen then
         drawer:SetWidth(self.DRAWER_MIN_W)
         drawer:Hide()
     end
+    UpdateToggleArrow()
 
     -- Hide drawer when main frame hides
     mainFrame:HookScript("OnHide", function()
@@ -765,20 +779,36 @@ function M:RebuildDrawerChild()
             if region.SetText then region:SetText("") end
         end
         local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+        local heldSecure = false
         for _, c in ipairs({ old:GetChildren() }) do
-            if not (c._laSecure and inCombat) then
+            if c._laSecure and inCombat then
+                heldSecure = true
+            else
                 c:Hide()
                 c:SetParent(nil)
             end
         end
-        old:SetParent(nil)
-        self._drawerChildPool[#self._drawerChildPool + 1] = old
+        if not heldSecure then
+            old:SetParent(nil)
+            self._drawerChildPool[#self._drawerChildPool + 1] = old
+        end
     end
     local child = table.remove(self._drawerChildPool)
     if child then
         child:SetParent(self.drawerScroll)
         child:SetSize(self.DRAWER_WIDTH - 28, 1)
         child:Show()
+        for _, region in ipairs({ child:GetRegions() }) do
+            region:Hide()
+            if region.SetText then region:SetText("") end
+        end
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+        for _, c in ipairs({ child:GetChildren() }) do
+            if not (c._laSecure and inCombat) then
+                c:Hide()
+                c:SetParent(nil)
+            end
+        end
     else
         child = CreateFrame("Frame", nil, self.drawerScroll)
         child:SetSize(self.DRAWER_WIDTH - 28, 1)

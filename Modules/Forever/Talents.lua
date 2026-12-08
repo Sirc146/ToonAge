@@ -1750,10 +1750,22 @@ local CLASS_TREE_NAMES = {
     WARRIOR = { "Arms", "Fury", "Protection" },
 }
 
+local function HasUnifiedThreeTreeHeaders(plan)
+    local numCols = plan and (plan.columns or plan.cols)
+    if not (plan and type(numCols) == "number" and type(plan.cells) == "table" and #plan.cells > 0) then
+        return false
+    end
+    if numCols == 12 then return true end
+    if numCols == 11 then
+        local _, classToken = Try(UnitClass, "player")
+        return classToken == "WARLOCK"
+    end
+    return false
+end
+
 local function MountTreeHeaders(content, y, plan)
     local bar = _G.TATalentTreeHeaders
-    local numCols = plan and (plan.columns or plan.cols)
-    if not (plan and numCols == 12 and type(plan.cells) == "table" and #plan.cells > 0) then
+    if not HasUnifiedThreeTreeHeaders(plan) then
         if bar and bar.Hide then bar:Hide() end
         return 0
     end
@@ -1956,7 +1968,7 @@ local function StyleDockButton(btn, text, active)
     end
 end
 
-local FILTER_WHY_H = 44
+local FILTER_WHY_H = 54
 
 --- Pooled Spell & Playstyle Filter Pills + Saved Plan Slot selector bar
 --- + inline "Why this filter?" explanation & Plan Next option strip.
@@ -2216,11 +2228,13 @@ local function MountDetailDock(content, yTop, width, nodes, conds, spent, unspen
     if dock.Show then dock:Show() end
 
     local cardBg = TA.Theme and TA.Theme.active and TA.Theme.active.bg and TA.Theme.active.bg.card
+    local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
     if dock.bg and dock.bg.SetColorTexture then
         if type(cardBg) == "table" and cardBg[1] then
-            dock.bg:SetColorTexture(cardBg[1], cardBg[2], cardBg[3], cardBg[4] or 0.96)
+            local a = math.max(0.58, (cardBg[4] or 0.96) * bgMult)
+            dock.bg:SetColorTexture(cardBg[1], cardBg[2], cardBg[3], a)
         else
-            dock.bg:SetColorTexture(0.06, 0.08, 0.11, 0.96)
+            dock.bg:SetColorTexture(0.06, 0.08, 0.11, math.max(0.58, 0.96 * bgMult))
         end
     end
     local hasAnyPlan = (M.planTargetID ~= nil) or hasMilestones or M.sandboxEnabled
@@ -2230,10 +2244,15 @@ local function MountDetailDock(content, yTop, width, nodes, conds, spent, unspen
     end
 
     local textW = math.max(120, dockW - 140)
-    for _, fs in ipairs({ dock.title, dock.meta, dock.planLine, dock.mathLine, dock.castsLine, dock.gearLine, dock.noteLine }) do
+    for _, fs in ipairs({ dock.title, dock.meta, dock.planLine, dock.castsLine, dock.gearLine }) do
         if fs and fs.SetWidth then fs:SetWidth(textW) end
         if fs and fs.SetJustifyH then fs:SetJustifyH("LEFT") end
         if fs and fs.SetWordWrap then fs:SetWordWrap(false) end
+    end
+    for _, fs in ipairs({ dock.mathLine, dock.noteLine }) do
+        if fs and fs.SetWidth then fs:SetWidth(textW) end
+        if fs and fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+        if fs and fs.SetWordWrap then fs:SetWordWrap(true) end
     end
 
     local unlockLv = intelCtx and intelCtx.unlockByID and intelCtx.unlockByID[detail.id] or nil
@@ -2490,8 +2509,11 @@ function M:Render(content, side)
         _G.TATalentFilterBar:Hide()
     end
 
-    local hdrH = MountTreeHeaders(content, y, plans[1])
-    if hdrH > 0 then y = y - hdrH - 2 end
+    -- Reserve header band height first, finalize scroll-adjusted plan width,
+    -- then mount tree headers aligned to the final plans[1] cell coordinates.
+    local headerY = y
+    local hasHeaders = HasUnifiedThreeTreeHeaders(plans[1])
+    if hasHeaders then y = y - 18 - 2 end
 
     local availH = M.TreeAvail(ViewportHeight(content), math.abs(y))
     local paneH, scrolls = M.TreePane(treeH, availH)
@@ -2504,6 +2526,7 @@ function M:Render(content, side)
             paneH, scrolls = pane2, scrolls2
         end
     end
+    MountTreeHeaders(content, headerY, plans[1])
 
     local route = M.ActiveRoute(nodes, conds, spent, unspent, level)
     local _scroll, mountedButtons, mountedLines

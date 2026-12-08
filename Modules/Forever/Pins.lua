@@ -680,8 +680,14 @@ end
 -- Auto-learn any location where the player successfully casts Study (Mage
 -- Comprehension) so future "Pin nearest library" clicks find it automatically.
 function M:OnEvent(event, unit, _, spellID)
-    if event ~= "UNIT_SPELLCAST_SUCCEEDED" or unit ~= "player" then return end
-    if type(spellID) ~= "number" then return end
+    if event ~= "UNIT_SPELLCAST_SUCCEEDED" then return end
+    if type(issecretvalue) == "function" then
+        local okU, secU = pcall(issecretvalue, unit)
+        if okU and secU then return end
+        local okS, secS = pcall(issecretvalue, spellID)
+        if okS and secS then return end
+    end
+    if unit ~= "player" or type(spellID) ~= "number" then return end
     local spName
     if C_Spell and type(C_Spell.GetSpellName) == "function" then
         local ok, nm = pcall(C_Spell.GetSpellName, spellID)

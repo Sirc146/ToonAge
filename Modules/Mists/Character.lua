@@ -15,11 +15,16 @@ TA:RegisterModule("Character", Character)
 
 Character.pvxMode = "pve"
 
+Character.Events = { "UNIT_STATS", "COMBAT_RATING_UPDATE", "PLAYER_SPECIALIZATION_CHANGED" }
+
 -- ── Events ────────────────────────────────────────────────────────────
 function Character:OnEvent(event)
     if not (TA.UI and TA.UI.activeTab == "character") then return end
     if event == "PLAYER_TALENT_UPDATE"
         or event == "ACTIVE_TALENT_GROUP_CHANGED"
+        or event == "PLAYER_SPECIALIZATION_CHANGED"
+        or event == "UNIT_STATS"
+        or event == "COMBAT_RATING_UPDATE"
         or event == "PLAYER_LEVEL_UP"
         or event == "UNIT_INVENTORY_CHANGED"
         or event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -64,6 +69,11 @@ function Character:Render(content, sidebar)
     end
 
     local specID, specName = U.GetPlayerSpec()
+    -- MoP "Initial" unchosen spec IDs (1444..1454) are not real specs in SW;
+    -- treat them as unspecialized so UI shows "No spec chosen yet" + class primary stat.
+    local isInitialSpec = (type(specID) == "number" and SW and not SW[specID])
+    local displaySpec = (isInitialSpec or not specName or specName == "" or specName == "Initial")
+        and "No spec chosen yet" or specName
     local pvxMode = (TA.charDB and TA.charDB.pvxMode) or self.pvxMode or "pve"
     self.pvxMode = pvxMode
     local modeLabel = (pvxMode == "pvp") and "PvP" or "PvE"
@@ -71,7 +81,7 @@ function Character:Render(content, sidebar)
 
     -- Header + Mode switch
     y = L:SectionHeader(content, y, "Your Toon Right Now",
-        string.format("Mists Classic · %s · %s", specName or "No spec yet", modeLabel))
+        string.format("Mists Classic · %s · %s", displaySpec, modeLabel))
 
     y = L:ButtonRow(content, y, {
         {
@@ -96,7 +106,7 @@ function Character:Render(content, sidebar)
 
     -- Primary attributes (horizontal StatBars matching Forever / TBC / Era)
     local primaryKey
-    if specID and SW and SW.GetPrimary then
+    if SW and SW.GetPrimary then
         primaryKey = SW:GetPrimary(specID)
     else
         local best, bestKey = -1, "STR"
@@ -108,7 +118,7 @@ function Character:Render(content, sidebar)
         primaryKey = bestKey
     end
 
-    local weights = (specID and SW and SW.GetWeights and SW:GetWeights(specID, pvxMode)) or {}
+    local weights = (SW and SW.GetWeights and SW:GetWeights(specID, pvxMode)) or {}
     local primWeight = weights[primaryKey] or 1.0
 
     local STAT_LIST = {
@@ -151,18 +161,39 @@ function Character:Render(content, sidebar)
     end
 
     -- Secondary stats (Crit, Haste, Mastery, Hit, Expertise — sorted by MoP weight)
+    local _, classToken = UnitClass and UnitClass("player")
+    local isHunter = (classToken == "HUNTER")
+    local isCasterOrHealer = (primaryKey == "INT")
     local isSpellHit = (specID and SW and SW.IsSpellHitSpec and SW:IsSpellHitSpec(specID)) and true or false
+    local critPct
+    if isCasterOrHealer then
+        critPct = 0
+        for school = 2, 7 do
+            local sc = SafeCall(GetSpellCritChance, school)
+            if sc > critPct then critPct = sc end
+        end
+    elseif isHunter and type(GetRangedCritChance) == "function" then
+        critPct = SafeCall(GetRangedCritChance)
+    else
+        critPct = SafeCall(GetCritChance)
+    end
+    local critRatingID = isCasterOrHealer and 11 or (isHunter and 10 or 9)
+    local hastePct = (isCasterOrHealer and type(UnitSpellHaste) == "function" and SafeCall(UnitSpellHaste, "player"))
+        or (isHunter and type(GetRangedHaste) == "function" and SafeCall(GetRangedHaste))
+        or SafeCall(GetHaste)
+    local hasteRatingID = isCasterOrHealer and 20 or (isHunter and 19 or 18)
+    local hitRatingID = isSpellHit and 8 or (isHunter and 7 or 6)
     local secondaries = {
         {
             key = "CRIT", name = "Critical Strike",
-            pct = isSpellHit and SafeCall(GetSpellCritChance, 2) or SafeCall(GetCritChance),
-            rating = SafeCall(GetCombatRating, isSpellHit and 11 or 9),
+            pct = critPct,
+            rating = SafeCall(GetCombatRating, critRatingID),
             scale = 40,
         },
         {
             key = "HASTE", name = "Haste",
-            pct = SafeCall(GetHaste),
-            rating = SafeCall(GetCombatRating, 18),
+            pct = hastePct,
+            rating = SafeCall(GetCombatRating, hasteRatingID),
             scale = 40,
         },
         {
@@ -175,8 +206,8 @@ function Character:Render(content, sidebar)
             key = "HIT", name = "Hit",
             pct = isSpellHit
                 and (SafeCall(GetCombatRatingBonus, 8) + SafeCall(GetSpellHitModifier))
-                or  (SafeCall(GetCombatRatingBonus, 6) + SafeCall(GetHitModifier)),
-            rating = SafeCall(GetCombatRating, isSpellHit and 8 or 6),
+                or  (SafeCall(GetCombatRatingBonus, hitRatingID) + SafeCall(GetHitModifier)),
+            rating = SafeCall(GetCombatRating, hitRatingID),
             scale = isSpellHit and 15 or 7.5,
         },
         {
@@ -251,7 +282,7 @@ function Character:Render(content, sidebar)
     y = L:Divider(content, y)
     y = L:SectionHeader(content, y, "Weighted Score", modeLabel)
     y = L:DataRow(content, y, {
-        label = "Relative stat value for " .. (specName or "this spec"),
+        label = "Relative stat value for " .. displaySpec,
         value = string.format("%.1f", totalScore),
         bold = true,
         status = "good",

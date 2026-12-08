@@ -372,7 +372,9 @@ local PlayerProfessionsCache = {}
 local function RebuildProfessionsCache()
     wipe(PlayerProfessionsCache)
     local p1, p2, arch, fish, cook, fa = GetProfessions()
-    for _, idx in ipairs({ p1, p2, arch, fish, cook, fa }) do
+    local profs = { p1, p2, arch, fish, cook, fa }
+    for i = 1, 6 do
+        local idx = profs[i]
         if idx then
             local name = GetProfessionInfo(idx)
             if name then PlayerProfessionsCache[name:upper()] = true end
@@ -553,6 +555,19 @@ local function ScheduleBagRender()
     end)
 end
 
+local function RefreshGearTab(self)
+    if not (TA.UI and TA.UI.activeTab == "gear") then return end
+    if TA.QueueUIRefresh then
+        TA:QueueUIRefresh()
+    else
+        if TA.Layout and TA.Layout.ReleasePane then
+            TA.Layout:ReleasePane(TA.UI.contentChild)
+            TA.Layout:ReleasePane(TA.UI.sideChild)
+        end
+        self:Render(TA.UI.contentChild, TA.UI.sideChild)
+    end
+end
+
 -- ── Events ────────────────────────────────────────────────────────────
 function Gear:OnEvent(event, ...)
     if event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE" or event == "UNIT_INVENTORY_CHANGED" or event == "GET_ITEM_INFO_RECEIVED" then
@@ -561,12 +576,14 @@ function Gear:OnEvent(event, ...)
     elseif event == "PLAYER_TARGET_CHANGED" then
         if self.viewMode == "target" then
             if UnitIsPlayer("target") and CanInspect("target") then NotifyInspect("target") end
-            if TA.UI and TA.UI.activeTab == "gear" then self:Render(TA.UI.contentChild, TA.UI.sideChild) end
+            RefreshGearTab(self)
         end
     elseif event == "INSPECT_READY" then
         local guid = ...
-        if self.viewMode == "target" and UnitGUID("target") == guid then
-            if TA.UI and TA.UI.activeTab == "gear" then self:Render(TA.UI.contentChild, TA.UI.sideChild) end
+        local tGuid = UnitGUID("target")
+        local secret = U.IsSecret and (U.IsSecret(guid) or U.IsSecret(tGuid))
+        if self.viewMode == "target" and not secret and tGuid and tGuid == guid then
+            RefreshGearTab(self)
         end
     elseif event == "SKILL_LINES_CHANGED" then
         RebuildProfessionsCache()
@@ -603,6 +620,7 @@ function Gear:Render(content, sidebar)
     hint:SetPoint("TOP", sidebar, "TOP", 0, -20)
     hint:SetWidth(sidebar:GetWidth() - 12)
     hint:SetJustifyH("CENTER")
+    table.insert(self.sideFrames, hint)
 
     -- ── GearSets UI ───────────────────────────────────────────────────
     local sideY = -60
@@ -622,6 +640,7 @@ function Gear:Render(content, sidebar)
     gsLine:SetPoint("TOPLEFT",  sidebar, "TOPLEFT",  4, sideY)
     gsLine:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
     gsLine:SetColorTexture(0.30, 0.30, 0.35, 0.4)
+    table.insert(self.sideFrames, gsLine)
     sideY = sideY - 8
     table.insert(self.sideFrames, gsLine)
 
@@ -823,7 +842,7 @@ function Gear:Render(content, sidebar)
         if self.viewMode == "target" and UnitIsPlayer("target") and CanInspect("target") then
             NotifyInspect("target")
         end
-        self:Render(content, sidebar)
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, viewBtn)
 
@@ -836,7 +855,7 @@ function Gear:Render(content, sidebar)
             TA.charDB.pvxMode = next
             TA.charDB.pvxModeManual = true
         end
-        self:Render(content, sidebar)
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, pvpBtn)
 
@@ -848,7 +867,7 @@ function Gear:Render(content, sidebar)
                   or weightSource == "pawn"     and "custom"
                   or "built-in"
         if TA.charDB then TA.charDB.weightSource = next end
-        self:Render(content, sidebar)
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, srcBtn)
 
@@ -862,8 +881,8 @@ function Gear:Render(content, sidebar)
     table.insert(self.frames, disc)
     y = y - 20
 
+    local heirlooms = TA:GetModule("Heirlooms")
     if self.viewMode ~= "target" then
-        local heirlooms = TA:GetModule("Heirlooms")
         local pLvl = (type(UnitLevel) == "function" and UnitLevel("player")) or 1
         local skipEmptyMaxHeirlooms = (TA.IsRetail or TA.flavor == "retail")
             and pLvl >= 80
@@ -875,8 +894,17 @@ function Gear:Render(content, sidebar)
             end
             if not ((TA.IsRetail or TA.flavor == "retail") and pLvl >= 80 and #(heirlooms._suggestions or {}) == 0) then
                 y = heirlooms:Draw(content, y, w) or y
+            else
+                if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+                if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
             end
+        elseif heirlooms then
+            if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+            if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
         end
+    elseif heirlooms then
+        if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+        if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
     end
 
     if self.viewMode == "target" then
@@ -1319,6 +1347,7 @@ end
 
 -- ── Target Grid ───────────────────────────────────────────────────────
 function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
+    local headerRowY = y
     local rawName  = UnitName("target")
     local _, rawClass = UnitClass("target")
     local rawLevel = UnitLevel("target")
@@ -1403,10 +1432,10 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
     end
 
     local ilvlBox = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ilvlBox:SetFont(STANDARD_TEXT_FONT, 14, "")
+    ilvlBox:SetFont(STANDARD_TEXT_FONT, 13, "")
     ilvlBox:SetText("True Average iLvl: " .. (count > 0 and math.floor(totalIlvl / count) or 0))
     ilvlBox:SetTextColor(0.64, 0.21, 0.93, 1)
-    ilvlBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, -10)
+    ilvlBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, headerRowY)
     table.insert(self.frames, ilvlBox)
 
     content:SetHeight(math.abs(y) + 20)

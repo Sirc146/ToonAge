@@ -101,8 +101,17 @@ function AntTrail:UpdateOnNavHud()
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
     if not pos then self:HideAll(); return end
 
-    local playerX, playerY = pos:GetXY()
-    local bearing = GetPlayerFacing() or 0
+    local rawX, rawY = pos:GetXY()
+    if U.IsSecret and (U.IsSecret(rawX) or U.IsSecret(rawY)) then
+        self:HideAll()
+        return
+    end
+    local playerX = tonumber(rawX)
+    local playerY = tonumber(rawY)
+    if not playerX or not playerY then self:HideAll(); return end
+
+    local rawBearing = GetPlayerFacing and GetPlayerFacing()
+    local bearing = (rawBearing and not (U.IsSecret and U.IsSecret(rawBearing)) and tonumber(rawBearing)) or 0
     local hudRadius = NavHud.hudRadius or 300
 
     -- Position trail dots
@@ -123,7 +132,7 @@ function AntTrail:UpdateOnNavHud()
             local dy = wp.y - playerY
             local dist = math.sqrt(dx * dx + dy * dy)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
             local normDist = math.min(dist / 0.15, 1.0)
             local hudDist = normDist * hudRadius * 0.85
             local screenX = math.sin(screenAngle) * hudDist

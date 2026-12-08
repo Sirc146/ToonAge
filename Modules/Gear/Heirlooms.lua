@@ -749,14 +749,26 @@ function M:FadeSecureButtons()
     end
 end
 
+M._securePool = M._securePool or {}
+
 function M:ReleaseSecureButtons()
     if InCombat() then
         self:FadeSecureButtons()
         return
     end
-    for _, btn in ipairs(self._secureButtons or {}) do
-        if btn.Hide then btn:Hide() end
-        if btn.SetParent then btn:SetParent(nil) end
+    for i = #(self._secureButtons or {}), 1, -1 do
+        local btn = self._secureButtons[i]
+        self._secureButtons[i] = nil
+        if btn then
+            if btn.Hide then btn:Hide() end
+            if btn.ClearAllPoints then btn:ClearAllPoints() end
+            if btn.SetAttribute then
+                btn:SetAttribute("type", nil)
+                btn:SetAttribute("item", nil)
+            end
+            btn._setup = nil
+            M._securePool[#M._securePool + 1] = btn
+        end
     end
     self._secureButtons = {}
 end
@@ -788,39 +800,46 @@ function M:ConfigureEquipButtons()
 end
 
 local function MakeEquipButton(anchor, setup)
-    -- Parented to UIParent so a combat tab rebuild can drop the row frame
-    -- without calling SetParent on a secure button. Attributes are set only
-    -- out of combat; PLAYER_REGEN_ENABLED runs ConfigureEquipButtons.
-    local template = BackdropTemplateMixin and "SecureActionButtonTemplate,BackdropTemplate"
-        or "SecureActionButtonTemplate"
-    local btn = CreateFrame("Button", nil, UIParent, template)
-    btn:SetSize(64, 22)
+    -- Parented to UIParent and pooled so redraws never orphan SecureActionButtons,
+    -- and combat tab rebuilds can drop the row frame without touching secure parents.
+    local btn = table.remove(M._securePool)
+    if not btn then
+        local template = BackdropTemplateMixin and "SecureActionButtonTemplate,BackdropTemplate"
+            or "SecureActionButtonTemplate"
+        btn = CreateFrame("Button", nil, UIParent, template)
+        btn:SetSize(64, 22)
+        btn:RegisterForClicks("LeftButtonUp")
+        PaintSecondary(btn)
+        local label = Font(btn, 10)
+        label:SetPoint("CENTER")
+        label:SetText("Equip")
+        label:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
+        btn.label = label
+        local lock = btn:CreateTexture(nil, "OVERLAY")
+        lock:SetSize(16, 16)
+        lock:SetPoint("CENTER")
+        lock:SetTexture(M.LOCK_TEXTURE)
+        lock:Hide()
+        btn.lock = lock
+    end
     btn:SetFrameStrata(anchor:GetFrameStrata() or "HIGH")
     btn:SetFrameLevel((anchor:GetFrameLevel() or 1) + 20)
-    btn:RegisterForClicks("LeftButtonUp")
     btn._setup = setup
-    PaintSecondary(btn)
-    local label = Font(btn, 10)
-    label:SetPoint("CENTER")
-    label:SetText("Equip")
-    label:SetTextColor(NEUTRAL[1], NEUTRAL[2], NEUTRAL[3])
-    btn.label = label
-    local lock = btn:CreateTexture(nil, "OVERLAY")
-    lock:SetSize(16, 16)
-    lock:SetPoint("CENTER")
-    lock:SetTexture(M.LOCK_TEXTURE)
-    lock:Hide()
-    btn.lock = lock
+    btn:SetAlpha(1)
+    if btn.label then btn.label:Show() end
+    if btn.lock then btn.lock:Hide() end
     if not InCombat() and btn.SetAttribute then
         btn:SetAttribute("type", "item")
         btn:SetAttribute("item", setup)
+        if btn.Enable then btn:Enable() end
     end
+    btn:Show()
     M._secureButtons = M._secureButtons or {}
     M._secureButtons[#M._secureButtons + 1] = btn
     if InCombat() then
         btn:Disable()
-        label:Hide()
-        lock:Show()
+        if btn.label then btn.label:Hide() end
+        if btn.lock then btn.lock:Show() end
         M._redrawAfterCombat = true
     end
     return btn
