@@ -120,6 +120,7 @@ FOREVER_MODULES = [
     "Modules/Character/ProfessionBoard.lua",
     "Modules/Character/BagTriage.lua",
     "Modules/Progression/FactionTracker.lua",
+    "Modules/Progression/CalendarEvents.lua",
     # Manual pin. No guide module comes with these two.
     "Modules/Navigation/Arrow.lua",
     "Modules/Navigation/MapPins.xml",

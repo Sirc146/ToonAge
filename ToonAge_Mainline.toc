@@ -231,6 +231,7 @@ Modules\Progression\Weekly.lua
 Modules\Progression\WorldQuests.lua
 Modules\Progression\Delves.lua
 Modules\Progression\FactionTracker.lua
+Modules\Progression\CalendarEvents.lua
 Modules\Progression\DungeonGuide.lua
 Modules\Progression\DungeonTalents.lua
 Modules\Progression\AltTracker.lua

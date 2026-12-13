@@ -98,6 +98,7 @@ Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
 Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
+Modules\Progression\CalendarEvents.lua
 Modules\TBC\TalentBuilds.lua
 Modules\TBC\Rotation.lua
 Modules\TBC\Spells.lua

@@ -113,6 +113,7 @@ local PROFILES = {
             DataHarvester     = true,
             -- Standing bar only. No Renown and no paragon on this client.
             FactionTracker    = true,
+            CalendarEvents    = true,
         },
         -- Advisory-only product: no Guide (player uses Zygor), no Delves or
         -- Weekly (retail-only systems). Talents/Professions/Pets reuse the
@@ -189,6 +190,7 @@ local PROFILES = {
             RotationBoard = true,
             -- Standing bar only. No Renown and no paragon on this client.
             FactionTracker = true,
+            CalendarEvents = true,
         },
         -- Leveling companion: no Delves/Weekly. Professions is
         -- the shared skill-bar readout (one card, one bar), not retail advice.
@@ -242,6 +244,7 @@ local PROFILES = {
             ProfessionBoard = true,
             BagTriage       = true,
             FactionTracker  = true,
+            CalendarEvents  = true,
             RotationBoard   = true,
             PetCare         = true,
         },
@@ -402,6 +405,7 @@ local PROFILES = {
             -- Guarded reputation reads. Unverified until Harvest probes them.
             -- No guide stack: Run this faction does nothing without QuestTracker.
             FactionTracker   = true,
+            CalendarEvents   = true,
             -- Manual pin only. QuestTracker stays off, so these never follow a
             -- retail guide step. ForeverPins places the library and the
             -- Light Feather auction-house suggestion.

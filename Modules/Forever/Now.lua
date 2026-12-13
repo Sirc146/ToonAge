@@ -332,6 +332,61 @@ function M:BuildItems()
         actionTab = "harvest",
     }
 
+    -- Calendar events & bonus-XP windows (CalendarEvents)
+    local CE = TA.GetModule and TA:GetModule("CalendarEvents")
+    if CE and type(CE.ScanEvents) == "function" then
+        local okE, evRes = pcall(CE.ScanEvents, CE, 21)
+        if okE and type(evRes) == "table" and evRes.available then
+            if type(evRes.overlaps) == "table" and #evRes.overlaps > 0 and evRes.overlaps[1].isActive then
+                local ov = evRes.overlaps[1]
+                items[#items + 1] = {
+                    priority = 2,
+                    category = "Events",
+                    status = "warning",
+                    title = "Bonus event stack active",
+                    value = ov.totalXP > 0 and string.format("+%d%% XP", ov.totalXP) or string.format("+%d%% Rep", ov.totalRep),
+                    detail = ov.summary,
+                    actionLabel = "View Events",
+                    onAction = function() CE:ShowReport() end,
+                }
+            end
+            local surfacedActive = false
+            for _, ev in ipairs(evRes.active or {}) do
+                if ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0 then
+                    surfacedActive = true
+                    local left = (ev.daysLeft == 0) and "ends today" or string.format("%dd left", ev.daysLeft)
+                    items[#items + 1] = {
+                        priority = 2,
+                        category = "Events",
+                        status = "warning",
+                        title = string.format("%s (%s)", ev.title, left),
+                        value = (ev.badges and ev.badges ~= "") and ev.badges or "Active",
+                        detail = ev.focus or "Live world event active on calendar.",
+                        actionLabel = "View Events",
+                        onAction = function() CE:ShowReport() end,
+                    }
+                end
+            end
+            if not surfacedActive then
+                for _, ev in ipairs(evRes.upcoming or {}) do
+                    if (ev.daysUntil or 99) <= 14 and (ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0) then
+                        items[#items + 1] = {
+                            priority = 3,
+                            category = "Events",
+                            status = "info",
+                            title = "Upcoming: " .. ev.title,
+                            value = string.format("In %dd", ev.daysUntil),
+                            detail = ev.focus or "Upcoming focus event on calendar.",
+                            actionLabel = "View Events",
+                            onAction = function() CE:ShowReport() end,
+                        }
+                        break
+                    end
+                end
+            end
+        end
+    end
+
     table.sort(items, function(a, b)
         if a.priority ~= b.priority then return a.priority < b.priority end
         return tostring(a.category) < tostring(b.category)
@@ -407,13 +462,20 @@ function M:Render(content, side)
             bold = (item.priority == 1),
             note = item.detail,
         })
-        if item.actionLabel and item.actionTab then
+        if item.actionLabel and (type(item.onAction) == "function" or item.actionTab) then
             local targetTab = item.actionTab
+            local customAction = item.onAction
             y = L:ButtonRow(content, y, {
                 {
                     label = item.actionLabel,
                     gold = (item.priority == 1),
-                    onClick = function() OpenTab(targetTab) end,
+                    onClick = function()
+                        if customAction then
+                            customAction()
+                        elseif targetTab then
+                            OpenTab(targetTab)
+                        end
+                    end,
                 },
             })
         end

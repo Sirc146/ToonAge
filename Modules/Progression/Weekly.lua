@@ -331,6 +331,50 @@ function Weekly:BuildRecommendations()
         end
     end
 
+    -- 6. Upcoming / Active Calendar Events & Bonus XP (CalendarEvents)
+    local CE = TA:GetModule("CalendarEvents")
+    if CE and CE.ScanEvents then
+        local okE, evRes = pcall(CE.ScanEvents, CE, 14)
+        if okE and type(evRes) == "table" and evRes.available then
+            for _, ov in ipairs(evRes.overlaps or {}) do
+                if ov.isActive then
+                    table.insert(recs, {
+                        text = ov.summary,
+                        reason = "Stack XP",
+                        priority = 145,
+                    })
+                    break
+                end
+            end
+            local addedActive = false
+            for _, ev in ipairs(evRes.active or {}) do
+                if ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0 then
+                    local left = (ev.daysLeft == 0) and "ends today" or (ev.daysLeft .. "d left")
+                    table.insert(recs, {
+                        text = ev.title .. " (" .. left .. "): " .. (ev.focus or "Bonus rewards active"),
+                        reason = (ev.badges and ev.badges ~= "") and ev.badges or "Event",
+                        priority = 135,
+                    })
+                    addedActive = true
+                    break
+                end
+            end
+            if not addedActive then
+                for _, ev in ipairs(evRes.upcoming or {}) do
+                    if (ev.daysUntil or 99) <= 7 and (ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0) then
+                        table.insert(recs, {
+                            text = string.format("Upcoming event in %dd: %s (%s)",
+                                ev.daysUntil, ev.title, ev.focus or "reward focus"),
+                            reason = "In " .. ev.daysUntil .. "d",
+                            priority = 45,
+                        })
+                        break
+                    end
+                end
+            end
+        end
+    end
+
     -- Sort by priority descending
     table.sort(recs, function(a, b) return a.priority > b.priority end)
 
