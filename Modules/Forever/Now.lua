@@ -387,6 +387,69 @@ function M:BuildItems()
         end
     end
 
+    -- Leveling route & XP/rested stack (ForeverLevelingHelper; omitted at Lv 60+)
+    local LH = TA.LevelingHelper or (TA.GetModule and TA:GetModule("ForeverLevelingHelper"))
+    if LH then
+        if type(LH.GetRouteForPlayer) == "function" then
+            local okR, route = pcall(LH.GetRouteForPlayer, LH)
+            if okR and type(route) == "table" and type(route.current) == "table" then
+                local parts = {}
+                if route.next and route.next.zone then
+                    parts[#parts + 1] = string.format("Next: %s (%d-%d)",
+                        tostring(route.next.zone), route.next.min or 0, route.next.max or 0)
+                end
+                if route.region then
+                    parts[#parts + 1] = tostring(route.region)
+                end
+                if route.fallback then
+                    parts[#parts + 1] = "faction fallback"
+                elseif route.unverifiedToken then
+                    parts[#parts + 1] = "race token unverified"
+                end
+                if route.caveat then
+                    parts[#parts + 1] = tostring(route.caveat)
+                end
+                items[#items + 1] = {
+                    priority    = 3,
+                    category    = "Leveling",
+                    status      = "info",
+                    title       = "Leveling Route: " .. tostring(route.current.zone or ""),
+                    value       = string.format("%d-%d", route.current.min or 0, route.current.max or 0),
+                    detail      = table.concat(parts, " · "),
+                    actionLabel = "View 1-60 Route",
+                    onAction    = function()
+                        if type(LH.ShowRoute) == "function" then LH:ShowRoute() end
+                    end,
+                }
+            end
+        end
+        if type(LH.GetXPBuffStatus) == "function" then
+            local okX, xp = pcall(LH.GetXPBuffStatus, LH)
+            if okX and type(xp) == "table" then
+                local missingN = tonumber(xp.missingCount) or 0
+                local warnMissing = (missingN >= 2 and not xp.isResting)
+                local valText
+                if (xp.restedPct or 0) > 0 then
+                    valText = string.format("%d%% rested", xp.restedPct)
+                elseif xp.isResting then
+                    valText = "Resting"
+                elseif missingN == 0 then
+                    valText = "All stacked"
+                else
+                    valText = tostring(missingN) .. " missing"
+                end
+                items[#items + 1] = {
+                    priority = warnMissing and 2 or 3,
+                    category = "XP Buffs",
+                    status   = (missingN == 0) and "ok" or (warnMissing and "warning" or "info"),
+                    title    = "XP & Rested Stack",
+                    value    = valText,
+                    detail   = tostring(xp.summaryLine or ""),
+                }
+            end
+        end
+    end
+
     table.sort(items, function(a, b)
         if a.priority ~= b.priority then return a.priority < b.priority end
         return tostring(a.category) < tostring(b.category)

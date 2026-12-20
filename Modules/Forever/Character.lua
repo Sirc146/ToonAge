@@ -316,6 +316,13 @@ local function RenderHeadline(content, y)
                 end
             end
         end
+        local LH = TA.LevelingHelper or (TA.GetModule and TA:GetModule("ForeverLevelingHelper"))
+        if LH and type(LH.GetXPBuffStatus) == "function" then
+            local okX, xp = pcall(LH.GetXPBuffStatus, LH, level)
+            if okX and type(xp) == "table" and type(xp.compactTags) == "string" and xp.compactTags ~= "" then
+                noteBits[#noteBits + 1] = xp.compactTags
+            end
+        end
         -- A bar, not a row. Experience is one of the very few things on this
         -- client with a real denominator, so a fill genuinely means something
         -- -- unlike a stat bar, which would need weights nobody has verified.

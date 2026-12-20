@@ -406,6 +406,8 @@ local PROFILES = {
             -- No guide stack: Run this faction does nothing without QuestTracker.
             FactionTracker   = true,
             CalendarEvents   = true,
+            -- Read-only 1-60 low-travel route and XP/rested buff helper.
+            ForeverLevelingHelper = true,
             -- Manual pin only. QuestTracker stays off, so these never follow a
             -- retail guide step. ForeverPins places the library and the
             -- Light Feather auction-house suggestion.

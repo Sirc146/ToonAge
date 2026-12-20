@@ -116,6 +116,8 @@ Data\Forever\LibraryBooks.lua
 Data\Forever\ProfessionPins.lua
 # Classic / Forever leveling dungeon quest items, objects, NPCs, and quest-boss anchors.
 Data\Forever\DungeonQuests.lua
+# Sourced advisory 1-60 low-travel leveling routes (10 races, 3 regional spines).
+Data\Forever\LevelingRoutes.lua
 # Rotation priorities. Forever entries stay verified=false until a harvest
 # confirms the rank IDs. Retail, TBC, Mists, and Era lists are not loaded here.
 Data\Forever\RotationLists.lua
@@ -199,6 +201,8 @@ Modules\Character\ProfessionBoard.lua
 Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
 Modules\Progression\CalendarEvents.lua
+# Read-only leveling route & XP/rested buff helper (feeds Now, Character, /ta route).
+Modules\Forever\LevelingHelper.lua
 # Prioritized fact->action briefing lead tab (left of Character).
 Modules\Forever\Now.lua
 Modules\Forever\Character.lua

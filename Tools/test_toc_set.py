@@ -121,6 +121,7 @@ FOREVER_MODULES = [
     "Modules/Character/BagTriage.lua",
     "Modules/Progression/FactionTracker.lua",
     "Modules/Progression/CalendarEvents.lua",
+    "Modules/Forever/LevelingHelper.lua",
     # Manual pin. No guide module comes with these two.
     "Modules/Navigation/Arrow.lua",
     "Modules/Navigation/MapPins.xml",
@@ -469,6 +470,16 @@ def test_forever_toc_carries_no_retail_content():
                 return False
             return ("TA.Data.DungeonQuests" in text
                     and "forever-dungeon-quests-v1" in text)
+        # Forever 1-60 Leveling Routes: pure advisory data table citing public guides.
+        if f == "Data/Forever/LevelingRoutes.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverLevelingRoutes" in text
+                    and "forever-leveling-routes-v1" in text
+                    and "foreverdb.net/guide/leveling" in text
+                    and "metabot.gg/en/wow-forever/guides/leveling-route-1-60" in text)
         # Forever Library Books / World Treasures directory: pure sourced data table.
         if f == "Data/Forever/LibraryBooks.lua":
             try:

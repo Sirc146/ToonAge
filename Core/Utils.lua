@@ -1153,7 +1153,7 @@ function U.SpellRankIndex(chains)
         if type(list) == "table" then
             for i, r in ipairs(list) do
                 if type(r) == "table" and type(r.id) == "number" then
-                    byID[r.id] = { name = name, n = i, learned = r.learned }
+                    byID[r.id] = { name = name, n = tonumber(r.n) or i, learned = r.learned }
                 end
             end
         end

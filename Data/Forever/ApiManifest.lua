@@ -134,7 +134,7 @@ TA.Data.ApiManifest = {
         ["C_TransmogCollection.GetItemInfo"] = { "Modules/Harvest/Packs/Forever.lua" },
         ["C_TransmogCollection.PlayerHasTransmog"] = { "Modules/Harvest/Packs/Forever.lua" },
         ["C_UnitAuras.GetAuraDataByIndex"] = { "Core/Compat/API.lua", "Modules/Forever/CastLog.lua", "Modules/Forever/MageSuggest.lua" },
-        ["C_UnitAuras.GetBuffDataByIndex"] = { "Modules/Forever/Scrolls.lua", "Modules/Forever/SpellPlaybook.lua", "Modules/Infrastructure/TestHarness.lua" },
+        ["C_UnitAuras.GetBuffDataByIndex"] = { "Modules/Forever/LevelingHelper.lua", "Modules/Forever/Scrolls.lua", "Modules/Forever/SpellPlaybook.lua", "Modules/Infrastructure/TestHarness.lua" },
     },
     globals = {
         ["GetAverageItemLevel"] = { "Modules/Automation/DeathRecovery.lua" },
@@ -180,7 +180,7 @@ TA.Data.ApiManifest = {
         ["UnitXP"] = { "Core/Compat/API.lua", "Modules/Automation/RestOptimizer.lua", "Modules/Progression/XPTracker.lua" },
         ["geterrorhandler"] = { "Core/Init.lua", "Modules/Infrastructure/ErrorLog.lua" },
         ["hooksecurefunc"] = { "Core/Init.lua", "Modules/Farming/GatherTracker.lua", "Modules/Forever/DungeonPins.lua", "Modules/Forever/Gear.lua", "Modules/Forever/WorldRefresh.lua" },
-        ["issecretvalue"] = { "Modules/Forever/DungeonPins.lua", "Modules/Forever/Gear.lua", "Modules/Forever/LootWatch.lua", "Modules/Forever/Now.lua", "Modules/Forever/PvP.lua", "Modules/Forever/SpellPlaybook.lua", "Modules/Forever/TalentIntel.lua", "Modules/Forever/Talents.lua", "Modules/Progression/CalendarEvents.lua" },
+        ["issecretvalue"] = { "Modules/Forever/DungeonPins.lua", "Modules/Forever/Gear.lua", "Modules/Forever/LevelingHelper.lua", "Modules/Forever/LootWatch.lua", "Modules/Forever/Now.lua", "Modules/Forever/PvP.lua", "Modules/Forever/SpellPlaybook.lua", "Modules/Forever/TalentIntel.lua", "Modules/Forever/Talents.lua", "Modules/Progression/CalendarEvents.lua" },
         ["seterrorhandler"] = { "Modules/Infrastructure/ErrorLog.lua" },
     },
 }
