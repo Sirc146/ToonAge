@@ -31,7 +31,7 @@ TA.Data.ForeverLevelingRoutes = {
     -- Forever-exclusive zone overlays documented by Forever guides.
     -- Exact client subzone/quest brackets remain advisory until harvested.
     foreverExclusiveZones = {
-        { name = "Zephras Isle", bracket = "1-12",  note = "Skyborne starting zone (High Order / Windshaper)" },
+        { name = "Zephras Isle", bracket = "1-12",  mapID = 2521, note = "Skyborne starting zone (High Order / Windshaper)" },
         { name = "Riverglades",  bracket = "TBD",   note = "Forever-exclusive zone overlay" },
         { name = "Shen'dralas",  bracket = "TBD",   note = "Forever-exclusive zone overlay" },
         { name = "Hyjal",        bracket = "TBD",   note = "Forever-exclusive zone overlay" },

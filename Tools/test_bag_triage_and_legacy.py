@@ -144,6 +144,84 @@ def test_bag_triage():
     check("quest item stays untouched (nil)", r["questNil"], True)
     check("equipment stays untouched (nil)", r["gearNil"], True)
 
+    # Faction / realm guards for alt mail suggestions + separated summary rows
+    rf = lua.eval(r"""
+    (function()
+        local BT = ToonAge.BagTriage
+        ToonAge.flavor = "forever"
+        ToonAge.IsForever = true
+        ToonAge.IsRetail = false
+        ToonAge.db.altProfessions = {
+            ["HordeTailor-RealmA"] = { Tailoring = 120, _faction = "Horde", _realm = "RealmA", _flavor = "forever" },
+            ["LegacyNoFac-RealmA"] = { Tailoring = 90, _realm = "RealmA" },
+            ["CrossRealmA-RealmB"] = { Tailoring = 140, _faction = "Alliance", _realm = "RealmB", _flavor = "forever" },
+            ["SameFacAlly-RealmA"] = { Leatherworking = 100, _faction = "Alliance", _realm = "RealmA", _flavor = "forever" },
+        }
+        UnitName = function() return "TestAlly" end
+        GetRealmName = function() return "RealmA" end
+        UnitFactionGroup = function() return "Alliance" end
+
+        local linenNoMatch = BT:Classify("|cffffffff|Hitem:2589::::::::1|h[Linen Cloth]|h|r", {
+            profs = {}, classToken = "DRUID",
+            meta = { itemID = 2589, quality = 1, sellPrice = 13, classID = 7, subClassID = 5 },
+        })
+        local scaleAllyMatch = BT:Classify("|cffffffff|Hitem:6470::::::::1|h[Deviate Scale]|h|r", {
+            profs = {}, classToken = "DRUID",
+            meta = { itemID = 6470, quality = 1, sellPrice = 200, classID = 7, subClassID = 6 },
+        })
+
+        -- Retail allows cross-faction account-wide matching
+        ToonAge.flavor = "retail"
+        ToonAge.IsForever = false
+        ToonAge.IsRetail = true
+        local retailMatchName = BT:FindAltMatch({ "Tailoring" })
+
+        -- Summary separates ALT vs AH
+        ToonAge.flavor = "forever"
+        ToonAge.IsForever = true
+        ToonAge.IsRetail = false
+        local bagItems = {
+            [0] = {
+                "|cffffffff|Hitem:2589::::::::1|h[Linen Cloth]|h|r",
+                "|cffffffff|Hitem:6470::::::::1|h[Deviate Scale]|h|r",
+                "|cff9d9d9d|Hitem:9999::::::::1|h[Cracked Fang]|h|r",
+            },
+        }
+        C_Container = {
+            GetContainerNumSlots = function(bag) return bag == 0 and 3 or 0 end,
+            GetContainerItemLink = function(bag, slot) return bagItems[bag] and bagItems[bag][slot] end,
+        }
+        C_Item = {
+            GetItemInfo = function(link)
+                if link:find("2589") then return "Linen Cloth", link, 1, 5, 1, "Trade Goods", "Cloth", 20, "", 0, 13, 7, 5 end
+                if link:find("6470") then return "Deviate Scale", link, 1, 15, 1, "Trade Goods", "Leather", 20, "", 0, 200, 7, 6 end
+                if link:find("9999") then return "Cracked Fang", link, 0, 1, 1, "Miscellaneous", "Junk", 20, "", 0, 345, 15, 0 end
+            end,
+        }
+        local counts, lists = BT:ScanBagsSummary()
+        return {
+            linenBadge = linenNoMatch and linenNoMatch.badge,
+            linenText  = linenNoMatch and linenNoMatch.text or "",
+            scaleBadge = scaleAllyMatch and scaleAllyMatch.badge,
+            scaleText  = scaleAllyMatch and scaleAllyMatch.text or "",
+            retailMatchName = retailMatchName,
+            sumAlt = counts.alt,
+            sumAH = counts.ah,
+            sumVendor = counts.vendor,
+            altNote = lists.alt[1] or "",
+            ahNote = lists.ah[1] or "",
+        }
+    end)()
+    """)
+    check("Forever Alliance ignores Horde/unknown/cross-realm Tailoring alts (AH)", rf["linenBadge"], "AH")
+    check("Forever Alliance does not mention Horde alt name", "HordeTailor" not in rf["linenText"], True)
+    check("Forever Alliance matches same-faction same-realm LW alt (ALT)", rf["scaleBadge"], "ALT")
+    check("Forever Alliance names same-faction alt", "SameFacAlly" in rf["scaleText"], True)
+    check("Retail allows cross-faction alt match", rf["retailMatchName"] is not None, True)
+    check("ScanBagsSummary splits alt=1, ah=1, vendor=1", (rf["sumAlt"], rf["sumAH"], rf["sumVendor"]), (1, 1, 1))
+    check("ScanBagsSummary alt preview includes arrow target", "-> SameFacAlly" in rf["altNote"], True)
+    check("ScanBagsSummary ah preview names Linen Cloth", rf["ahNote"], "Linen Cloth")
+
 
 def test_forever_legacy():
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)

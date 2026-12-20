@@ -264,24 +264,104 @@ function BT:SaveAltProfessions()
     if type(TA.db) ~= "table" then return end
     local profs = self:PlayerProfessions()
     if not next(profs) then return end
+    local fac = Try(UnitFactionGroup, "player")
+    if not Secret(fac) and type(fac) == "string" and fac ~= "" then
+        profs._faction = fac
+    end
+    local realm = Try(GetRealmName)
+    if not Secret(realm) and type(realm) == "string" and realm ~= "" then
+        profs._realm = realm
+    end
+    if type(TA.flavor) == "string" and TA.flavor ~= "" then
+        profs._flavor = TA.flavor
+    end
     TA.db.altProfessions = TA.db.altProfessions or {}
     local key = CharKey()
     TA.db.altProfessions[key] = profs
 end
 
---- Find another character on this account that has one of `profList`.
-function BT:FindAltMatch(profList)
+--- Eligible alts on this account (same-faction + same-realm on non-Retail flavors).
+--- Entries with unknown/missing faction are skipped on non-Retail so cross-faction
+--- mail is never falsely suggested.
+function BT:SameFactionAltProfessions(opts)
+    local out = {}
     local store = TA.db and TA.db.altProfessions
-    if type(store) ~= "table" or type(profList) ~= "table" then return nil end
-    local selfKey = CharKey()
-    for charKey, pMap in pairs(store) do
+    if type(store) ~= "table" then return out end
+    opts = type(opts) == "table" and opts or {}
+
+    local myFaction = opts.faction
+    if myFaction == nil then myFaction = Try(UnitFactionGroup, "player") end
+    if Secret(myFaction) or type(myFaction) ~= "string" then myFaction = nil end
+
+    local myRealm = opts.realm
+    if myRealm == nil then myRealm = Try(GetRealmName) end
+    if Secret(myRealm) or type(myRealm) ~= "string" then myRealm = "" end
+
+    local allowCrossFaction = (TA.IsRetail == true or TA.flavor == "retail")
+    local selfKey = opts.selfKey or CharKey()
+    local captures = TA.db and TA.db.harvest and TA.db.harvest.captures
+
+    local keys = {}
+    for k in pairs(store) do keys[#keys + 1] = k end
+    table.sort(keys)
+
+    for _, charKey in ipairs(keys) do
+        local pMap = store[charKey]
         if charKey ~= selfKey and type(pMap) == "table" then
-            for _, pName in ipairs(profList) do
-                local rank = pMap[pName]
-                if type(rank) == "number" and rank > 0 then
-                    local shortName = tostring(charKey):match("^([^%-]+)") or tostring(charKey)
-                    return shortName, pName, rank
+            local altFaction = pMap._faction
+            if (altFaction == nil or altFaction == "") and type(captures) == "table" then
+                local cap = captures[charKey]
+                if type(cap) == "table" and type(cap.faction) == "string" and cap.faction ~= "" then
+                    altFaction = cap.faction
                 end
+            end
+            if Secret(altFaction) or type(altFaction) ~= "string" or altFaction == "" then
+                altFaction = nil
+            end
+
+            local altRealm = pMap._realm
+            if Secret(altRealm) or type(altRealm) ~= "string" or altRealm == "" then
+                altRealm = tostring(charKey):match("%-(.+)$") or ""
+            end
+
+            local factionOk = allowCrossFaction
+                or (myFaction ~= nil and altFaction ~= nil and altFaction:lower() == myFaction:lower())
+            local realmOk = allowCrossFaction
+                or (myRealm == "" or altRealm == "" or altRealm:lower() == myRealm:lower())
+
+            if factionOk and realmOk then
+                local cleanProfs = {}
+                for pName, rank in pairs(pMap) do
+                    if type(pName) == "string" and pName:sub(1, 1) ~= "_"
+                        and type(rank) == "number" and rank > 0 then
+                        cleanProfs[pName] = rank
+                    end
+                end
+                if next(cleanProfs) then
+                    local shortName = tostring(charKey):match("^([^%-]+)") or tostring(charKey)
+                    out[#out + 1] = {
+                        charKey = charKey,
+                        name    = shortName,
+                        faction = altFaction,
+                        realm   = altRealm,
+                        profs   = cleanProfs,
+                    }
+                end
+            end
+        end
+    end
+    return out
+end
+
+--- Find an eligible alt on this account that has one of `profList`.
+function BT:FindAltMatch(profList, opts)
+    if type(profList) ~= "table" then return nil end
+    local alts = self:SameFactionAltProfessions(opts)
+    for _, alt in ipairs(alts) do
+        for _, pName in ipairs(profList) do
+            local rank = alt.profs[pName]
+            if type(rank) == "number" and rank > 0 then
+                return alt.name, pName, rank
             end
         end
     end
@@ -378,6 +458,9 @@ local function ReadItemMeta(link)
     if C and type(C.GetItemInfo) == "function" then
         local n, _, q, _, _, _, _, _, _, _, sp, cid, scid = Try(C.GetItemInfo, link)
         name, quality, sellPrice, classID, subClassID = n, q, sp, cid, scid
+    elseif C_Item and type(C_Item.GetItemInfo) == "function" then
+        local n, _, q, _, _, _, _, _, _, _, sp, cid, scid = Try(C_Item.GetItemInfo, link)
+        name, quality, sellPrice, classID, subClassID = n, q, sp, cid, scid
     elseif type(GetItemInfo) == "function" then
         local n, _, q, _, _, _, _, _, _, _, sp, cid, scid = Try(GetItemInfo, link)
         name, quality, sellPrice, classID, subClassID = n, q, sp, cid, scid
@@ -461,7 +544,7 @@ function BT:Classify(link, ctx)
                 badge = "AH",
                 dim = 0.28,
                 color = C_AH,
-                text = "ToonAge: SELL / ALT — Reagent for another class",
+                text = "ToonAge: AH / SELL — Reagent for another class",
             }
         end
     end
@@ -581,7 +664,7 @@ function BT:Classify(link, ctx)
     if type(ctx.altLookup) == "function" then
         altName, altProf, altRank = ctx.altLookup(targetProfs)
     else
-        altName, altProf, altRank = self:FindAltMatch(targetProfs)
+        altName, altProf, altRank = self:FindAltMatch(targetProfs, ctx)
     end
     local profLabel = table.concat(targetProfs, " / ")
     if altName then
@@ -875,9 +958,9 @@ end
 -- ── Bag Triage Summary (for Professions tab — pooled Layout.lua) ────────────
 
 function BT:ScanBagsSummary()
-    local counts = { keep = 0, nextTier = 0, outleveled = 0, ahAlt = 0, vendor = 0 }
-    local lists  = { outleveled = {}, ahAlt = {}, vendor = {} }
-    local seen   = { outleveled = {}, ahAlt = {}, vendor = {} }
+    local counts = { keep = 0, nextTier = 0, outleveled = 0, alt = 0, ah = 0, ahAlt = 0, vendor = 0 }
+    local lists  = { outleveled = {}, alt = {}, ah = {}, vendor = {} }
+    local seen   = { outleveled = {}, alt = {}, ah = {}, vendor = {} }
     for bag = 0, 4 do
         local nSlots = (C_Container and C_Container.GetContainerNumSlots and tonumber(Try(C_Container.GetContainerNumSlots, bag)))
             or (type(GetContainerNumSlots) == "function" and tonumber(Try(GetContainerNumSlots, bag))) or 0
@@ -899,9 +982,20 @@ function BT:ScanBagsSummary()
                         end
                     elseif v.code == "ah_alt" then
                         counts.ahAlt = counts.ahAlt + 1
-                        if not seen.ahAlt[name] then
-                            seen.ahAlt[name] = true
-                            lists.ahAlt[#lists.ahAlt + 1] = name
+                        if v.badge == "ALT" then
+                            counts.alt = counts.alt + 1
+                            local altName = type(v.text) == "string" and v.text:match("MAIL TO ALT — ([^%(]+)") or nil
+                            local label = altName and (name .. " (-> " .. altName:gsub("%s+$", "") .. ")") or name
+                            if not seen.alt[label] then
+                                seen.alt[label] = true
+                                lists.alt[#lists.alt + 1] = label
+                            end
+                        else
+                            counts.ah = counts.ah + 1
+                            if not seen.ah[name] then
+                                seen.ah[name] = true
+                                lists.ah[#lists.ah + 1] = name
+                            end
                         end
                     elseif v.code == "vendor" then
                         counts.vendor = counts.vendor + 1
@@ -928,7 +1022,7 @@ end
 function BT:DrawSummary(L, content, y)
     if not (L and content) then return y end
     local counts, lists = self:ScanBagsSummary()
-    local totalFlagged = counts.outleveled + counts.ahAlt + counts.vendor
+    local totalFlagged = counts.outleveled + counts.alt + counts.ah + counts.vendor
     if totalFlagged == 0 and counts.keep == 0 and counts.nextTier == 0 then
         return y
     end
@@ -938,12 +1032,20 @@ function BT:DrawSummary(L, content, y)
         string.format("%d keep · %d next tier · %d clearable",
             counts.keep, counts.nextTier, totalFlagged))
 
-    if counts.ahAlt > 0 then
+    if counts.alt > 0 then
         y = L:DataRow(content, y, {
-            label = "AH / Mail to Alt",
-            value = tostring(counts.ahAlt) .. " slot" .. (counts.ahAlt == 1 and "" or "s"),
+            label = "Mail to Alt",
+            value = tostring(counts.alt) .. " slot" .. (counts.alt == 1 and "" or "s"),
+            status = "info",
+            note = JoinPreview(lists.alt),
+        })
+    end
+    if counts.ah > 0 then
+        y = L:DataRow(content, y, {
+            label = "AH / Sell (Off-Profession)",
+            value = tostring(counts.ah) .. " slot" .. (counts.ah == 1 and "" or "s"),
             status = "warn",
-            note = JoinPreview(lists.ahAlt),
+            note = JoinPreview(lists.ah),
         })
     end
     if counts.outleveled > 0 then

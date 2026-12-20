@@ -11,6 +11,242 @@ TA:RegisterModule("ProfessionBoard", B)
 local DrawLearned
 local RankOf
 
+local CLASS_PROF_RECS = {
+    DRUID = {
+        main = { pair = { "Herbalism", "Alchemy" }, why = "Self-sufficient elixirs and mana/stat pots; natural herb gatherer." },
+        alt  = { pair = { "Herbalism", "Mining" }, why = "Top open-world gatherer (travel/flight forms) to fund your faction roster." },
+    },
+    MAGE = {
+        main = { pair = { "Tailoring", "Enchanting" }, why = "Cloth armor + bags while disenchanting drops; zero gathering slot conflict." },
+        alt  = { pair = { "Herbalism", "Alchemy" }, why = "Fast mob clearing fuels potions/elixirs or easy AH gold." },
+    },
+    WARRIOR = {
+        main = { pair = { "Mining", "Engineering" }, why = "Self-supplied ore for bombs, goggles, and utility gadgets while leveling/raiding." },
+        alt  = { pair = { "Mining", "Skinning" }, why = "Steady dual-gather income feeding Engineering/Blacksmithing alts." },
+    },
+    HUNTER = {
+        main = { pair = { "Skinning", "Leatherworking" }, why = "Fast beast clearing feeds leather gear, armor kits, and camping tents." },
+        alt  = { pair = { "Skinning", "Herbalism" }, why = "Low-downtime dual gatherer for steady faction mats and gold." },
+    },
+    PRIEST = {
+        main = { pair = { "Tailoring", "Enchanting" }, why = "Self-crafted cloth + bags and easy disenchanting without a gathering profession." },
+        alt  = { pair = { "Herbalism", "Alchemy" }, why = "Steady consumable and mana-potion supply for your faction roster." },
+    },
+    WARLOCK = {
+        main = { pair = { "Tailoring", "Enchanting" }, why = "Self-crafted cloth + bags and disenchanting from quest rewards/drops." },
+        alt  = { pair = { "Herbalism", "Skinning" }, why = "Minimal downtime farming to funnel materials and gold to mains." },
+    },
+    ROGUE = {
+        main = { pair = { "Skinning", "Leatherworking" }, why = "Natural leather/armor-kit synergy while leveling and farming beasts." },
+        alt  = { pair = { "Mining", "Herbalism" }, why = "Stealth-friendly node gathering with strong gold-per-hour potential." },
+    },
+    PALADIN = {
+        main = { pair = { "Mining", "Blacksmithing" }, why = "Self-supplied mail/plate upgrades and weapon sharpening/stones." },
+        alt  = { pair = { "Mining", "Herbalism" }, why = "Durable dual gatherer to feed Blacksmithing/Engineering/Alchemy alts." },
+    },
+    SHAMAN = {
+        main = { pair = { "Herbalism", "Alchemy" }, why = "Versatile potions/elixirs for solo leveling, dungeons, and raids." },
+        alt  = { pair = { "Skinning", "Herbalism" }, why = "Balanced open-world gathering to supply your same-faction roster." },
+    },
+    DEATHKNIGHT = {
+        main = { pair = { "Mining", "Engineering" }, why = "Strong utility gadgets and self-supplied ore." },
+        alt  = { pair = { "Mining", "Herbalism" }, why = "Fast open-world dual gatherer for roster income." },
+    },
+    MONK = {
+        main = { pair = { "Skinning", "Leatherworking" }, why = "Matches leather gear needs cleanly." },
+        alt  = { pair = { "Herbalism", "Mining" }, why = "Mobile dual gatherer for steady gold." },
+    },
+    DEMONHUNTER = {
+        main = { pair = { "Skinning", "Leatherworking" }, why = "Fast melee clearing feeds leather armor and kits." },
+        alt  = { pair = { "Herbalism", "Skinning" }, why = "High-mobility dual gatherer for mats and gold." },
+    },
+    EVOKER = {
+        main = { pair = { "Herbalism", "Alchemy" }, why = "Self-supplied consumables paired with natural gathering." },
+        alt  = { pair = { "Herbalism", "Mining" }, why = "High-speed dual gatherer for roster gold." },
+    },
+}
+
+local PROF_COMPLEMENT = {
+    Skinning       = { name = "Leatherworking", why = "Turns your hides into armor, kits, and gold (or Herbalism for pure gathering)." },
+    Leatherworking = { name = "Skinning",       why = "Self-supplies leather instead of relying on the AH or alts." },
+    Mining         = { name = "Engineering",    why = "Uses your ore for bombs, utility gadgets, and armor (or Blacksmithing/JC)." },
+    Engineering    = { name = "Mining",         why = "Self-supplies ore and stone to keep leveling affordable." },
+    Blacksmithing  = { name = "Mining",         why = "Self-supplies bars and stone directly." },
+    Jewelcrafting  = { name = "Mining",         why = "Prospects your own ore for gems." },
+    Herbalism      = { name = "Alchemy",        why = "Converts herbs into potions/elixirs (or Mining for dual-gather gold)." },
+    Alchemy        = { name = "Herbalism",      why = "Self-supplies herbs for crafting and buffs." },
+    Inscription    = { name = "Herbalism",      why = "Mills your own herbs for pigments and inks." },
+    Tailoring      = { name = "Enchanting",     why = "Classic cloth + disenchant pair needing no gathering slot." },
+    Enchanting     = { name = "Tailoring",      why = "Disenchants crafted greens and quest drops with zero gathering conflict." },
+}
+
+local function PlainRecStr(v)
+    if v == nil then return nil end
+    if type(issecretvalue) == "function" then
+        local ok, sec = pcall(issecretvalue, v)
+        if ok and sec then return nil end
+    end
+    return (type(v) == "string" and v ~= "") and v or nil
+end
+
+local function SafePairRec(fn, ...)
+    if type(fn) ~= "function" then return nil, nil end
+    local ok, a, b = pcall(fn, ...)
+    if not ok then return nil, nil end
+    return PlainRecStr(a), PlainRecStr(b)
+end
+
+local function SafeSingleRec(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, ...)
+    if not ok then return nil end
+    return PlainRecStr(a)
+end
+
+local function RaceProfNote(raceDisplay, raceToken)
+    local d = (raceDisplay or ""):upper():gsub("[^A-Z]", "")
+    local t = (raceToken or ""):upper():gsub("[^A-Z]", "")
+    local both = d .. " " .. t
+    if t == "GNOME" or d == "GNOME" then
+        return "+15 Engineering racial"
+    elseif t == "TAUREN" or d == "TAUREN" then
+        return "+15 Herbalism racial"
+    elseif t == "BLOODELF" or d == "BLOODELF" then
+        return "+10 Enchanting racial"
+    elseif t == "DRAENEI" or d == "DRAENEI" then
+        return "+5 Jewelcrafting racial"
+    elseif t == "WORGEN" or d == "WORGEN" then
+        return "+15 Skinning racial"
+    elseif t == "GOBLIN" or d == "GOBLIN" then
+        return "+15 Alchemy racial"
+    elseif both:find("HIGHORDER", 1, true) or both:find("WINDSHAPER", 1, true) or both:find("SKYBORNE", 1, true) then
+        return "Skyborne profession racials: UNVERIFIED -- pick by class & roster role"
+    end
+    return "No profession skill racial -- pick by class & roster role"
+end
+
+--- Pure helper: recommends starter/open-slot professions by class, race, and
+--- same-faction alt roster. Never suggests opposing-faction alts on Classic/Forever.
+function B.RecommendProfessions(ctx)
+    ctx = type(ctx) == "table" and ctx or {}
+    local classToken = PlainRecStr(ctx.classToken)
+    if not classToken then
+        local _, tok = SafePairRec(UnitClass, "player")
+        classToken = tok
+    end
+    classToken = classToken and classToken:upper() or "WARRIOR"
+
+    local rDisp = PlainRecStr(ctx.raceDisplay)
+    local rTok  = PlainRecStr(ctx.raceToken)
+    if not rDisp and not rTok then
+        rDisp, rTok = SafePairRec(UnitRace, "player")
+    end
+
+    local faction = PlainRecStr(ctx.faction) or SafeSingleRec(UnitFactionGroup, "player")
+
+    local learnedPrimaries = {}
+    local learnedPrimaryList = {}
+    local learnedSecondaries = {}
+    if type(ctx.learnedPrimaries) == "table" then
+        for k, v in pairs(ctx.learnedPrimaries) do
+            local nm = (type(k) == "number") and v or (v and k or nil)
+            if type(nm) == "string" and nm ~= "" and not learnedPrimaries[nm] then
+                learnedPrimaries[nm] = true
+                learnedPrimaryList[#learnedPrimaryList + 1] = nm
+            end
+        end
+    end
+    if type(ctx.learnedSecondaries) == "table" then
+        for k, v in pairs(ctx.learnedSecondaries) do
+            local nm = (type(k) == "number") and v or (v and k or nil)
+            if type(nm) == "string" and nm ~= "" then
+                learnedSecondaries[nm] = true
+            end
+        end
+    end
+
+    local alts = ctx.sameFactionAlts
+    if type(alts) ~= "table" then
+        local BT = TA.BagTriage
+        if BT and type(BT.SameFactionAltProfessions) == "function" then
+            local okA, res = pcall(BT.SameFactionAltProfessions, BT, { faction = faction })
+            if okA and type(res) == "table" then alts = res end
+        end
+    end
+    alts = type(alts) == "table" and alts or {}
+
+    local primaryCount = #learnedPrimaryList
+    local rec = CLASS_PROF_RECS[classToken] or CLASS_PROF_RECS.WARRIOR
+    local mainRec = rec.main
+    local altRec  = rec.alt
+
+    -- Summarize same-faction roster coverage only (opposing faction excluded upstream).
+    local coveredSet, coveredList = {}, {}
+    for _, alt in ipairs(alts) do
+        if type(alt) == "table" and type(alt.profs) == "table" then
+            for pName, rank in pairs(alt.profs) do
+                if type(pName) == "string" and pName:sub(1, 1) ~= "_"
+                    and pName ~= "First Aid" and pName ~= "Cooking"
+                    and pName ~= "Fishing" and pName ~= "Comprehension"
+                    and type(rank) == "number" and rank > 0 and not coveredSet[pName] then
+                    coveredSet[pName] = true
+                    coveredList[#coveredList + 1] = pName
+                end
+            end
+        end
+    end
+    table.sort(coveredList)
+
+    local rosterNote
+    if #coveredList == 0 then
+        rosterNote = "No other same-faction characters recorded yet -- Main/solo pair recommended."
+    else
+        rosterNote = "Same-faction roster covers: " .. table.concat(coveredList, ", ") .. "."
+        if coveredSet[mainRec.pair[1]] and coveredSet[mainRec.pair[2]] then
+            rosterNote = rosterNote .. " Main crafter pair already covered -- consider Alt/Supply."
+        end
+    end
+
+    local pairComplement = nil
+    if primaryCount == 1 then
+        local only = learnedPrimaryList[1]
+        pairComplement = PROF_COMPLEMENT[only]
+    end
+
+    local missingSecondaries = {}
+    for _, sec in ipairs({ "First Aid", "Cooking", "Fishing" }) do
+        if not learnedSecondaries[sec] then
+            missingSecondaries[#missingSecondaries + 1] = sec
+        end
+    end
+
+    local pinProfs, pinSeen = {}, {}
+    local function addPin(nm)
+        if type(nm) == "string" and nm ~= "" and not learnedPrimaries[nm] and not pinSeen[nm] and #pinProfs < 4 then
+            pinSeen[nm] = true
+            pinProfs[#pinProfs + 1] = nm
+        end
+    end
+    if pairComplement then addPin(pairComplement.name) end
+    addPin(mainRec.pair[1])
+    addPin(mainRec.pair[2])
+    addPin(altRec.pair[1])
+    addPin(altRec.pair[2])
+
+    return {
+        show               = (primaryCount < 2),
+        primaryCount       = primaryCount,
+        classToken         = classToken,
+        raceNote           = RaceProfNote(rDisp, rTok),
+        rosterNote         = rosterNote,
+        mainRec            = mainRec,
+        altRec             = altRec,
+        pairComplement     = pairComplement,
+        missingSecondaries = missingSecondaries,
+        pinProfessions     = pinProfs,
+    }
+end
+
 local GATHERING_SET = {
     Skinning = true,
     Herbalism = true,
@@ -285,7 +521,8 @@ function B:Render(content, side)
 
     if result.unverified and #cards == 0 then
         y = L:Paragraph(content, y,
-            "Skill lines and caps for this client are unverified until an in-game probe confirms them.")
+            "Some profession skill IDs on this client remain unverified until probed; learned skills still read live.",
+            { color = L.C_DIM })
     end
 
     local function DrawGathering(at)
@@ -310,10 +547,71 @@ function B:Render(content, side)
         end
         return at
     end
-    local function DrawProfessionPins(at)
+    local function BuildRecommendation()
+        local learnedP, learnedS = {}, {}
+        for _, card in ipairs(cards) do
+            if type(card) == "table" and type(card.name) == "string" and card.name ~= "" then
+                if card.secondary or card.name == "Comprehension" then
+                    learnedS[#learnedS + 1] = card.name
+                else
+                    learnedP[#learnedP + 1] = card.name
+                end
+            end
+        end
+        return B.RecommendProfessions({
+            learnedPrimaries   = learnedP,
+            learnedSecondaries = learnedS,
+        })
+    end
+
+    local function DrawRecommendations(at, rec)
+        if not (rec and rec.show and type(L.DataRow) == "function") then return at end
+        local slotsText = string.format("%d / 2 primary slots filled", rec.primaryCount or 0)
+        if type(L.Divider) == "function" then at = L:Divider(content, at) end
+        at = L:SectionHeader(content, at, "Recommended Professions", slotsText)
+        at = L:DataRow(content, at, {
+            label = "Main / Solo",
+            value = rec.mainRec.pair[1] .. " + " .. rec.mainRec.pair[2],
+            status = "good",
+            note = rec.mainRec.why,
+        })
+        at = L:DataRow(content, at, {
+            label = "Alt / Supply",
+            value = rec.altRec.pair[1] .. " + " .. rec.altRec.pair[2],
+            status = "info",
+            note = rec.altRec.why,
+        })
+        if rec.primaryCount == 1 and rec.pairComplement then
+            at = L:DataRow(content, at, {
+                label = "Open 2nd Slot",
+                value = rec.pairComplement.name,
+                status = "good",
+                note = rec.pairComplement.why,
+            })
+        end
+        at = L:DataRow(content, at, {
+            label = "Race & Roster",
+            value = rec.raceNote,
+            status = "neutral",
+            note = rec.rosterNote,
+        })
+        if type(rec.missingSecondaries) == "table" and #rec.missingSecondaries > 0 then
+            local secNote = (TA.IsForever or TA.flavor == "forever")
+                and "Do not use primary slots. Cooking unlocks Well-Fed (+5% kill XP) while leveling."
+                or "Free secondary skills that do not use primary profession slots."
+            at = L:DataRow(content, at, {
+                label = "Free Secondaries",
+                value = table.concat(rec.missingSecondaries, ", "),
+                status = "neutral",
+                note = secNote,
+            })
+        end
+        return at
+    end
+
+    local function DrawProfessionPins(at, rec)
         local Pins = TA.GetModule and TA:GetModule("ForeverPins")
         if not (Pins and type(Pins.NextProfessionPin) == "function") then return at end
-        if #cards == 0 then return at end
 
         local btns = {}
         local seen = {}
@@ -323,37 +621,46 @@ function B:Render(content, side)
             artisan    = "Artisan (300)",
             all        = "Trainer / Hub",
         }
+        local function addPinButton(nm, maxCap)
+            if #btns >= 4 or type(nm) ~= "string" or nm == "" or seen[nm] then return end
+            seen[nm] = true
+            local place, tierTag = Pins.NextProfessionPin(nm, maxCap)
+            if type(place) == "table" then
+                local tag = "prof:" .. nm
+                local isPinned = Pins.IsPinned and Pins:IsPinned(tag) or false
+                local shortWho = place.npc or place.name or place.zone
+                local lbl = isPinned
+                    and ("Clear " .. nm .. " pin")
+                    or (nm .. " · " .. shortWho)
+                local tip = {
+                    nm .. " — " .. (tierPretty[tierTag] or "Next stop"),
+                    string.format("%s, %s (%.1f, %.1f)", shortWho, tostring(place.zone or ""), place.x or 0, place.y or 0),
+                }
+                if place.detail then tip[#tip + 1] = place.detail end
+                tip[#tip + 1] = isPinned and "Click to clear active pin." or "Click to pin waypoint."
+                local capCopy = maxCap
+                local nmCopy = nm
+                btns[#btns + 1] = {
+                    label = lbl,
+                    active = isPinned,
+                    tooltip = tip,
+                    onClick = function()
+                        Pins:ToggleProfessionPin(nmCopy, capCopy)
+                        if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                    end,
+                }
+            end
+        end
         for _, card in ipairs(cards) do
             local nm = card and card.name
-            if type(nm) == "string" and nm ~= "" and not seen[nm] then
-                seen[nm] = true
+            if type(nm) == "string" and nm ~= "" then
                 local _, maxCap = RankOf(card)
-                local place, tierTag = Pins.NextProfessionPin(nm, maxCap)
-                if type(place) == "table" then
-                    local tag = "prof:" .. nm
-                    local isPinned = Pins.IsPinned and Pins:IsPinned(tag) or false
-                    local shortWho = place.npc or place.name or place.zone
-                    local lbl = isPinned
-                        and ("Clear " .. nm .. " pin")
-                        or (nm .. " · " .. shortWho)
-                    local tip = {
-                        nm .. " — " .. (tierPretty[tierTag] or "Next stop"),
-                        string.format("%s, %s (%.1f, %.1f)", shortWho, tostring(place.zone or ""), place.x or 0, place.y or 0),
-                    }
-                    if place.detail then tip[#tip + 1] = place.detail end
-                    tip[#tip + 1] = isPinned and "Click to clear active pin." or "Click to pin waypoint."
-                    local capCopy = maxCap
-                    local nmCopy = nm
-                    btns[#btns + 1] = {
-                        label = lbl,
-                        active = isPinned,
-                        tooltip = tip,
-                        onClick = function()
-                            Pins:ToggleProfessionPin(nmCopy, capCopy)
-                            if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
-                        end,
-                    }
-                end
+                addPinButton(nm, maxCap)
+            end
+        end
+        if rec and rec.show and (TA.IsForever or TA.flavor == "forever") then
+            for _, nm in ipairs(rec.pinProfessions or {}) do
+                addPinButton(nm, 0)
             end
         end
 
@@ -407,8 +714,10 @@ function B:Render(content, side)
     end
 
     local function finish(at)
+        local rec = BuildRecommendation()
+        at = DrawRecommendations(at, rec)
         at = DrawLegacyPerks(at)
-        at = DrawProfessionPins(at)
+        at = DrawProfessionPins(at, rec)
         at = DrawGathering(at)
         if TA.BagTriage and type(TA.BagTriage.DrawSummary) == "function" then
             at = TA.BagTriage:DrawSummary(L, content, at)
