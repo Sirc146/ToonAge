@@ -252,29 +252,31 @@ end
 
 local function tryClassTalentsNodes()
     local ids = {}
-    if C_ClassTalents and C_ClassTalents.GetActiveConfigID then
-        local cfgID = C_ClassTalents.GetActiveConfigID()
-        if cfgID then
-            -- Preferred: C_Traits.GetConfigInfo returns nodes table on modern clients
-            if C_Traits and C_Traits.GetConfigInfo then
-                local ok, info = pcall(C_Traits.GetConfigInfo, cfgID)
-                if ok and info and info.nodes then
+    if C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo then
+        local okCfg, cfgID = pcall(C_ClassTalents.GetActiveConfigID)
+        if okCfg and cfgID then
+            local ok, info = pcall(C_Traits.GetConfigInfo, cfgID)
+            if ok and type(info) == "table" then
+                if type(info.nodes) == "table" then
                     for _, node in ipairs(info.nodes) do
-                        if node and node.id then
-                            safeInsert(ids, node.id)
+                        if node and node.id then safeInsert(ids, node.id) end
+                    end
+                elseif type(info.treeIDs) == "table" and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo then
+                    -- Retail 10.0-12.x: GetConfigInfo returns treeIDs; walk tree nodes
+                    -- and collect nodes with activeRank / ranksPurchased > 0.
+                    for _, treeID in ipairs(info.treeIDs) do
+                        local okN, nodeIDs = pcall(C_Traits.GetTreeNodes, treeID)
+                        if okN and type(nodeIDs) == "table" then
+                            for _, nid in ipairs(nodeIDs) do
+                                local okI, nInfo = pcall(C_Traits.GetNodeInfo, cfgID, nid)
+                                local r = okI and type(nInfo) == "table" and (tonumber(nInfo.activeRank) or tonumber(nInfo.ranksPurchased) or 0) or 0
+                                if r > 0 then safeInsert(ids, nid) end
+                            end
                         end
                     end
-                    if #ids > 0 then
-                        return ids
-                    end
                 end
+                if #ids > 0 then return ids end
             end
-            -- C_Traits.GetConfigInfo unavailable or returned no nodes.
-            -- Export-string parsing is NOT attempted here — it extracts every digit
-            -- sequence in the blob, yielding version bytes, level values, and
-            -- coordinate data alongside any real node IDs. See the comment above
-            -- tryClassTalentsNodes for details. Return empty; callers will fall
-            -- through to tryCTraitsActiveConfig or the talent-frame scan.
         end
     end
     return ids

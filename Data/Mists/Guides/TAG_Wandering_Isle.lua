@@ -26,6 +26,7 @@ TA.GuideData = TA.GuideData or {}
 TA.GuideData["mists_wandering_isle"] = {
     coordsEstimated = true, -- converted from another map; spot-check in game
     id = "mists_wandering_isle", title = "The Wandering Isle (Pandaren 1-10)", client = "mists", faction = "Neutral", zone = 378,
+    minLevel = 1, maxLevel = 12, race = "Pandaren",
     nextGuide = nil, -- choose Alliance/Horde at the end ("The Hand of Destiny")
     steps = {
         -- MoP Classic (pre-Legion) opener is CLASS-SPECIFIC: "Much to Learn" then "The Lesson of the Iron Bough".

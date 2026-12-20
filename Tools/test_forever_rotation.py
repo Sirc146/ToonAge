@@ -170,9 +170,10 @@ def main():
     """)
 
     check("Frostbolt ranks come from SpellRanks",
-          lua.eval('ids("frostbolt")'), "116,205,837,7322,8406,8407,8408")
+          lua.eval('ids("frostbolt")'), "116,205,837,7322,8406,8407,8408,10179,10180,10181,25304")
     check("Shoot id comes from Spells", lua.eval('ids("shoot")'), "5019")
-    check("Ice Lance id is the measured talent spell", lua.eval('ids("iceLance")'), "1312002")
+    check("Ice Lance ranks come from the build 71139 Forever catalog",
+          lua.eval('ids("iceLance")'), "1312002,400640,1240044,1240045,1240046,1240047")
     check("no retail Ice Lance id in the catalog",
           "30455" not in (lua.eval('ids("iceLance")') or ""), True)
 

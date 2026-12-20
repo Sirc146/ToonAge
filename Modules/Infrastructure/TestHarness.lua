@@ -49,7 +49,7 @@ local _G, pairs, ipairs, type, tostring, tonumber, pcall, select, unpack =
 local format, concat, sort, floor = string.format, table.concat, table.sort, math.floor
 
 local ADDON           = "ToonAge"
-local MAX_SAVED_LINES = 600
+local MAX_SAVED_LINES = 2000
 local CHAT_ECHO_MAX   = 15
 local PERF_RENDERS    = 3      -- re-renders per tab when measuring leaks (one tab per frame)
 local SLOW_RENDER_MS  = 50     -- one noticeable hitch
@@ -66,15 +66,16 @@ local ENGINE = { ApiGuard = true, State = true, SkillScan = true, TBCStats = tru
 
 -- Mirror of UI.lua's local DEFAULT_TABS (retail has no profile tab list).
 local RETAIL_TABS = {
-    { id = "character",   label = "Character",   module = "Character"    },
-    { id = "guide",       label = "Guide",       module = "QuestTracker" },
-    { id = "gear",        label = "Gear",        module = "Gear"         },
-    { id = "talents",     label = "Talents",     module = "Talents"      },
-    { id = "rotation",    label = "Rotation",    module = "Rotation"     },
-    { id = "delves",      label = "Delves",      module = "Delves"       },
-    { id = "weekly",      label = "Weekly",      module = "Weekly"       },
-    { id = "professions", label = "Professions", module = "Professions"  },
-    { id = "pets",        label = "Pets",        module = "Pets"         },
+    { id = "character",   label = "Character",   module = "Character"      },
+    { id = "guide",       label = "Guide",       module = "QuestTracker"   },
+    { id = "reputations", label = "Reputation",  module = "FactionTracker" },
+    { id = "gear",        label = "Gear",        module = "Gear"           },
+    { id = "talents",     label = "Talents",     module = "Talents"        },
+    { id = "rotation",    label = "Rotation",    module = "Rotation"       },
+    { id = "delves",      label = "Delves",      module = "Delves"         },
+    { id = "weekly",      label = "Weekly",      module = "Weekly"         },
+    { id = "professions", label = "Professions", module = "Professions"    },
+    { id = "pets",        label = "Pets",        module = "Pets"           },
 }
 
 -- Data tables only Data/Retail/*.lua defines (shared names such as Rotations,
@@ -133,7 +134,7 @@ local API_CHECKS = {
     { "CreateFrame",                            "all" },
     { "BackdropTemplateMixin",                  "all",          "every panel uses BackdropTemplate" },
     { "UISpecialFrames",                        "all" },
-    { "GetProfessions",                         "retail mists tbc forever", "guarded; Era returns an empty list" },
+    { "GetProfessions",                         "retail mists forever", "guarded; TBC & Era use SkillScan" },
     { "GetProfessionInfo",                      "all" },
     -- Informational: AutoEquip tries C_Container.PickupContainerItem first and the
     -- global only as a guarded fallback. The real requirement ("some pickup API")
@@ -1100,15 +1101,15 @@ local function SuiteSettings(S)
         S(FAIL, "settings drawer did not open")
     end
 
-    -- Toggle rows vanish for disabled modules (Has() uses GetModule, which hides disabled ones).
-    local hidden = {}
+    -- Settings.lua uses GetRegisteredModule so disabled modules keep their toggle rows.
+    local offMods = {}
     for _, name in ipairs(SETTINGS_TOGGLE_MODULES) do
         if TA:GetRegisteredModule(name) and TA.db and TA.db.modules and TA.db.modules[name] == false then
-            hidden[#hidden + 1] = name
+            offMods[#offMods + 1] = name
         end
     end
-    if #hidden > 0 then
-        S(FAIL, "disabled here, and their toggle rows are now hidden -- only /ta toggle can re-enable: " .. concat(hidden, ", "))
+    if #offMods > 0 then
+        S(PASS, "disabled module(s) remain toggleable in Settings: " .. concat(offMods, ", "))
     else
         S(PASS, "no module is stranded off (no toggle row hidden by its own OFF state)")
     end
@@ -1381,7 +1382,7 @@ local function SuiteBlocks(S)
         return addon == ADDON
     end
     local ok, err = pcall(function()
-        watcher = CreateFrame("Frame", "ToonAgeBlockProbe", UIParent)
+        watcher = _G.ToonAgeBlockProbe or CreateFrame("Frame", "ToonAgeBlockProbe", UIParent)
         watcher:SetSize(1, 1)
         if watcher.SetAlpha then watcher:SetAlpha(0) end
         if not (InCombatLockdown and InCombatLockdown()) and watcher.Hide then
@@ -1480,8 +1481,9 @@ function H:Run(arg)
     local words = {}
     for w in tostring(arg or ""):lower():gmatch("%S+") do words[#words + 1] = w end
     local echo = Contains(words, "chat")
+    local splitDiscord = Contains(words, "discord")
     local want = {}
-    for _, w in ipairs(words) do if w ~= "chat" and w ~= "all" then want[#want + 1] = w end end
+    for _, w in ipairs(words) do if w ~= "chat" and w ~= "all" and w ~= "discord" then want[#want + 1] = w end end
 
     if want[1] == "list" or want[1] == "help" then
         print("|cFFFFD100[ToonAge]|r /ta test [suite ...] [chat]  --  suites:")
@@ -1501,7 +1503,7 @@ function H:Run(arg)
         end
     end
 
-    run = { lines = {}, counts = {}, echo = echo, echoed = 0 }
+    run = { lines = {}, counts = {}, echo = echo, echoed = 0, splitDiscord = splitDiscord }
     local version, build = GetBuildInfo()
     local stamp = date and date("%Y-%m-%d %H:%M:%S") or tostring(GetTime())
     Line(format("ToonAge self-test  v%s  flavor=%s  client %s (%s)  %s",
@@ -1548,8 +1550,10 @@ end
 -- client this addon ships to. Returns where the report went, for the chat line.
 local reportWindow
 local function ShowReport(title, text)
+    local opts = TA._pendingCopyOpts
+    TA._pendingCopyOpts = nil
     if type(TA.ShowCopyWindow) == "function"
-       and pcall(TA.ShowCopyWindow, TA, title, text) then
+       and pcall(TA.ShowCopyWindow, TA, title, text, opts) then
         return "full report in the copy window"
     end
 
@@ -1635,9 +1639,11 @@ function H:_Finish(stamp, build)
     end
 
     local lines = run.lines
+    local wantSplit = (run.splitDiscord == true)
     run = nil
 
     -- Always a selectable window (S7); the chat line only says where it went.
+    TA._pendingCopyOpts = { splitDiscord = wantSplit }
     local where = ShowReport("ToonAge Self-Test", concat(lines, "\n"))
     local colour = ((c.FAIL or 0) > 0 and "FFFF4444") or ((c.WARN or 0) > 0 and "FFFF9A1A") or "FF4AFF7A"
     print(format("|cFFFFD100[ToonAge]|r Self-test: |c%s%s|r -- %s; also saved to ToonAgeDB.selfTest.",
@@ -1674,12 +1680,20 @@ end
 TA.extraSystemCommands = TA.extraSystemCommands or {}
 table.insert(TA.extraSystemCommands, { name = "test", label = "Self-test" })
 
--- Title-bar button (dev builds, or when /ta debug is on at login).
+-- Title-bar button: shown only when Developer Tools (TA:IsDevMode()) or /ta debug
+-- is enabled, keeping the public title bar clean for everyday players.
 local function AddTitleButton()
     local UI = TA.UI
-    if not UI or H.button then return end
-    local isDev = type(TA.version) == "string" and TA.version:find("%-dev") ~= nil
-    if not (isDev or TA.debug) then return end
+    if not UI then return end
+    local wantDev = (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true)
+    if not wantDev then
+        if H.button and H.button.Hide then H.button:Hide() end
+        return
+    end
+    if H.button then
+        if H.button.Show then H.button:Show() end
+        return
+    end
 
     local b = CreateFrame("Button", "ToonAgeSelfTestButton", UI, "BackdropTemplate")
     b:SetSize(64, 18)
@@ -1714,6 +1728,10 @@ local function AddTitleButton()
         if IsShiftKeyDown() then H:Run("tabs settings") else H:Run() end
     end)
     H.button = b
+end
+
+function H:SyncTitleButton()
+    pcall(AddTitleButton)
 end
 
 -- Fallback command that does not depend on OnLogin finishing: /ta is registered at

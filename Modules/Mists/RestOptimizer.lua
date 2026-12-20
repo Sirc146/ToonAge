@@ -16,7 +16,7 @@ local function IsFinite(n)
 end
 
 -- ── Constants ─────────────────────────────────────────────────────────────────
-local RESTED_RATE_PER_HOUR = 0.05  -- 5% of level per 8 hours (in inn/capital)
+local RESTED_RATE_PER_HOUR = 0.00625  -- 5% of a level per 8 hours = 0.625% per hour (in inn/capital)
 local QUEST_AVG_XP_PCT    = 0.04   -- average quest = ~4% of a level
 
 -- ── Public API ────────────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ function RO:GetSuggestion()
 
     -- Suggestion 2: "Log off in an inn"
     if not isResting and rested == 0 and pct < 0.5 then
-        return "|cFF55CCFFFind an inn before logging off — rested XP doubles quest gains.|r"
+        return "|cFF55CCFFFind an inn before logging off — rested XP doubles creature kill XP.|r"
     end
 
     -- Suggestion 3: Rested XP depletion warning

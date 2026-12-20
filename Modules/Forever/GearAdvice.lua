@@ -100,9 +100,29 @@ function M:EquipSlots(link)
         pcall(C.GetItemInfo, link)
     if not ok or type(equipLoc) ~= "string" or equipLoc == "" then return nil end
     local slots = EQUIP_SLOTS[equipLoc]
-    if type(slots) ~= "table" then return nil end
-    return slots
+    if type(slots) ~= "table" then return nil, nil end
+    return slots, equipLoc
 end
+
+local CLASS_MAX_ARMOR = {
+    MAGE = 1, PRIEST = 1, WARLOCK = 1,
+    ROGUE = 2, DRUID = 2,
+    HUNTER = 3, SHAMAN = 3,
+    WARRIOR = 4, PALADIN = 4,
+}
+local CLASS_SHIELDS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_DUAL_WIELD = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
+local CLASS_WEAPONS = {
+    WARRIOR = { [0]=true, [1]=true, [2]=true, [3]=true, [4]=true, [5]=true, [6]=true, [7]=true, [8]=true, [10]=true, [13]=true, [15]=true, [16]=true, [18]=true },
+    PALADIN = { [0]=true, [1]=true, [4]=true, [5]=true, [6]=true, [7]=true, [8]=true },
+    HUNTER  = { [0]=true, [1]=true, [2]=true, [3]=true, [6]=true, [7]=true, [8]=true, [10]=true, [13]=true, [15]=true, [18]=true },
+    ROGUE   = { [2]=true, [3]=true, [4]=true, [7]=true, [13]=true, [15]=true, [16]=true, [18]=true },
+    PRIEST  = { [4]=true, [10]=true, [15]=true, [19]=true },
+    SHAMAN  = { [0]=true, [1]=true, [4]=true, [5]=true, [10]=true, [13]=true, [15]=true },
+    MAGE    = { [7]=true, [10]=true, [15]=true, [19]=true },
+    WARLOCK = { [7]=true, [10]=true, [15]=true, [19]=true },
+    DRUID   = { [4]=true, [5]=true, [10]=true, [13]=true, [15]=true },
+}
 
 function M:Equippable(link)
     local C = TA.Compat
@@ -111,7 +131,40 @@ function M:Equippable(link)
         local ok, value = pcall(C.IsEquippableItem, link)
         if ok and value == false then return false end
     end
-    return self:EquipSlots(link) ~= nil
+    local slots, equipLoc = self:EquipSlots(link)
+    if not slots then return false end
+    if C and type(C.GetItemInfo) == "function" and BothApis("C_Item.GetItemInfo", "GetItemInfo") then
+        local ok, _n, _l, _q, _ilvl, reqLevel, _t, _st, _sk, _loc, _ic, _sp, classID, subClassID = pcall(C.GetItemInfo, link)
+        if ok then
+            local pLvl = (type(UnitLevel) == "function") and select(2, pcall(UnitLevel, "player")) or nil
+            if type(reqLevel) == "number" and type(pLvl) == "number" and pLvl > 0 and reqLevel > pLvl then
+                return false
+            end
+            local _, classToken = (type(C.UnitClass) == "function") and select(2, pcall(C.UnitClass, "player")) or nil
+            if not classToken and type(UnitClass) == "function" then
+                local okC, _, tok = pcall(UnitClass, "player")
+                if okC then classToken = tok end
+            end
+            if type(classToken) == "string" and classToken ~= "" then
+                if classID == 4 and type(subClassID) == "number" then
+                    if subClassID == 6 and not CLASS_SHIELDS[classToken] then return false end
+                    if subClassID >= 1 and subClassID <= 4 then
+                        local maxArmor = CLASS_MAX_ARMOR[classToken]
+                        if maxArmor and subClassID > maxArmor then return false end
+                        if type(pLvl) == "number" and pLvl > 0 and pLvl < 40 then
+                            if (classToken == "HUNTER" or classToken == "SHAMAN") and subClassID >= 3 then return false end
+                            if (classToken == "WARRIOR" or classToken == "PALADIN") and subClassID >= 4 then return false end
+                        end
+                    end
+                elseif classID == 2 and type(subClassID) == "number" then
+                    local allowed = CLASS_WEAPONS[classToken]
+                    if allowed and not allowed[subClassID] then return false end
+                    if equipLoc == "INVTYPE_WEAPONOFFHAND" and not CLASS_DUAL_WIELD[classToken] then return false end
+                end
+            end
+        end
+    end
+    return true
 end
 
 local function PlayerSpec()
@@ -129,7 +182,7 @@ local function PlayerSpec()
     return classToken, specName
 end
 
-function M:SlotScore(slot, weights)
+function M:SlotScore(slot, weights, sameAs)
     local C = TA.Compat
     local SP = TA.StatPriority
     if not (C and type(C.GetInventoryItemLink) == "function" and SP and SP.ScoreStats) then
@@ -141,29 +194,49 @@ function M:SlotScore(slot, weights)
     if type(link) ~= "string" or link == "" then return 0, true end
     local stats = self:ReadItemStats(link)
     if stats == nil then return nil, false end
-    return SP:ScoreStats(stats, weights), false
+    return SP:ScoreStats(stats, weights, sameAs), false
 end
 
 --- Best (highest) rounded percent against the slots this item can fill.
+--- For a 2H weapon, compare against equipped MH + OH combined so a 2H doesn't
+--- falsely look like a huge upgrade over a 1H+OH pair.
+--- For a 1H weapon while wearing a 2H, skip empty slot 17 so it doesn't show +100%.
 --- Nil when none of those slots could be read.
-function M:BestRounded(slots, weights, itemScore)
+function M:BestRounded(slots, weights, itemScore, equipLoc, sameAs)
     local best, bestEmpty, any = nil, false, false
+    local wearing2H = false
+    if equipLoc == "INVTYPE_WEAPON" and TA.Compat and type(TA.Compat.GetInventoryItemLink) == "function" then
+        local okM, mhLink = pcall(TA.Compat.GetInventoryItemLink, "player", 16)
+        if okM and type(mhLink) == "string" and mhLink ~= "" then
+            local _, mhLoc = self:EquipSlots(mhLink)
+            wearing2H = (mhLoc == "INVTYPE_2HWEAPON")
+        end
+    end
     for _, slot in ipairs(slots) do
-        local score, empty = self:SlotScore(slot, weights)
-        if score ~= nil then
-            any = true
-            local pct
-            if score > 0 then
-                pct = (itemScore - score) / score * 100
-            elseif itemScore > 0 then
-                pct = 100
-            else
-                pct = 0
-            end
-            local rounded = math.floor(pct + 0.5)
-            if best == nil or rounded > best then
-                best = rounded
-                bestEmpty = empty and true or false
+        if not (slot == 17 and wearing2H and equipLoc == "INVTYPE_WEAPON") then
+            local score, empty = self:SlotScore(slot, weights, sameAs)
+            if score ~= nil then
+                if equipLoc == "INVTYPE_2HWEAPON" and slot == 16 then
+                    local ohScore, ohEmpty = self:SlotScore(17, weights, sameAs)
+                    if ohScore ~= nil and not ohEmpty then
+                        score = score + ohScore
+                        empty = false
+                    end
+                end
+                any = true
+                local pct
+                if score > 0 then
+                    pct = (itemScore - score) / score * 100
+                elseif itemScore > 0 then
+                    pct = 100
+                else
+                    pct = 0
+                end
+                local rounded = math.floor(pct + 0.5)
+                if best == nil or rounded > best then
+                    best = rounded
+                    bestEmpty = empty and true or false
+                end
             end
         end
     end
@@ -207,7 +280,7 @@ function M:Suggestions(link)
     if not (classToken and specName) then return out end
     local entry = SP:Get(classToken, specName)
     if type(entry) ~= "table" then return out end
-    local slots = self:EquipSlots(link)
+    local slots, equipLoc = self:EquipSlots(link)
     if not slots then return out end
     local itemStats = self:ReadItemStats(link)
     if itemStats == nil then return out end
@@ -215,8 +288,8 @@ function M:Suggestions(link)
         for _, src in ipairs(row.sources or {}) do
             if type(src) == "table" and SP:SourceVisible(src.name) then
                 local weights = SP:WeightsForSource(src)
-                local itemScore = SP:ScoreStats(itemStats, weights)
-                local rounded, emptySlot = self:BestRounded(slots, weights, itemScore)
+                local itemScore = SP:ScoreStats(itemStats, weights, entry.sameAs)
+                local rounded, emptySlot = self:BestRounded(slots, weights, itemScore, equipLoc, entry.sameAs)
                 if rounded ~= nil then
                     local verdict, r, g, b = "same", GREY[1], GREY[2], GREY[3]
                     if rounded > 0 then
@@ -248,6 +321,18 @@ function M:IsUpgrade(link)
     if #rows == 0 then return false end
     for _, row in ipairs(rows) do
         if row.verdict ~= "upgrade" then return false end
+    end
+    return true
+end
+
+--- True when every visible source agrees this item is a downgrade (e.g. -20%
+--- Icy Veins AND -23% Wowhead). Keeps obvious downgrades out of ForeverGear's
+--- "Trade-offs" and craftable "sidegrade" lists so the tab agrees with tooltips.
+function M:IsDowngrade(link)
+    local rows = self:Suggestions(link)
+    if #rows == 0 then return false end
+    for _, row in ipairs(rows) do
+        if row.verdict ~= "downgrade" then return false end
     end
     return true
 end
@@ -429,6 +514,24 @@ function M:RefreshBags()
                             local mark = show and type(link) == "string" and self:IsUpgrade(link)
                             self:SetArrow(btn, mark and true or false)
                         end
+                    end
+                end
+            end
+        end
+    end
+    -- Combined Bags (Mainline / Forever 1.60.1 unified bag frame)
+    local combined = _G.ContainerFrameCombinedBags
+    if combined and type(combined.EnumerateValidItems) == "function" then
+        local ok, iter, state, init = pcall(combined.EnumerateValidItems, combined)
+        if ok and type(iter) == "function" then
+            for _, btn in iter, state, init do
+                if btn and type(btn.GetBagID) == "function" and type(btn.GetID) == "function" then
+                    local okB, bag = pcall(btn.GetBagID, btn)
+                    local okS, slot = pcall(btn.GetID, btn)
+                    if okB and okS and type(bag) == "number" and type(slot) == "number" then
+                        local link = show and self:BagLink(bag, slot) or nil
+                        local mark = show and type(link) == "string" and self:IsUpgrade(link)
+                        self:SetArrow(btn, mark and true or false)
                     end
                 end
             end

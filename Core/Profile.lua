@@ -84,6 +84,7 @@ local PROFILES = {
             -- Shared profession cards. The tab points here; ProfessionAdvisor
             -- keeps /ta profs and stays listed because its file is on the TOC.
             ProfessionBoard   = true,
+            BagTriage         = true,
             TalentBuilds      = true,
             Rotation          = true,
             Spells            = true,
@@ -112,6 +113,7 @@ local PROFILES = {
             DataHarvester     = true,
             -- Standing bar only. No Renown and no paragon on this client.
             FactionTracker    = true,
+            CalendarEvents    = true,
         },
         -- Advisory-only product: no Guide (player uses Zygor), no Delves or
         -- Weekly (retail-only systems). Talents/Professions/Pets reuse the
@@ -183,10 +185,12 @@ local PROFILES = {
             VendorAssist = true,
             -- Shared profession cards. One bar from GetProfessions.
             ProfessionBoard = true,
+            BagTriage       = true,
             -- Per-version rotation list. Empty bands say there is no verified rotation.
             RotationBoard = true,
             -- Standing bar only. No Renown and no paragon on this client.
             FactionTracker = true,
+            CalendarEvents = true,
         },
         -- Leveling companion: no Delves/Weekly. Professions is
         -- the shared skill-bar readout (one card, one bar), not retail advice.
@@ -222,30 +226,42 @@ local PROFILES = {
         scaffold  = true,
     },
     vanilla = {
-        label     = "Classic Era / Vanilla (scaffold)",
+        label     = "Classic Era / Hardcore / SoD",
         allowAll  = false,
-        -- Still a scaffold: no advice, no gear scores. Profession bars, the
-        -- reputation standing bar, and the rotation list.
         modules   = {
-            ProfessionBoard = true,
-            -- Shared spell/item button. No guide and no Overload on Era, so
-            -- the button stays hidden until something offers a candidate.
+            ErrorLog        = true,
+            Settings        = true,
+            AddonBridge     = true,
             ContextAction   = true,
-            -- Standing bar only. No Renown and no paragon on this client.
-            FactionTracker  = true,
-            -- Era's own rotation list. The tab is the card until a band has spells.
-            RotationBoard   = true,
-            -- Probes only (no Era harvest pack). /ta probe reads the waypoint APIs.
             DataHarvester   = true,
+            AutoQuest       = true,
+            VendorAssist    = true,
+            Character       = true,
+            StatCaps        = true,
+            Gear            = true,
+            WeaponSkill     = true,
+            RaceAdvisor     = true,
+            ProfessionBoard = true,
+            BagTriage       = true,
+            FactionTracker  = true,
+            CalendarEvents  = true,
+            RotationBoard   = true,
+            PetCare         = true,
         },
         tabs      = {
+            { id = "character",   label = "Character",   module = "Character"       },
+            { id = "reputations", label = "Reputation",  module = "FactionTracker"  },
+            { id = "caps",        label = "Stat Caps",   module = "StatCaps"        },
+            { id = "gear",        label = "Gear",        module = "Gear"            },
+            { id = "rotation",    label = "Rotation",    module = "RotationBoard"   },
+            { id = "weapons",     label = "Weapons",     module = "WeaponSkill"     },
+            { id = "racials",     label = "Racials",     module = "RaceAdvisor"     },
             { id = "professions", label = "Professions", module = "ProfessionBoard" },
-            { id = "reputations", label = "Reputation",  module = "FactionTracker" },
-            { id = "rotation",    label = "Rotation",    module = "RotationBoard" },
+            { id = "pets",        label = "Pets",        module = "PetCare",
+              condition = "hasPetClass" },
         },
         data      = "Vanilla",
-        statRules = "vanilla-trees",
-        scaffold  = true,
+        statRules = "vanilla-caps",
     },
     -- G12 (2026-10-04). ToonAge_Wrath.toc shipped with no profile, so a Wrath
     -- client resolved to UNKNOWN_PROFILE and /ta health and the no-content panel
@@ -289,6 +305,9 @@ local PROFILES = {
             -- the client says about this character and ranks nothing. It
             -- registers as ForeverCharacter so it cannot collide with the
             -- retail Character module, which ships in the same TOC.
+            -- Lead fact->action briefing tab (left of Character). Pulls strictly
+            -- from live Forever modules; never invents weights or spends points.
+            ForeverNow       = true,
             ForeverCharacter = true,
             -- Infrastructure — no game-rule content at all
             ErrorLog         = true,
@@ -327,6 +346,7 @@ local PROFILES = {
             -- each. Guards the classic talent globals heavily and says so
             -- plainly when the client will not answer them.
             ForeverTalents   = true,
+            ForeverLegacy    = true,
             -- Spellbook: what the character actually knows, grouped by skill
             -- line. Not a rotation — Vanilla exposes none — a readout of known
             -- spells and their ranks, guarded against both spellbook APIs.
@@ -373,28 +393,36 @@ local PROFILES = {
             ForeverSessionCheck = true,
             -- Login-to-logout journal. Local SavedVariables only, not analytics.
             ForeverJourney   = true,
+            -- Private dungeon Loot Watch toast (off-class, BoE, repeat & contested Need).
+            ForeverLootWatch = true,
             -- Beta "world will refresh in N minutes" notice: countdown bar,
             -- 60s/10s warnings, and a log (/ta refreshlog). No tab.
             ForeverWorldRefresh = true,
             -- Shared profession cards. Forever's skill list is unverified;
             -- the reader uses C_SkillInfo only when those calls exist.
             ProfessionBoard  = true,
+            BagTriage        = true,
             -- Guarded reputation reads. Unverified until Harvest probes them.
             -- No guide stack: Run this faction does nothing without QuestTracker.
             FactionTracker   = true,
+            CalendarEvents   = true,
             -- Manual pin only. QuestTracker stays off, so these never follow a
             -- retail guide step. ForeverPins places the library and the
             -- Light Feather auction-house suggestion.
             Arrow            = true,
             MapPins          = true,
             ForeverPins      = true,
+            -- Dungeon quest item, object, escort NPC, and quest-boss pins on dungeon maps.
+            ForeverDungeonPins = true,
         },
         tabs      = {
+            { id = "now",        label = "Now",        module = "ForeverNow"       },
             { id = "character",  label = "Character",  module = "ForeverCharacter" },
             { id = "gear",       label = "Gear",       module = "ForeverGear"      },
             { id = "professions", label = "Professions", module = "ProfessionBoard" },
             { id = "reputations", label = "Reputation", module = "FactionTracker" },
             { id = "talents",    label = "Talents",    module = "ForeverTalents"   },
+            { id = "legacy",     label = "Legacy",     module = "ForeverLegacy"    },
             { id = "spells",     label = "Spells",     module = "ForeverRotation"  },
             { id = "pets",       label = "Pets",       module = "ForeverPets", condition = "hasPetClass" },
             { id = "pvp",        label = "PvP",        module = "ForeverPvP"    },

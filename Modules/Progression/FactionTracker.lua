@@ -438,6 +438,24 @@ end
 --- is collapsed. list.unreadable is true when a row, its header flag, or
 --- its name cannot be read. list.capped is true when the client count was
 --- above 200 and the rest was not read. None of these open or close a header.
+local STANDING_INFO = {
+    [1] = { name = "Hated",      nextName = "Hostile",    color = { 0.80, 0.25, 0.25 } },
+    [2] = { name = "Hostile",    nextName = "Unfriendly", color = { 0.85, 0.32, 0.26 } },
+    [3] = { name = "Unfriendly", nextName = "Neutral",    color = { 0.86, 0.52, 0.24 } },
+    [4] = { name = "Neutral",    nextName = "Friendly",   color = { 0.85, 0.70, 0.30 } },
+    [5] = { name = "Friendly",   nextName = "Honored",    color = { 0.27, 0.78, 0.42 } },
+    [6] = { name = "Honored",    nextName = "Revered",    color = { 0.18, 0.76, 0.62 } },
+    [7] = { name = "Revered",    nextName = "Exalted",    color = { 0.25, 0.78, 0.92 } },
+    [8] = { name = "Exalted",    nextName = nil,          color = { 0.42, 0.92, 0.94 } },
+}
+
+local function FormatComma(n)
+    if type(n) ~= "number" then return tostring(n or "") end
+    local s = tostring(math.floor(n + 0.5))
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (out:gsub("^,", ""))
+end
+
 function FT.WalkClientFactions()
     local C = TA.Compat
     if not (C and type(C.GetNumFactions) == "function" and type(C.GetFactionDataByIndex) == "function") then
@@ -477,6 +495,7 @@ function FT.WalkClientFactions()
 
     local list = {}
     local collapsed, unreadable = false, false
+    local currentGroup = nil
     for i = 1, n do
         local row = rowAt(i)
         if not row then
@@ -485,10 +504,13 @@ function FT.WalkClientFactions()
             unreadable = true
         elseif row.isHeader == true then
             if row.isCollapsed == true then collapsed = true end
+            local gname = plainName(row.name)
+            if gname then currentGroup = gname end
         else
             local name = plainName(row.name)
             if name then
                 row.name = name
+                row.group = currentGroup
                 row.observed = true
                 list[#list + 1] = row
             else
@@ -506,6 +528,7 @@ local function ReadObserved(row)
     local value, badV = CleanNum(row.currentStanding)
     local hi, badH = CleanNum(row.nextReactionThreshold)
     local lo = CleanNum(row.currentReactionThreshold)
+    local reaction = CleanNum(row.reaction)
     if badV == "secret" or badH == "secret" then
         return Hidden(true, "standing")
     end
@@ -514,13 +537,40 @@ local function ReadObserved(row)
     local span = (type(lo) == "number" and type(hi) == "number") and (hi - lo) or nil
     local into = value
     if value and type(lo) == "number" and span and span > 0 then into = value - lo end
+    local cap = (span and span > 0) and span or hi
+    local atMax = (reaction and reaction >= 8) and true or false
+    local st = reaction and STANDING_INFO[reaction] or nil
+
+    local displayText = text
+    local barText = nil
+    local remaining = nil
+    if atMax then
+        displayText = "Max"
+        barText = "Exalted"
+        if not cap or cap <= 0 or not into or into <= 0 then
+            into = 1
+            cap = 1
+        end
+    elseif type(into) == "number" and type(cap) == "number" and cap > 0 then
+        local pct = math.floor(math.min(math.max(into / cap, 0), 1) * 100 + 0.5)
+        displayText = string.format("%s / %s", FormatComma(into), FormatComma(cap))
+        barText = string.format("%d%%", pct)
+        if cap > into then remaining = cap - into end
+    end
+
     return {
         current = into,
-        cap = (span and span > 0) and span or hi,
-        atMax = false,
+        cap = cap,
+        atMax = atMax,
         paragon = false,
         unverified = true,
         text = text,
+        displayText = displayText,
+        barText = barText,
+        standingName = st and st.name or nil,
+        standingColor = st and st.color or nil,
+        nextStanding = st and st.nextName or nil,
+        remaining = remaining,
         system = "standing",
         scale = "rep",
         secret = false,
@@ -540,24 +590,171 @@ local function SortedFactions()
     return list
 end
 
+-- Forever notable faction reward helpers (pure data lookups; nil-safe when
+-- Data/Forever/FactionRewards.lua is not loaded).
+local NEXT_REWARD_TIER = {
+    Hated      = "Friendly",
+    Hostile    = "Friendly",
+    Unfriendly = "Friendly",
+    Neutral    = "Friendly",
+    Friendly   = "Honored",
+    Honored    = "Revered",
+    Revered    = "Exalted",
+}
+
+function FT.LookupForeverFaction(name)
+    local data = TA.Data and TA.Data.ForeverFactionRewards
+    if type(data) ~= "table" or type(data.factions) ~= "table" then return nil end
+    if type(name) ~= "string" or name == "" then return nil end
+    local needle = name:lower()
+    for _, entry in ipairs(data.factions) do
+        if type(entry) == "table" and type(entry.name) == "string" and entry.name:lower() == needle then
+            return entry
+        end
+    end
+    return nil
+end
+
+function FT.NextRewardTier(entry, standingName)
+    if type(entry) ~= "table" or type(entry.tiers) ~= "table" then return nil end
+    if standingName == "Exalted" then
+        return { tier = "Exalted", reward = entry.tiers.Exalted, maxed = true }
+    end
+    local nextTier = (type(standingName) == "string" and NEXT_REWARD_TIER[standingName]) or "Friendly"
+    local reward = entry.tiers[nextTier]
+    if not reward then return nil end
+    return { tier = nextTier, reward = reward, maxed = false }
+end
+
+function FT.FilterForeverFactions(playerSide)
+    local data = TA.Data and TA.Data.ForeverFactionRewards
+    if type(data) ~= "table" or type(data.factions) ~= "table" then return {} end
+    local side = (type(playerSide) == "string" and playerSide ~= "") and playerSide or nil
+    local out = {}
+    for _, entry in ipairs(data.factions) do
+        if type(entry) == "table" then
+            if not side or entry.side == "Both" or entry.side == side then
+                out[#out + 1] = entry
+            end
+        end
+    end
+    return out
+end
+
+local function PlayerSide()
+    if type(_G.UnitFactionGroup) == "function" then
+        local ok, side = pcall(_G.UnitFactionGroup, "player")
+        if ok and type(side) == "string" and (side == "Horde" or side == "Alliance") then
+            return side
+        end
+    end
+    return nil
+end
+
+local function RenderForeverRewards(content, y, L, observedByName)
+    local data = TA.Data and TA.Data.ForeverFactionRewards
+    if type(data) ~= "table" or type(data.factions) ~= "table" then return y end
+    local side = PlayerSide()
+    local filtered = FT.FilterForeverFactions(side)
+    if #filtered == 0 then return y end
+    if L.Divider then y = L:Divider(content, y) end
+    local sub = side
+        and ("Key Forever PvP & PvE unlocks (" .. side .. " + Neutral) · Hover for all tiers")
+        or "Key Forever PvP & PvE unlocks · Hover for all tiers"
+    y = L:SectionHeader(content, y, "Forever Faction Rewards", sub)
+    local tierOrder = (data.meta and data.meta.tierOrder) or { "Friendly", "Honored", "Revered", "Exalted" }
+    for _, entry in ipairs(filtered) do
+        local obs = observedByName and observedByName[entry.name:lower()] or nil
+        local standing = obs and obs.standingName or nil
+        local nxt = FT.NextRewardTier(entry, standing)
+        local badge, status, note
+        if standing and nxt and nxt.maxed then
+            badge = "Exalted"
+            status = "neutral"
+            note = "Unlocked: " .. tostring(nxt.reward or "")
+        elseif standing and nxt then
+            badge = standing .. " -> " .. nxt.tier
+            status = "warn"
+            note = "Next (" .. nxt.tier .. "): " .. tostring(nxt.reward or "")
+        else
+            badge = entry.category or "Faction"
+            status = "neutral"
+            note = (entry.activity or "") .. (entry.tiers and entry.tiers.Friendly and (" · Friendly: " .. entry.tiers.Friendly) or "")
+        end
+        local tip = {}
+        if entry.activity then tip[#tip + 1] = "Source: " .. entry.activity end
+        if entry.quartermaster then tip[#tip + 1] = "Quartermaster: " .. entry.quartermaster end
+        for _, t in ipairs(tierOrder) do
+            if entry.tiers and entry.tiers[t] then
+                tip[#tip + 1] = t .. ": " .. entry.tiers[t]
+            end
+        end
+        if L.DataRow then
+            y = L:DataRow(content, y, {
+                label = entry.name,
+                value = badge,
+                note = note,
+                status = status,
+                tooltip = tip,
+            })
+        else
+            y = L:Paragraph(content, y, entry.name .. " (" .. badge .. ") — " .. note)
+        end
+    end
+    return y
+end
+
 function FT:Render(content, side)
     local L = TA.Layout
     if not L then return end
-    local y = -8
-    y = L:SectionHeader(content, y, "Reputation")
-    if FT.Family() == "forever" then
-        y = L:Paragraph(content, y,
-            "Reputation reads are unverified until Harvest probes them.")
+
+    if side then
+        local FC = TA.GetModule and TA:GetModule("ForeverCharacter")
+        if FC and FC.RenderSidebarPublic then
+            pcall(FC.RenderSidebarPublic, FC, side)
+        elseif L.CharacterSidebar then
+            pcall(L.CharacterSidebar, L, side)
+        end
     end
+
+    local y = -8
     local list = SortedFactions()
     local observed = false
-    if FT.Family() == "forever" then
+    local fl = FT.Flavor()
+    if FT.Family() == "forever" or ((fl == "tbc" or fl == "vanilla" or fl == "mists") and not list) then
         local walked = FT.WalkClientFactions()
         if type(walked) == "table" then
             list = walked
             observed = true
         end
     end
+
+    -- Pre-read observed Forever/Classic factions so the header can summarize closest progress
+    local preRead = {}
+    local subtitle = nil
+    if observed and type(list) == "table" and #list > 0 then
+        local closestName, closestRem, closestNext
+        for i, faction in ipairs(list) do
+            local r = ReadObserved(faction)
+            preRead[i] = r
+            if r.remaining and r.remaining > 0 and (not closestRem or r.remaining < closestRem) then
+                closestRem = r.remaining
+                closestName = faction.name
+                closestNext = r.nextStanding
+            end
+        end
+        if closestName and closestRem then
+            local target = closestNext and (" to " .. closestNext) or " to next standing"
+            subtitle = string.format("%d tracked · Closest: %s (%s%s)",
+                #list, tostring(closestName), FormatComma(closestRem), target)
+        else
+            subtitle = string.format("%d tracked", #list)
+        end
+    elseif (not observed) and type(list) == "table" and #list > 0 then
+        subtitle = string.format("%d tracked", #list)
+    end
+
+    y = L:SectionHeader(content, y, "Reputation", subtitle)
     if not list then
         local missing = FT.Family() == "forever"
             and "This client did not return a faction list."
@@ -587,25 +784,144 @@ function FT:Render(content, side)
         L:Finish(content, y)
         return
     end
-    for _, faction in ipairs(list) do
-        local read = observed and ReadObserved(faction) or FT.Read(faction)
+
+    local lastGroup = nil
+    local observedByName = {}
+    for i, faction in ipairs(list) do
+        if observed and faction.group and faction.group ~= lastGroup then
+            lastGroup = faction.group
+            if i > 1 and L.Spacer then y = L:Spacer(y, 6) end
+            y = L:SectionHeader(content, y, faction.group)
+        end
+        local read = observed and (preRead[i] or ReadObserved(faction)) or FT.Read(faction)
         local active = (not observed) and FT.IsActive(faction)
         local left = observed and nil or FT.QuestsLeft(faction, read)
+
+        local tipLines
+        if observed then
+            if type(faction.name) == "string" and faction.name ~= "" then
+                observedByName[faction.name:lower()] = read
+            end
+            tipLines = {}
+            if read.standingName then
+                tipLines[#tipLines + 1] = "Standing: " .. read.standingName
+            end
+            if read.displayText then
+                tipLines[#tipLines + 1] = "In current tier: " .. read.displayText
+            end
+            if read.remaining and read.nextStanding then
+                tipLines[#tipLines + 1] = string.format("%s rep to %s", FormatComma(read.remaining), read.nextStanding)
+            end
+            local rew = FT.LookupForeverFaction(faction.name)
+            if rew then
+                if rew.quartermaster then
+                    tipLines[#tipLines + 1] = "Quartermaster: " .. rew.quartermaster
+                end
+                local nxt = FT.NextRewardTier(rew, read.standingName)
+                if nxt then
+                    if nxt.maxed then
+                        tipLines[#tipLines + 1] = "Exalted unlocked: " .. tostring(nxt.reward or "")
+                    else
+                        tipLines[#tipLines + 1] = "Next unlock (" .. nxt.tier .. "): " .. tostring(nxt.reward or "")
+                    end
+                end
+            end
+        end
+
+        local isRetailCurated = (not observed) and FT.Family() == "retail"
+        local line = (not observed) and FT.LeftLine(read, left) or nil
+        local curatedBadge, curatedBadgeColor, curatedBarText, curatedDisplay
+        local fillColor = (observed and read.standingColor) or FT.FillColor(read, active)
+
+        if not observed then
+            if type(read.current) == "number" and type(read.cap) == "number" and read.cap > 0 then
+                local pct = math.floor((math.min(math.max(read.current, 0), read.cap) / read.cap) * 100 + 0.5)
+                curatedBarText = tostring(pct) .. "%"
+                curatedDisplay = FormatComma(read.current) .. " / " .. FormatComma(read.cap)
+            else
+                curatedDisplay = read.text
+            end
+            if isRetailCurated then
+                if read.paragon then
+                    curatedBadge = "Paragon"
+                    curatedBadgeColor = { 0.72, 0.56, 0.96 }
+                elseif read.atMax then
+                    curatedBadge = "Max"
+                    curatedBadgeColor = { 0.27, 0.78, 0.42 }
+                elseif read.system == "renown" then
+                    if read.scale == "levels" and type(read.current) == "number" then
+                        curatedBadge = "Renown " .. tostring(math.floor(read.current))
+                    else
+                        curatedBadge = "Renown"
+                    end
+                    curatedBadgeColor = { 0.25, 0.78, 0.92 }
+                elseif read.system == "friendship" then
+                    curatedBadge = "Friend"
+                    curatedBadgeColor = { 0.27, 0.78, 0.42 }
+                elseif read.text == "n/a" then
+                    curatedBadge = "Locked"
+                    curatedBadgeColor = { 0.55, 0.52, 0.48 }
+                end
+                if fillColor == "neutral" then
+                    if read.paragon then
+                        fillColor = { 0.62, 0.46, 0.90 }
+                    elseif read.text == "n/a" then
+                        fillColor = { 0.36, 0.38, 0.42 }
+                    else
+                        fillColor = { 0.25, 0.72, 0.88 }
+                    end
+                end
+                tipLines = {}
+                if curatedBadge then
+                    tipLines[#tipLines + 1] = "Status: " .. curatedBadge
+                end
+                if curatedDisplay then
+                    tipLines[#tipLines + 1] = "Progress: " .. curatedDisplay
+                end
+                if line then
+                    tipLines[#tipLines + 1] = line
+                end
+            end
+        end
+
         y = L:StatBar(content, y, {
             label = faction.name or "Faction",
+            labelWidth = observed and 126 or (isRetailCurated and 140 or nil),
             value = read.current,
             scale = read.cap,
-            color = FT.FillColor(read, active),
+            barHeight = (observed or isRetailCurated) and 16 or nil,
+            rowGap = (observed or isRetailCurated) and 4 or nil,
+            color = fillColor,
+            badge = observed and read.standingName or curatedBadge,
+            badgeColor = curatedBadgeColor,
+            barText = observed and read.barText or (isRetailCurated and curatedBarText or nil),
             text = read.text,
+            displayText = observed and read.displayText or (isRetailCurated and curatedDisplay or nil),
+            valueWidth = (observed or isRetailCurated) and 104 or nil,
             status = "neutral",
+            tooltip = tipLines,
         })
-        local line = (not observed) and FT.LeftLine(read, left) or nil
-        if line then y = L:Paragraph(content, y, line) end
+        local showInlineLine = line ~= nil
+        if isRetailCurated and line then
+            -- Paragon / Max are shown as crisp badges; missing-data notes live in the tooltip.
+            if read.paragon or read.atMax or (left and left.count == nil) then
+                showInlineLine = false
+            end
+        end
+        if showInlineLine then y = L:Paragraph(content, y, line) end
         if not observed then
-            local captured = faction
-            y = L:ButtonRow(content, y, {
-                { label = "Run this faction", onClick = function() FT.Run(captured) end },
-            })
+            local showRunBtn = true
+            if isRetailCurated then
+                local route = FT.RouteID(faction)
+                local g = route and TA.Guides and TA.Guides[route]
+                showRunBtn = (type(g) == "table" and type(g.steps) == "table" and #g.steps > 0)
+            end
+            if showRunBtn then
+                local captured = faction
+                y = L:ButtonRow(content, y, {
+                    { label = "Run this faction", onClick = function() FT.Run(captured) end },
+                })
+            end
         end
     end
     if observed and list.collapsed then
@@ -620,5 +936,29 @@ function FT:Render(content, side)
         y = L:Paragraph(content, y,
             "The faction list was longer than 200 rows. Only the first 200 were read.")
     end
+    if observed and FT.Family() == "forever" then
+        y = RenderForeverRewards(content, y, L, observedByName)
+    end
+    if observed and L.ButtonRow and L.OpenTab then
+        local btns = {}
+        if TA:GetModule("ForeverNow") then
+            btns[#btns + 1] = { label = "Open Now", onClick = function() L:OpenTab("now") end }
+        end
+        if TA.IsDevMode and TA:IsDevMode() and TA:GetModule("DataHarvester") and TA.IsForever then
+            btns[#btns + 1] = { label = "Open Harvest", onClick = function() L:OpenTab("harvest") end }
+        end
+        if #btns > 0 then
+            if L.Divider then y = L:Divider(content, y) end
+            y = L:ButtonRow(content, y, btns, { label = "Next steps:" })
+        end
+    end
     L:Finish(content, y)
+end
+
+FT.Events = { "UPDATE_FACTION" }
+
+function FT:OnEvent(event)
+    if event == "UPDATE_FACTION" and TA.QueueUIRefresh then
+        TA:QueueUIRefresh(event)
+    end
 end

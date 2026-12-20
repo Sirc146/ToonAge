@@ -629,7 +629,7 @@ rogueSnap = show(nodes, conds)
     check("rogue scroll range is zero", rogue.range, 0)
     check("rogue header stays on the content frame", rogue.headerOnContent, True)
     check("rogue header is not the scroll child", rogue.headerOnChild, False)
-    check("rogue content is only as tall as the tree", rogue.contentH < 402, True)
+    check("rogue content is only as tall as the tree + 3-tree header bar", rogue.contentH < 426, True)
 
     passed = sum(_results)
     total = len(_results)

@@ -21,7 +21,41 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Tools/requirements.txt
+
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip -r Tools/requirements.txt
+
+      - name: Parse every Lua file across all TOCs
+        run: |
+          set -eu
+          for toc in ToonAge*.toc; do
+            python Tools/check_lua.py --toc "$toc"
+          done
+
+      - name: PII hygiene and release-gate suites
+        run: |
+          set -eu
+          python Tools/check_pii_hygiene.py
+          for suite in Tools/test_toc_set.py Tools/test_release_zip.py Tools/test_profile.py Tools/test_enginegate.py Tools/test_tbc_render.py Tools/test_vanilla_advisor.py Tools/test_mists_data.py Tools/test_faction_tracker.py; do
+            python "$suite"
+          done
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,6 +74,10 @@ jobs:
           # Copy only addon files (exclude dev-only folders)
           rsync -a --exclude='.git' \
                    --exclude='.github' \
+                   --exclude='.agents' \
+                   --exclude='_workflows' \
+                   --exclude='deepseek-tui' \
+                   --exclude='Releases' \
                    --exclude='Art' \
                    --exclude='Tools' \
                    --exclude='Docs' \
@@ -71,7 +109,7 @@ jobs:
                 "filename": "ToonAge-$VERSION.zip",
                 "nolib": false,
                 "metadata": [
-                  { "flavor": "mainline", "interface": 120100 },
+                  { "flavor": "mainline", "interface": 120105 },
                   { "flavor": "bcc",      "interface": 20506  },
                   { "flavor": "mists",    "interface": 50504  },
                   { "flavor": "classic",  "interface": 11509  },

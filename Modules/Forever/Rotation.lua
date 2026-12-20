@@ -536,7 +536,17 @@ local function RankLabel(r)
     return r.n and ("Rank " .. r.n) or ("the level " .. r.learned .. " rank")
 end
 
+-- General auto-attack entries are never trainable class ranks, even if a
+-- catalog scan sees a spell sharing their name.
+local SKIP_TRAINABLE = {
+    ["Attack"]    = true,
+    ["Auto Shot"] = true,
+    ["Shoot"]     = true,
+    ["Throw"]     = true,
+}
+
 local function NextRank(catalog, name, haveLearned)
+    if SKIP_TRAINABLE[name] then return nil end
     local list = catalog and catalog[name]
     if not (list and haveLearned) or #list < 2 then return nil end
     for _, r in ipairs(list) do
@@ -552,6 +562,7 @@ M._NextRank = NextRank
 --- your class (the shipped data is Mage-only, 2026-09-30) cannot tell
 --- "up to date" from "unknown" -- and must not claim the first.
 local function Covered(catalog, sp)
+    if SKIP_TRAINABLE[sp.name] then return false end
     local list = catalog and catalog[sp.name]
     if not list then return false end
     local top = sp.topLearned or 0
@@ -562,6 +573,7 @@ local function Covered(catalog, sp)
 end
 
 local function IsRanked(sp)
+    if SKIP_TRAINABLE[sp.name] then return false end
     return sp.n ~= nil or (sp.count or 1) > 1
 end
 
@@ -572,7 +584,7 @@ local function DueAndCoverage(lines, catalog, level)
     local due, seen, ranked, covered = {}, {}, 0, 0
     for _, g in ipairs(lines) do
         for _, sp in ipairs(Collapse(g.spells)) do
-            if not seen[sp.name] then
+            if not seen[sp.name] and not SKIP_TRAINABLE[sp.name] then
                 seen[sp.name] = true
                 if IsRanked(sp) then
                     ranked = ranked + 1
@@ -765,12 +777,29 @@ function M:Render(content, side)
     local y = -8
     local guided = false
     local Guide = TA.MageLevel12
+    local draftApplies = false
     if Guide and Guide.RefreshGate and Guide.Evaluate and Guide.Paint and L then
         local readStatus = readable and "read" or "unreadable"
-        if Guide.RefreshGate(readable and lines or nil, readStatus) then
+        draftApplies = Guide.RefreshGate(readable and lines or nil, readStatus) and true or false
+    end
+
+    local SP = TA.SpellPlaybook
+    if SP and type(SP.Render) == "function" and readable then
+        local catalog = CatalogByName()
+        local level = tonumber(Try(UnitLevel, "player"))
+        local due = (catalog and level) and DueAndCoverage(lines, catalog, level) or {}
+        y = SP.Render(content, y, L, lines, due, { level = level, canShowDraft = draftApplies })
+        if draftApplies and SP.showResearchDraft then
+            y = L:Divider(content, y)
             y = Guide.Paint(content, y, L, Guide.Evaluate(Guide.Context()))
-            guided = true
+        elseif Guide and Guide.Paint then
+            Guide.Paint(content, y, L, { applies = false })
         end
+        guided = true
+        y = L:Divider(content, y)
+    elseif draftApplies then
+        y = Guide.Paint(content, y, L, Guide.Evaluate(Guide.Context()))
+        guided = true
     end
     local RL = TA.RotationLists
     if not guided and RL and RL.Resolve and L then
@@ -796,10 +825,6 @@ function M:Render(content, side)
     if not readable then
         y = RenderUnreadable(content, y)
     else
-        local total = 0
-        for _, g in ipairs(lines) do total = total + #g.spells end
-        y = RenderIntro(content, y, total)
-        y = L:Divider(content, y)
         local catalog = CatalogByName()
         local level = tonumber(Try(UnitLevel, "player"))
         y = RenderTraining(content, y, lines, catalog, level)
@@ -807,6 +832,12 @@ function M:Render(content, side)
         local check
         y, check = RenderRankCheck(content, y, lines)
         y = L:Divider(content, y)
+        local total = 0
+        for _, g in ipairs(lines) do total = total + #g.spells end
+        if not (SP and type(SP.Render) == "function") then
+            y = RenderIntro(content, y, total)
+            y = L:Divider(content, y)
+        end
         y = RenderLines(content, y, lines, check, catalog, level)
     end
     L:Finish(content, y)
@@ -889,39 +920,48 @@ function M:Init()
     end
     self._bar = bar
     self._barIcons = icons
-    bar:SetScript("OnUpdate", function(_, elapsed)
+    self._barOnUpdate = function(_, elapsed)
         M._barWait = (M._barWait or 0) + (elapsed or 0)
         if M._barWait < 0.2 then return end
         M._barWait = 0
         M:PaintBar()
-    end)
+    end
+    -- Keep OnUpdate detached while the bar is hidden (zero idle CPU).
+    bar:SetScript("OnUpdate", nil)
     bar:Hide()
 end
 
 function M:PaintBar()
+    local bar = self._bar
     local Guide = TA.MageLevel12
+    local function HideBar()
+        if bar then
+            if bar.SetScript then bar:SetScript("OnUpdate", nil) end
+            if bar.Hide then bar:Hide() end
+        end
+    end
     if Guide and Guide.Gate and Guide.Gate() then
-        if self._bar and self._bar.Hide then self._bar:Hide() end
+        HideBar()
         return
     end
     local RL = TA.RotationLists
-    local bar = self._bar
     if not RL or not bar or not self._barIcons then return end
     local class = U.GetPlayerClass and U.GetPlayerClass() or nil
     local _, specName = U.GetPlayerSpec()
     local level = tonumber(Try(UnitLevel, "player"))
     local view = RL.Resolve(nil, class, specName, level, "st")
     if not view then
-        if bar.Hide then bar:Hide() end
+        HideBar()
         return
     end
     local inCombat = InCombat()
     local assisted = inCombat and AssistedSpell() or nil
     local plan = RL.BarPlan(view.spells, assisted, inCombat)
     if #plan == 0 then
-        if bar.Hide then bar:Hide() end
+        HideBar()
         return
     end
+    if bar.SetScript and self._barOnUpdate then bar:SetScript("OnUpdate", self._barOnUpdate) end
     if bar.Show then bar:Show() end
     local gold = { 0.910, 0.702, 0.353 }
     for i = 1, 3 do
@@ -981,7 +1021,7 @@ end
 
 M.Events = {
     "SPELLS_CHANGED",
-    "LEARNED_SPELL_IN_TAB",
+    "LEARNED_SPELL_IN_SKILL_LINE",
     "PLAYER_LEVEL_UP",
     "SKILL_LINES_CHANGED",
     "ACTIONBAR_SLOT_CHANGED",

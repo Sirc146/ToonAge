@@ -35,6 +35,7 @@ TA.Data.ForeverCoach = {
     DRUID = {
         Balance = {
             source = IV .. "balance-druid-ranged-dps-pve-guide",
+            buff   = { "Mark of the Wild", "Thorns" },
             opener = { "Moonfire" },
             core   = { "Moonfire", "Wrath" },
         },

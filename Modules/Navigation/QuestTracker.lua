@@ -1108,17 +1108,19 @@ function QT:HandleAutoQuest(event)
         local offeredByPlayer = (QuestIsFromAreaTrigger and not QuestIsFromAreaTrigger())
                              and UnitIsPlayer("questnpc")
         if offeredByPlayer then
-            -- Only auto-accept shares from friends/guild
+            -- Only auto-accept shares from friends/guild (guard Retail 12.x secrets)
             local name = UnitName("questnpc")
-            local isFriend = name and (C_FriendList.IsFriend(name)
-                          or (C_BattleNet and C_BattleNet.GetAccountInfoByGUID
-                              and C_BattleNet.GetAccountInfoByGUID(UnitGUID("questnpc"))))
+            local guid = UnitGUID("questnpc")
+            if (U.IsSecret and (U.IsSecret(name) or U.IsSecret(guid))) then return end
+            local isFriend = name and ((C_FriendList and C_FriendList.IsFriend and C_FriendList.IsFriend(name))
+                          or (guid and C_BattleNet and C_BattleNet.GetAccountInfoByGUID
+                              and C_BattleNet.GetAccountInfoByGUID(guid)))
             local isGuild = name and IsInGuild() and UnitIsInMyGuild("questnpc")
             if not isFriend and not isGuild then return end
         end
 
         AcceptQuest()
-        if QuestFrame and QuestFrame:IsShown() then
+        if QuestFrame and QuestFrame:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
             HideUIPanel(QuestFrame)
         end
 
@@ -1162,7 +1164,8 @@ function QT:HandleAutoQuest(event)
                 for i = 1, numChoices do
                     local link = GetQuestItemLink("choice", i)
                     if link then
-                        local itemID = GetItemInfoInstant(link)
+                        local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+                        local itemID = getInstant and getInstant(link)
                         if itemID == step.reward then
                             GetQuestReward(i)
                             return
@@ -1218,7 +1221,8 @@ function QT:HandleAutoQuest(event)
         -- without the click being taken away. Name it rather than saying
         -- "choice 3", because the window's order is not obvious mid-sentence.
         local bestLink = GetQuestItemLink("choice", bestIdx)
-        local name = bestLink and (GetItemInfo(bestLink)) or ("choice " .. bestIdx)
+        local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local name = (bestLink and getItemInfo and getItemInfo(bestLink)) or ("choice " .. bestIdx)
         TA:Raw(TA.LOG.OUTPUT, ("|cFFFFD100[ToonAge]|r %d rewards to choose from — paused for you. "):format(numChoices)
               .. ("Best for your spec looks like |cFF4AFF7A%s|r."):format(tostring(name)))
         TA:Raw(TA.LOG.OUTPUT, "  |cFF888780Pick one to finish the turn-in. "
@@ -1292,6 +1296,7 @@ end
 
 function QT:UpdateBlizzardTrackerVisibility()
     if not (TA.charDB and TA.charDB.tracker) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
     local shouldHide = TA.charDB.tracker.replaceBlizzTracker
                     and self.window and self.window:IsVisible()
     if ObjectiveTrackerFrame then
@@ -2838,10 +2843,12 @@ function QT:Render(content, sidebar)
     sideTitle:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, sideY)
     sideY = sideY - 16
 
-    -- recommended comes from the options list, not from a level bracket.
+    -- recommended comes from Chromie Time options (leveling < 80 only);
+    -- Midnight characters (80+) should never see Dragonflight tagged Suggested.
     local suggestedKey = nil
+    local pLevel = (U and U.GetPlayerLevel and U.GetPlayerLevel()) or (type(UnitLevel) == "function" and UnitLevel("player")) or 1
     local timeline = self._timeline
-    if timeline and timeline.eligible then
+    if pLevel < 80 and timeline and timeline.eligible then
         for _, opt in ipairs(timeline.eligible) do
             if opt.recommended and opt.guideKey then
                 suggestedKey = opt.guideKey
@@ -2956,8 +2963,8 @@ function QT:ClassifyGuideExpansion(guide)
 
     if minLvl >= 80 then return "midnight" end
     if minLvl >= 70 then return "warwithin" end
-    if minLvl >= 60 and maxLvl <= 70 then return "df" end
-    if minLvl >= 50 and maxLvl <= 60 then return "sl" end
+    if minLvl >= 60 and maxLvl <= 70 then return "dragonflight" end
+    if minLvl >= 50 and maxLvl <= 60 then return "shadowlands" end
     if minLvl >= 45 and maxLvl <= 50 then return "bfa" end
     if maxLvl <= 20 then return "starter" end
 
@@ -2975,8 +2982,8 @@ function QT:ClassifyGuideExpansion(guide)
     local mid = (minLvl + maxLvl) / 2
     if mid >= 80 then return "midnight" end
     if mid >= 70 then return "warwithin" end
-    if mid >= 60 then return "df" end
-    if mid >= 50 then return "sl" end
+    if mid >= 60 then return "dragonflight" end
+    if mid >= 50 then return "shadowlands" end
     if mid >= 40 then return "bfa" end
     return "starter"
 end
@@ -3597,10 +3604,10 @@ function QT:ShowTrackerMenuModern(anchor)
         rootDescription:CreateTitle("View")
 
         rootDescription:CreateButton("Toggle Settings", function()
-            if self.optionsFrame:IsShown() then
-                self.optionsFrame:Hide()
-            else
-                self.optionsFrame:Show()
+            if TA.ToggleOptionsPanel then
+                TA:ToggleOptionsPanel()
+            elseif self.optionsFrame then
+                if self.optionsFrame:IsShown() then self.optionsFrame:Hide() else self.optionsFrame:Show() end
             end
         end)
 

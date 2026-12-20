@@ -98,6 +98,16 @@ TA.IsForever    = (projectId == PROJECT_IDS.FOREVER)
                       and interfaceCode < MAINLINE_MIN_INTERFACE)
 TA.IsRetail     = (projectId == PROJECT_IDS.MAINLINE) and not TA.IsForever
 TA.IsClassicEra = (projectId == PROJECT_IDS.CLASSIC_ERA and interfaceCode and interfaceCode < 20000)
+TA.IsHardcore   = (TA.IsClassicEra and type(C_GameRules) == "table" and type(C_GameRules.IsHardcoreActive) == "function"
+                    and select(2, pcall(C_GameRules.IsHardcoreActive)) == true) or false
+TA.ActiveSeason = (TA.IsClassicEra and type(C_Seasons) == "table" and type(C_Seasons.GetActiveSeason) == "function"
+                    and tonumber(select(2, pcall(C_Seasons.GetActiveSeason)))) or 0
+TA.IsSoD        = (TA.IsClassicEra and TA.ActiveSeason == 2) or false
+function TA.ClassicModeLabel()
+    if TA.IsHardcore then return "Classic Hardcore" end
+    if TA.IsSoD then return "Season of Discovery" end
+    return "Classic Era"
+end
 TA.IsTBC        = (projectId == PROJECT_IDS.TBC)
 
     -- Historical gotcha: the original 2021 TBC Classic client shipped before
@@ -224,6 +234,36 @@ TA.projectId     = projectId
 -- detection instead of hardcoded literals.
 TA.isClassic = TA.IsClassicFamily
 TA.isTBC     = TA.IsTBC
+
+--- True when the client reports an active Midnight/Forever combat or instance
+--- addon restriction (encounter, M+ keystone, PvP match, challenge mode) or
+--- secret aura/cooldown state. Always false on Classic Era / TBC / Mists.
+function TA.IsRestrictedContent()
+    local ra = _G.C_RestrictedActions
+    if type(ra) == "table" and type(ra.GetAddOnRestrictionState) == "function" then
+        local types = _G.Enum and _G.Enum.AddOnRestrictionType
+        if type(types) == "table" then
+            for _, rType in pairs(types) do
+                local ok, state = pcall(ra.GetAddOnRestrictionState, rType)
+                if ok and type(state) == "number" and state > 0 then
+                    return true
+                end
+            end
+        end
+    end
+    local sec = _G.C_Secrets
+    if type(sec) == "table" then
+        if type(sec.ShouldAurasBeSecret) == "function" then
+            local ok, v = pcall(sec.ShouldAurasBeSecret)
+            if ok and v == true then return true end
+        end
+        if type(sec.ShouldCooldownsBeSecret) == "function" then
+            local ok, v = pcall(sec.ShouldCooldownsBeSecret)
+            if ok and v == true then return true end
+        end
+    end
+    return false
+end
 
 --- Convenience predicate for modules/profiles: "is the running client one of
 --- these flavors?"  Usage: TA:IsFlavor("retail", "mists")

@@ -574,7 +574,7 @@ def test_hover_tooltip_and_use_item():
         end
         local QC = ToonAge.QuestContext
         local CA = ToonAge.ContextAction
-        QC:Refresh()
+        QC:OnEvent("QUEST_LOG_UPDATE")
         OTHER_ACTION = CA._button._attrs.item
         OTHER_LINE = CA:StatusLine()
         function GetQuestLogSpecialItemInfo(idx)

@@ -57,6 +57,10 @@ end
 
 local function Num(v)
     if v == nil then return nil end
+    if type(issecretvalue) == "function" then
+        local ok, s = pcall(issecretvalue, v)
+        if ok and s == true then return nil end
+    end
     return tonumber(tostring(v))
 end
 
@@ -238,6 +242,431 @@ M.Theme = {
     line      = { 0.62, 0.58, 0.48, 0.90 },
 }
 
+--- Active focus colour for hover, selection, and glow. Reads Core/Theme.lua
+--- when loaded so modern_azeroth tracks the active theme pack (Class / Gold /
+--- Blizzard), and falls back to M.Theme.gold on classic or standalone runs.
+function M.FocusColor()
+    local active = TA.Theme and TA.Theme.active
+    local t = active and active.talent
+    if type(t) == "table" and type(t.focus) == "table" and t.focus[1] ~= nil then
+        return t.focus
+    end
+    return M.Theme.gold
+end
+
+--- Active route highlight colour for planned talent paths.
+function M.PlanRouteColor()
+    local active = TA.Theme and TA.Theme.active
+    local t = active and active.talent
+    if type(t) == "table" and type(t.plan_route) == "table" and t.plan_route[1] ~= nil then
+        return t.plan_route
+    end
+    return M.FocusColor()
+end
+
+-- ─── PLAN MODE & NODE DETAIL (READ-ONLY, NEVER SPENDS) ─────────────────────
+-- Plan Mode computes a route to a player-chosen target through real
+-- prerequisites and spent-point gates. It never calls any C_Traits spend or
+-- commit API, and never claims DPS optimality.
+
+M.planTargetID = nil
+M.whatIfEnabled = false
+M.sandboxEnabled = false
+M.activeFilter = "all"
+
+local Secret, MinReq, NodeGate
+
+local PLAN_HONEST_NOTE = "Route to chosen target only. Never spends points or claims DPS optimality."
+
+local function BuildNodeGraph(nodes)
+    local byID = {}
+    local incoming = {}
+    local outgoing = {}
+    if type(nodes) ~= "table" then return byID, incoming, outgoing end
+    for _, n in ipairs(nodes) do
+        if type(n) == "table" and n.id ~= nil then
+            byID[n.id] = n
+            incoming[n.id] = incoming[n.id] or {}
+            outgoing[n.id] = outgoing[n.id] or {}
+        end
+    end
+    local seen = {}
+    local function addEdge(srcID, dstID)
+        if not byID[srcID] or not byID[dstID] or srcID == dstID then return end
+        local key = tostring(srcID) .. ">" .. tostring(dstID)
+        if seen[key] then return end
+        seen[key] = true
+        outgoing[srcID][#outgoing[srcID] + 1] = dstID
+        incoming[dstID][#incoming[dstID] + 1] = srcID
+    end
+    for _, n in ipairs(nodes) do
+        if type(n) == "table" and n.id ~= nil and type(n.edges) == "table" then
+            for _, e in ipairs(n.edges) do
+                local tid, isArrow
+                if type(e) == "table" then
+                    tid = e.targetNode or e.targetNodeID
+                    isArrow = M.EdgeArrow(e.type)
+                else
+                    tid = e
+                    isArrow = false
+                end
+                if tid ~= nil and byID[tid] then
+                    if isArrow then
+                        addEdge(n.id, tid)
+                    elseif type(n.posY) == "number" and type(byID[tid].posY) == "number"
+                        and n.posY < byID[tid].posY then
+                        addEdge(n.id, tid)
+                    end
+                end
+            end
+        end
+    end
+    return byID, incoming, outgoing
+end
+
+--- Client-verbatim details for one node: rank, gate status, prerequisites,
+--- and downstream unlocks. Returns nil when nodeID is absent.
+function M.NodeDetail(nodes, conditions, nodeID, spent)
+    if nodeID == nil or type(nodes) ~= "table" then return nil end
+    local byID, incoming, outgoing = BuildNodeGraph(nodes)
+    local node = byID[nodeID]
+    if not node then return nil end
+
+    local rank = tonumber(node.rank) or 0
+    local max = tonumber(node.max) or 1
+    local locked, unmet = NodeGate(node, conditions or {}, spent)
+
+    local prereqs = {}
+    for _, pid in ipairs(incoming[nodeID] or {}) do
+        local pn = byID[pid]
+        if pn then
+            local pr = tonumber(pn.rank) or 0
+            local pm = tonumber(pn.max) or 1
+            prereqs[#prereqs + 1] = {
+                id = pid,
+                name = pn.name or ("Node " .. tostring(pid)),
+                rank = pr,
+                max = pm,
+                met = pr > 0,
+            }
+        end
+    end
+    table.sort(prereqs, function(a, b) return tostring(a.id) < tostring(b.id) end)
+
+    local unlocks = {}
+    for _, uid in ipairs(outgoing[nodeID] or {}) do
+        local un = byID[uid]
+        if un then
+            unlocks[#unlocks + 1] = {
+                id = uid,
+                name = un.name or ("Node " .. tostring(uid)),
+            }
+        end
+    end
+    table.sort(unlocks, function(a, b) return tostring(a.id) < tostring(b.id) end)
+
+    return {
+        id = node.id,
+        name = node.name or ("Node " .. tostring(node.id)),
+        rank = rank,
+        max = max,
+        spellID = node.spellID,
+        locked = locked and true or false,
+        unmet = unmet,
+        lockTip = locked and M.LockTip(unmet) or nil,
+        prereqs = prereqs,
+        unlocks = unlocks,
+    }
+end
+
+--- Pure read-only route to a player-chosen target node through prerequisite
+--- edges and spent-point gates. Cycle-safe; never mutates game state.
+function M.PlanRoute(nodes, conditions, targetID, spent)
+    if targetID == nil or type(nodes) ~= "table" then
+        return { valid = false, steps = {}, inPath = {}, inPathEdge = {}, honestNote = PLAN_HONEST_NOTE }
+    end
+    local byID, incoming = BuildNodeGraph(nodes)
+    local target = byID[targetID]
+    if not target then
+        return { valid = false, steps = {}, inPath = {}, inPathEdge = {}, honestNote = PLAN_HONEST_NOTE }
+    end
+
+    local curSpent = tonumber(spent) or 0
+    local conds = conditions or {}
+    local ordered = {}
+    local visited = {}
+    local inPathEdge = {}
+
+    local function walk(id)
+        if visited[id] then return end
+        visited[id] = true
+        local preds = incoming[id] or {}
+        table.sort(preds, function(a, b) return tostring(a) < tostring(b) end)
+        for _, pid in ipairs(preds) do
+            if byID[pid] then
+                inPathEdge[tostring(pid) .. ":" .. tostring(id)] = true
+                inPathEdge[tostring(id) .. ":" .. tostring(pid)] = true
+                walk(pid)
+            end
+        end
+        ordered[#ordered + 1] = id
+    end
+    walk(targetID)
+
+    local steps = {}
+    local inPath = {}
+    local projectedSpent = curSpent
+    local totalNeeded = 0
+    local firstGateNeed = 0
+
+    for _, id in ipairs(ordered) do
+        local n = byID[id]
+        local rank = tonumber(n.rank) or 0
+        local max = tonumber(n.max) or 1
+        local need = 0
+        if id == targetID then
+            need = math.max(0, max - rank)
+        else
+            -- Prerequisite unlocks once at least 1 rank is purchased (or full
+            -- rank if single-rank). Remaining ranks stay optional.
+            need = (rank == 0) and 1 or 0
+        end
+        local gate = MinReq(n, conds)
+        local locked, unmet = NodeGate(n, conds, curSpent)
+        local req = unmet or (locked and gate) or gate
+        local gateNeed = 0
+        if req and projectedSpent < req then
+            gateNeed = req - projectedSpent
+        end
+        if need > 0 then
+            local idx = #steps + 1
+            steps[idx] = {
+                id = id,
+                name = n.name or ("Node " .. tostring(id)),
+                rank = rank,
+                max = max,
+                pointsNeeded = need,
+                gate = req,
+                gateNeed = gateNeed,
+            }
+            inPath[id] = idx
+            if idx == 1 then firstGateNeed = gateNeed end
+            projectedSpent = projectedSpent + gateNeed + need
+            totalNeeded = totalNeeded + gateNeed + need
+        end
+    end
+
+    local targetRank = tonumber(target.rank) or 0
+    local targetMax = tonumber(target.max) or 1
+    local alreadyMaxed = targetMax > 0 and targetRank >= targetMax
+    local nextNode = steps[1]
+
+    return {
+        valid = true,
+        targetID = targetID,
+        targetName = target.name or ("Node " .. tostring(targetID)),
+        alreadyMaxed = alreadyMaxed,
+        steps = steps,
+        inPath = inPath,
+        inPathEdge = inPathEdge,
+        totalPointsNeeded = totalNeeded,
+        gateNeed = firstGateNeed,
+        nextNode = nextNode,
+        honestNote = PLAN_HONEST_NOTE,
+    }
+end
+
+--- Non-spending What-If rank projection for one cell along a planned route.
+--- Returns projectedRank, delta. Never writes or commits any talent point.
+function M.WhatIfRank(cell, route, unspent)
+    if type(cell) ~= "table" then return 0, 0 end
+    local base = tonumber(cell.rank) or 0
+    local max = tonumber(cell.max) or 1
+    if not M.whatIfEnabled or type(route) ~= "table" or not route.valid then
+        return base, 0
+    end
+    local idx = route.inPath and route.inPath[cell.id]
+    if not idx then return base, 0 end
+    local budget = tonumber(unspent) or 0
+    if budget <= 0 then budget = 1 end
+    local left = budget
+    for i, st in ipairs(route.steps) do
+        if left <= 0 then break end
+        local add = math.min(st.pointsNeeded or 0, left)
+        if i == idx then
+            local proj = math.min(max, base + add)
+            return proj, proj - base
+        end
+        left = left - add
+    end
+    return base, 0
+end
+
+--- Active planned route: uses TalentIntel's multi-milestone roadmap when
+--- milestones are pinned in the active saved slot, otherwise falls back to
+--- single-target M.PlanRoute(M.planTargetID).
+function M.ActiveRoute(nodes, conditions, spent, unspent, playerLevel)
+    local TI = TA.TalentIntel
+    if TI and TI.ActiveSlot and TI.BuildRoadmap then
+        local slot = TI.ActiveSlot()
+        if slot and type(slot.targets) == "table" and #slot.targets > 0 then
+            return TI.BuildRoadmap(nodes, conditions or {}, slot.targets, spent, unspent, playerLevel, M.PlanRoute)
+        end
+    end
+    if M.planTargetID ~= nil then
+        return M.PlanRoute(nodes, conditions or {}, M.planTargetID, spent)
+    end
+    return nil
+end
+
+--- Expose the next planned talent point for the Now briefing tab.
+--- Reads active multi-milestone roadmap / sandbox / single target.
+--- Never spends points; marks combat-secret values honestly without guessing.
+function M.GetNextPlannedPoint(nodes, conditions, spent, unspent)
+    local isSecret = false
+    if nodes == nil then
+        local ok, rn, rc, _, rs, ru = pcall(M.ReadGrid)
+        if ok and type(rn) == "table" and #rn > 0 then
+            nodes, conditions, spent, unspent = rn, rc, rs, ru
+        elseif type(M._lastNodes) == "table" and #M._lastNodes > 0 then
+            nodes, conditions, spent, unspent = M._lastNodes, M._lastConds, M._lastSpent, M._lastUnspent
+            isSecret = true
+        end
+    end
+    if Secret(unspent) or Secret(spent) then
+        isSecret = true
+        unspent = tonumber(M._lastUnspent) or 0
+        spent = tonumber(M._lastSpent) or 0
+    end
+    local u = math.floor(tonumber(unspent) or 0)
+    local s = math.floor(tonumber(spent) or 0)
+    local lvl = Num(Try(UnitLevel, "player")) or 10
+    local prefix = isSecret and "(in combat) " or ""
+
+    local TI = TA.TalentIntel
+    local slot, slotName
+    if TI and TI.ActiveSlot then slot, slotName = TI.ActiveSlot() end
+    local hasMilestones = slot and type(slot.targets) == "table" and #slot.targets > 0
+    local sandboxTotals = (TI and TI.SandboxTotals and type(nodes) == "table") and TI.SandboxTotals(nodes, s, lvl) or nil
+    local hasSandbox = sandboxTotals and sandboxTotals.added > 0
+
+    if not hasMilestones and M.planTargetID == nil then
+        if hasSandbox and type(nodes) == "table" then
+            -- Find first unspent sandbox node to surface as next planned point
+            local nextName, nextID
+            for _, n in ipairs(nodes) do
+                if (TI.SandboxDelta(n.id) or 0) > 0 then
+                    nextName = n.name or ("Node " .. tostring(n.id))
+                    nextID = n.id
+                    break
+                end
+            end
+            local summary = string.format("%s[%s] %d unspent. Sandbox +%d pts (Lv %d build). Next: %s.",
+                prefix, tostring(slotName or "Solo"), u, sandboxTotals.added, sandboxTotals.buildLevel,
+                tostring(nextName or "planned talent"))
+            return {
+                hasPlan = true,
+                slotName = slotName,
+                targetName = tostring(slotName or "Solo") .. " Sandbox",
+                nextNodeID = nextID,
+                nextNodeName = nextName,
+                alreadyMaxed = false,
+                unspent = u,
+                gateNeed = 0,
+                isSecret = isSecret,
+                summary = summary,
+                honestNote = PLAN_HONEST_NOTE,
+            }
+        end
+        local summary
+        if u > 0 then
+            summary = string.format("%s%d unspent %s. Click any talent to set a plan target.",
+                prefix, u, u == 1 and "point" or "points")
+        else
+            summary = prefix .. "No plan target set. Click any talent to inspect or plan a route."
+        end
+        return {
+            hasPlan = false,
+            unspent = u,
+            isSecret = isSecret,
+            summary = summary,
+            honestNote = PLAN_HONEST_NOTE,
+        }
+    end
+
+    if type(nodes) ~= "table" then
+        return {
+            hasPlan = false,
+            unspent = u,
+            isSecret = isSecret,
+            summary = prefix .. "No plan target set. Click any talent to inspect or plan a route.",
+            honestNote = PLAN_HONEST_NOTE,
+        }
+    end
+
+    local route = M.ActiveRoute(nodes, conditions or {}, s, u, lvl)
+    if not route or not route.valid then
+        return {
+            hasPlan = false,
+            unspent = u,
+            isSecret = isSecret,
+            summary = prefix .. "Planned target not found in current tree.",
+            honestNote = PLAN_HONEST_NOTE,
+        }
+    end
+    local targetLabel = route.targetName
+    local unlockLv = nil
+    if type(route.milestones) == "table" and #route.milestones > 0 then
+        local lastM = route.milestones[#route.milestones]
+        targetLabel = lastM.name
+        unlockLv = lastM.unlockLevel
+        if #route.milestones > 1 then
+            targetLabel = string.format("%s (+%d)", route.milestones[1].name, #route.milestones - 1)
+        end
+    end
+    if route.alreadyMaxed or not route.nextNode then
+        return {
+            hasPlan = true,
+            slotName = slotName,
+            targetID = route.targetID,
+            targetName = targetLabel,
+            alreadyMaxed = true,
+            unspent = u,
+            gateNeed = 0,
+            isSecret = isSecret,
+            summary = string.format("%sPlanned target %s is maxed.", prefix, tostring(targetLabel or "target")),
+            honestNote = PLAN_HONEST_NOTE,
+        }
+    end
+
+    local nxt = route.nextNode
+    local summary
+    local slotTag = (hasMilestones and slotName) and ("[" .. slotName .. "] ") or ""
+    local lvTag = (unlockLv and unlockLv > lvl) and string.format(" (Lv %d)", unlockLv) or ""
+    if route.gateNeed > 0 then
+        summary = string.format("%s%s%d unspent. Next: %s (needs %d more spent in tree).",
+            prefix, slotTag, u, nxt.name, route.gateNeed)
+    else
+        summary = string.format("%s%s%d unspent. Next: %s (toward %s%s).",
+            prefix, slotTag, u, nxt.name, tostring(targetLabel or "target"), lvTag)
+    end
+    return {
+        hasPlan = true,
+        slotName = slotName,
+        targetID = route.targetID or (route.milestones and route.milestones[1] and route.milestones[1].id),
+        targetName = targetLabel,
+        nextNodeID = nxt.id,
+        nextNodeName = nxt.name,
+        alreadyMaxed = false,
+        unspent = u,
+        gateNeed = route.gateNeed,
+        unlockLevel = unlockLv,
+        isSecret = isSecret,
+        summary = summary,
+        honestNote = PLAN_HONEST_NOTE,
+    }
+end
+
 --- Master frame at 32px and above; the _32 cut underneath.
 function M.UsesSmallFrame(px)
     return (tonumber(px) or 40) < 32
@@ -277,7 +706,7 @@ function M.EdgeArrow(edgeType)
     return edgeType == sufficient or edgeType == required
 end
 
-local function Secret(v)
+Secret = function(v)
     if v == nil then return false end
     if U and U.IsSecret and U.IsSecret(v) then return true end
     if issecretvalue and issecretvalue(v) then return true end
@@ -379,7 +808,7 @@ local function ReqOf(cond)
 end
 
 --- Lowest spent-requirement on this node, whether or not it is already met.
-local function MinReq(node, conds)
+MinReq = function(node, conds)
     if type(node.conditionIDs) ~= "table" then return nil end
     local best
     for _, cid in ipairs(node.conditionIDs) do
@@ -391,7 +820,7 @@ end
 
 --- Locked when any of this node's own conditions is unmet. A neighbour on
 --- the same row does not lock it. Returns locked, lowest unmet amount.
-local function NodeGate(node, conds, spent)
+NodeGate = function(node, conds, spent)
     if type(node.conditionIDs) ~= "table" then return false, nil end
     local locked, lowest = false, nil
     for _, cid in ipairs(node.conditionIDs) do
@@ -784,8 +1213,12 @@ function M.ReadGrid()
                                     local def = Try(C_Traits.GetDefinitionInfo, entry.definitionID)
                                     if type(def) == "table" then
                                         spellID = Plain(def.spellID)
-                                        name = SpellName(spellID) or (def.overrideName and not Secret(def.overrideName) and tostring(def.overrideName))
-                                        if spellID and C_Spell and C_Spell.GetSpellTexture then
+                                        name = (def.overrideName and not Secret(def.overrideName) and tostring(def.overrideName) ~= "" and tostring(def.overrideName))
+                                            or SpellName(spellID)
+                                        if def.overrideIcon and not Secret(def.overrideIcon) and def.overrideIcon ~= 0 then
+                                            texture = def.overrideIcon
+                                        end
+                                        if not texture and spellID and C_Spell and C_Spell.GetSpellTexture then
                                             local tex = Try(C_Spell.GetSpellTexture, spellID)
                                             if tex and not Secret(tex) then texture = tex end
                                         end
@@ -892,21 +1325,36 @@ local function PaintNode(btn)
     local theme = M.Theme
     local rgb = theme[btn.state] or theme.available
     local hot = btn._hover or btn.id == M.selectedID
-    local dim = btn.state == "locked" and not hot
-    local alpha = dim and M.LOCK_ALPHA or 1
-    if hot then rgb = theme.gold end
+    local inPlan = (btn._inPlan == true) or ((btn._sandboxDelta or 0) > 0)
+    local filterActive = (M.activeFilter ~= nil and M.activeFilter ~= "all")
+    local filterMatch = filterActive and (btn._filterDim ~= true)
+    local filterDim = (btn._filterDim == true) and not hot
+    local dim = (btn.state == "locked" and not hot and not inPlan and not filterMatch) or filterDim
+    local alpha = filterDim and 0.22 or (dim and M.LOCK_ALPHA or 1)
+    if hot then
+        rgb = M.FocusColor()
+    elseif inPlan or filterMatch then
+        rgb = M.PlanRouteColor()
+    end
     if btn.frame and btn.frame.SetTexture then
         btn.frame:SetTexture(M.FrameFile(btn.shape, hot, btn._px))
         Tint(btn.frame, rgb, alpha)
     end
     if btn.glow then
-        if hot then btn.glow:Show() else btn.glow:Hide() end
+        if hot then
+            Tint(btn.glow.tex, rgb, 1)
+            btn.glow:Show()
+        else
+            btn.glow:Hide()
+        end
     end
     Tint(btn.badgeFill, rgb, alpha)
     Tint(btn.badgeBorder, rgb, alpha)
     if btn.icon then
-        btn.icon:SetAlpha(dim and M.LOCK_ALPHA or 1)
-        if btn.icon.SetDesaturated then btn.icon:SetDesaturated(btn.state == "locked") end
+        btn.icon:SetAlpha(alpha)
+        if btn.icon.SetDesaturated then
+            btn.icon:SetDesaturated((btn.state == "locked" and not inPlan and not filterMatch) or filterDim)
+        end
     end
     if btn.lock then
         if btn._locked then btn.lock:Show() else btn.lock:Hide() end
@@ -957,7 +1405,9 @@ local function GridReclaim()
             if f.SetScript then
                 f:SetScript("OnEnter", nil)
                 f:SetScript("OnLeave", nil)
-                f:SetScript("OnClick", nil)
+                if kind == "button" then
+                    f:SetScript("OnClick", nil)
+                end
             end
             if f.SetParent then f:SetParent(anchor) end
             free[#free + 1] = f
@@ -965,7 +1415,82 @@ local function GridReclaim()
     end
 end
 
-local function DrawGrid(parent, y, plan, pad)
+local DOCK_H_BASIC = 84
+local DOCK_H_INTEL = 132
+local FILTER_BAR_H = 26
+
+local function UpdateButtonBadge(btn, cell, route, unspent, unlockLv, playerLevel)
+    local TI = TA.TalentIntel
+    local sbDelta = (TI and TI.SandboxDelta) and TI.SandboxDelta(cell.id) or 0
+    local projRank, projDelta = M.WhatIfRank(cell, route, unspent)
+    if sbDelta > 0 then
+        local base = tonumber(cell.rank) or 0
+        local max = tonumber(cell.max) or 1
+        projRank = math.min(max, base + sbDelta)
+        projDelta = projRank - base
+    end
+    local dispBadge = cell.badge
+    local isLevelBadge = false
+    if projDelta > 0 then
+        dispBadge = M.Badge(projRank, cell.max) or ("+" .. tostring(projDelta))
+    elseif not dispBadge and cell.locked and unlockLv and playerLevel and unlockLv > playerLevel then
+        dispBadge = "L" .. tostring(unlockLv)
+        isLevelBadge = true
+    end
+    btn._projRank = projRank
+    btn._projDelta = projDelta
+    btn._sandboxDelta = sbDelta
+    btn._unlockLv = unlockLv
+    if dispBadge then
+        local bw = math.min(24, math.max(12, math.floor(cell.w * 0.60)))
+        local bh = math.min(12, math.max(8, math.floor(cell.h * 0.32)))
+        if not btn.badgeFill then
+            btn.badgeFill = btn:CreateTexture(nil, "OVERLAY")
+            btn.badgeBorder = btn:CreateTexture(nil, "OVERLAY")
+            btn.badgeText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        end
+        local fill = btn.badgeFill
+        fill:Show()
+        fill:ClearAllPoints()
+        fill:SetSize(bw, bh)
+        fill:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+        fill:SetTexture(M.TEX.badgeFill)
+        local border = btn.badgeBorder
+        border:Show()
+        border:ClearAllPoints()
+        border:SetAllPoints(fill)
+        border:SetTexture(M.TEX.badgeBorder)
+        local badge = btn.badgeText
+        badge:Show()
+        badge:ClearAllPoints()
+        badge:SetPoint("CENTER", fill, "CENTER", 0, 0)
+        badge:SetText(dispBadge)
+        if projDelta > 0 then
+            local hi = M.Theme.highlight
+            badge:SetTextColor(hi[1], hi[2], hi[3], 1)
+        elseif isLevelBadge then
+            badge:SetTextColor(0.75, 0.82, 0.90, 1)
+        else
+            badge:SetTextColor(1, 1, 1, 1)
+        end
+    elseif btn.badgeFill then
+        btn.badgeFill:Hide()
+        btn.badgeBorder:Hide()
+        btn.badgeText:Hide()
+    end
+end
+
+local function TintEdge(line, ln, route)
+    local planned = route and route.inPathEdge
+        and (route.inPathEdge[tostring(ln.a) .. ":" .. tostring(ln.b)] == true)
+    if planned then
+        Tint(line, M.PlanRouteColor(), 0.95)
+    else
+        Tint(line, M.Theme.line, M.Theme.line[4])
+    end
+end
+
+local function DrawGrid(parent, y, plan, pad, route, unspent, onSelect, allButtons, allLines, intelCtx)
     local holder = GridTake("holder", parent, function()
         return CreateFrame("Frame", nil, parent)
     end)
@@ -976,10 +1501,12 @@ local function DrawGrid(parent, y, plan, pad)
     if pad == nil then pad = L.PAD end
     holder:SetPoint("TOPLEFT", parent, "TOPLEFT", pad, y)
 
+    local TI = TA.TalentIntel
     local buttons = {}
     for _, cell in ipairs(plan.cells) do
         local btn = GridTake("button", holder, function()
             local b = CreateFrame("Button", nil, holder)
+            if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
             b.frame = b:CreateTexture(nil, "BORDER")
             b.frame:SetAllPoints()
             b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -995,6 +1522,13 @@ local function DrawGrid(parent, y, plan, pad)
         btn._px = cell.w
         btn._locked = cell.locked
         btn._hover = false
+        btn._cell = cell
+        btn._inPlan = (route and route.inPath and route.inPath[cell.id] ~= nil) or false
+        local unlockLv = intelCtx and intelCtx.unlockByID and intelCtx.unlockByID[cell.id] or nil
+        local nodeDesc = intelCtx and intelCtx.descByID and intelCtx.descByID[cell.id] or ""
+        local filterKey = M.activeFilter or "all"
+        btn._filterDim = (TI and filterKey ~= "all")
+            and (not TI.NodeMatchesFilter(cell, nodeDesc, filterKey)) or false
         -- A reused node may still be at the raised hover level. Keep the
         -- level it had when it was first built.
         if not btn._taHomeLevel then
@@ -1028,42 +1562,12 @@ local function DrawGrid(parent, y, plan, pad)
         glow:EnableMouse(false)
         local gtex = glow.tex
         gtex:SetTexture(M.TEX.glow)
-        local gold = M.Theme.gold
-        Tint(gtex, gold, 1)
+        Tint(gtex, M.FocusColor(), 1)
         if gtex.SetBlendMode then gtex:SetBlendMode("ADD") end
         glow:Hide()
         btn.glow = glow
 
-        if cell.badge then
-            local bw = math.min(22, math.max(12, math.floor(cell.w * 0.55)))
-            local bh = math.min(12, math.max(8, math.floor(cell.h * 0.32)))
-            if not btn.badgeFill then
-                btn.badgeFill = btn:CreateTexture(nil, "OVERLAY")
-                btn.badgeBorder = btn:CreateTexture(nil, "OVERLAY")
-                btn.badgeText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            end
-            local fill = btn.badgeFill
-            fill:Show()
-            fill:ClearAllPoints()
-            fill:SetSize(bw, bh)
-            fill:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
-            fill:SetTexture(M.TEX.badgeFill)
-            local border = btn.badgeBorder
-            border:Show()
-            border:ClearAllPoints()
-            border:SetAllPoints(fill)
-            border:SetTexture(M.TEX.badgeBorder)
-            local badge = btn.badgeText
-            badge:Show()
-            badge:ClearAllPoints()
-            badge:SetPoint("CENTER", fill, "CENTER", 0, 0)
-            badge:SetText(cell.badge)
-            badge:SetTextColor(1, 1, 1, 1)
-        elseif btn.badgeFill then
-            btn.badgeFill:Hide()
-            btn.badgeBorder:Hide()
-            btn.badgeText:Hide()
-        end
+        UpdateButtonBadge(btn, cell, route, unspent, unlockLv, intelCtx and intelCtx.playerLevel)
 
         -- One lock per gated talent. The row used to carry a single "N pts"
         -- label; the requirement now belongs to the node it gates.
@@ -1099,8 +1603,24 @@ local function DrawGrid(parent, y, plan, pad)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(cell.name or "Talent")
                 if cell.badge then GameTooltip:AddLine(cell.badge, 1, 1, 1) end
+                if (self._projDelta or 0) > 0 then
+                    local pc = M.PlanRouteColor()
+                    local modeTag = ((self._sandboxDelta or 0) > 0) and "Sandbox" or "What-If preview"
+                    GameTooltip:AddLine(
+                        string.format("%s: %d/%d (not spent)", modeTag, self._projRank, cell.max),
+                        pc[1], pc[2], pc[3])
+                end
                 if cell.lockTip then
                     GameTooltip:AddLine(cell.lockTip, 0.85, 0.75, 0.45)
+                end
+                if self._unlockLv and intelCtx and intelCtx.playerLevel and self._unlockLv > intelCtx.playerLevel then
+                    GameTooltip:AddLine(string.format("Unlockable at Level %d", self._unlockLv), 0.55, 0.78, 0.96)
+                end
+                if nodeDesc ~= "" then
+                    GameTooltip:AddLine(nodeDesc, 0.82, 0.85, 0.88, true)
+                end
+                if M.sandboxEnabled then
+                    GameTooltip:AddLine("Sandbox: Shift-Click +1 · Right-Click -1", 0.58, 0.65, 0.72)
                 end
                 GameTooltip:Show()
             end
@@ -1111,12 +1631,27 @@ local function DrawGrid(parent, y, plan, pad)
             PaintNode(self)
             if GameTooltip then GameTooltip:Hide() end
         end)
-        btn:SetScript("OnClick", function(self)
+        btn:SetScript("OnClick", function(self, mouseBtn)
+            if M.sandboxEnabled and TI and intelCtx then
+                if mouseBtn == "RightButton" then
+                    M.selectedID = self.id
+                    TI.SandboxRemove(self.id)
+                    if onSelect then onSelect() end
+                    return
+                elseif IsShiftKeyDown and IsShiftKeyDown() then
+                    M.selectedID = self.id
+                    TI.SandboxAdd(cell, intelCtx.nodes, intelCtx.spent)
+                    if onSelect then onSelect() end
+                    return
+                end
+            end
             if M.selectedID == self.id then M.selectedID = nil else M.selectedID = self.id end
             for _, other in pairs(buttons) do PaintNode(other) end
+            if onSelect then onSelect() end
         end)
         PaintNode(btn)
         buttons[cell.id] = btn
+        if allButtons then allButtons[#allButtons + 1] = btn end
     end
 
     -- Lines sit under the nodes and use the node's own center, so a resize
@@ -1144,10 +1679,11 @@ local function DrawGrid(parent, y, plan, pad)
                         if line.SetTexture then
                             line:SetTexture(ln.texture or M.TEX.edge)
                         end
-                        Tint(line, M.Theme.line, M.Theme.line[4])
+                        TintEdge(line, ln, route)
                         line:SetStartPoint("CENTER", a)
                         line:SetEndPoint("CENTER", b)
                     end)
+                    if allLines then allLines[#allLines + 1] = { line = line, ln = ln } end
                 end
             end
         end
@@ -1202,9 +1738,122 @@ local function Wheel(self, delta)
     if self.SetVerticalScroll then self:SetVerticalScroll(nxt) end
 end
 
+local CLASS_TREE_NAMES = {
+    DRUID   = { "Balance", "Feral", "Restoration" },
+    HUNTER  = { "Beast Mastery", "Marksmanship", "Survival" },
+    MAGE    = { "Arcane", "Fire", "Frost" },
+    PALADIN = { "Holy", "Protection", "Retribution" },
+    PRIEST  = { "Discipline", "Holy", "Shadow" },
+    ROGUE   = { "Assassination", "Combat", "Subtlety" },
+    SHAMAN  = { "Elemental", "Enhancement", "Restoration" },
+    WARLOCK = { "Affliction", "Demonology", "Destruction" },
+    WARRIOR = { "Arms", "Fury", "Protection" },
+}
+
+local function HasUnifiedThreeTreeHeaders(plan)
+    local numCols = plan and (plan.columns or plan.cols)
+    if not (plan and type(numCols) == "number" and type(plan.cells) == "table" and #plan.cells > 0) then
+        return false
+    end
+    if numCols == 12 then return true end
+    if numCols == 11 then
+        local _, classToken = Try(UnitClass, "player")
+        return classToken == "WARLOCK"
+    end
+    return false
+end
+
+local function MountTreeHeaders(content, y, plan)
+    local bar = _G.TATalentTreeHeaders
+    if not HasUnifiedThreeTreeHeaders(plan) then
+        if bar and bar.Hide then bar:Hide() end
+        return 0
+    end
+    local _, classToken = Try(UnitClass, "player")
+    local names = (classToken and CLASS_TREE_NAMES[classToken]) or { "Tree 1", "Tree 2", "Tree 3" }
+
+    -- Measure exact left/right bounds and spent points for each 4-column tree.
+    local mins = { nil, nil, nil }
+    local maxs = { nil, nil, nil }
+    local pts  = { 0, 0, 0 }
+    for _, cell in ipairs(plan.cells) do
+        local col = tonumber(cell.col)
+        if col and col >= 1 and col <= 12 then
+            local t = math.floor((col - 1) / 4) + 1
+            local x0 = tonumber(cell.x) or 0
+            local x1 = x0 + (tonumber(cell.w) or 0)
+            if not mins[t] or x0 < mins[t] then mins[t] = x0 end
+            if not maxs[t] or x1 > maxs[t] then maxs[t] = x1 end
+            pts[t] = pts[t] + (tonumber(cell.rank) or 0)
+        end
+    end
+
+    if not bar then
+        bar = CreateFrame("Frame", "TATalentTreeHeaders", content)
+        bar.labels = {}
+        bar.seps = {}
+        for i = 1, 3 do
+            local fs = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            if fs.SetFont then fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE") end
+            if fs.SetJustifyH then fs:SetJustifyH("CENTER") end
+            bar.labels[i] = fs
+        end
+        for i = 1, 2 do
+            local sep = bar:CreateTexture(nil, "OVERLAY")
+            if sep.SetWidth then sep:SetWidth(1) end
+            if sep.SetColorTexture then sep:SetColorTexture(1, 1, 1, 0.12) end
+            bar.seps[i] = sep
+        end
+    else
+        bar:SetParent(content)
+    end
+    bar._laKind = "ForeverTalent"
+    local bw = math.max(1, math.floor((tonumber(plan.width) or L:Width(content)) + 0.5))
+    local barH = 18
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, y)
+    bar:SetSize(bw, barH)
+    bar:Show()
+
+    local third = bw / 3
+    for i = 1, 3 do
+        local x0 = mins[i] or ((i - 1) * third)
+        local x1 = maxs[i] or (i * third)
+        local w = math.max(40, math.floor(x1 - x0 + 0.5))
+        local fs = bar.labels[i]
+        if fs.ClearAllPoints then fs:ClearAllPoints() end
+        if fs.SetPoint then fs:SetPoint("TOPLEFT", bar, "TOPLEFT", math.floor(x0), -2) end
+        if fs.SetWidth then fs:SetWidth(w) end
+        if pts[i] > 0 then
+            if fs.SetText then fs:SetText(string.format("%s  |cFFFFD100(%d)|r", names[i], pts[i])) end
+            if fs.SetTextColor then fs:SetTextColor(0.95, 0.96, 0.98, 1) end
+        else
+            if fs.SetText then fs:SetText(string.format("%s  |cFF6E7580(0)|r", names[i])) end
+            if fs.SetTextColor then fs:SetTextColor(0.60, 0.64, 0.70, 1) end
+        end
+        if fs.Show then fs:Show() end
+    end
+    for i = 1, 2 do
+        local sep = bar.seps[i]
+        local sx
+        if maxs[i] and mins[i + 1] then
+            sx = math.floor((maxs[i] + mins[i + 1]) / 2)
+        else
+            sx = math.floor(i * third)
+        end
+        if sep.ClearAllPoints then sep:ClearAllPoints() end
+        if sep.SetPoint then
+            sep:SetPoint("TOPLEFT", bar, "TOPLEFT", sx, -2)
+            sep:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", sx, 2)
+        end
+        if sep.Show then sep:Show() end
+    end
+    return barH
+end
+
 --- The points header is not a child of this frame. The scroll child is as
 --- tall as the trees; the frame itself is only as tall as the pane.
-local function MountTree(content, y, plans, paneH, treeH, treeW)
+local function MountTree(content, y, plans, paneH, treeH, treeW, route, unspent, onSelect, intelCtx)
     -- The anchor is created on the first mount so a later redraw does not
     -- allocate it. Reclaim runs before the grids are drawn again.
     GridAnchor()
@@ -1253,9 +1902,10 @@ local function MountTree(content, y, plans, paneH, treeH, treeW)
     if scroll.SetScrollChild then scroll:SetScrollChild(child) end
     GridReclaim()
 
+    local allButtons, allLines = {}, {}
     local yOff = 0
     for _, plan in ipairs(plans) do
-        DrawGrid(child, yOff, plan, 0)
+        DrawGrid(child, yOff, plan, 0, route, unspent, onSelect, allButtons, allLines, intelCtx)
         yOff = yOff - (tonumber(plan.height) or 0) - TREE_GAP
     end
 
@@ -1265,7 +1915,486 @@ local function MountTree(content, y, plans, paneH, treeH, treeW)
     if keep < 0 then keep = 0 end
     if keep > maxScroll then keep = maxScroll end
     if scroll.SetVerticalScroll then scroll:SetVerticalScroll(keep) end
-    return scroll
+    return scroll, allButtons, allLines
+end
+
+local function FormatLinkNames(list, withRank)
+    if type(list) ~= "table" or #list == 0 then return "none" end
+    local parts = {}
+    local limit = math.min(#list, 3)
+    for i = 1, limit do
+        local item = list[i]
+        if withRank and item.rank ~= nil and item.max ~= nil then
+            parts[i] = string.format("%s (%d/%d)", tostring(item.name), item.rank, item.max)
+        else
+            parts[i] = tostring(item.name)
+        end
+    end
+    if #list > limit then
+        parts[#parts + 1] = string.format("+%d more", #list - limit)
+    end
+    return table.concat(parts, ", ")
+end
+
+local function BuildDockButton(dock)
+    local btn = CreateFrame("Button", nil, dock)
+    btn._laKind = "ForeverTalent"
+    btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+    btn.bg:SetAllPoints()
+    btn.bar = btn:CreateTexture(nil, "BORDER")
+    btn.bar:SetHeight(1)
+    btn.bar:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    btn.bar:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    btn.label:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    return btn
+end
+
+local function StyleDockButton(btn, text, active)
+    local accent = active and M.PlanRouteColor() or M.FocusColor()
+    if btn.bg and btn.bg.SetColorTexture then
+        if active then
+            btn.bg:SetColorTexture(accent[1] * 0.22, accent[2] * 0.22, accent[3] * 0.22, 0.94)
+        else
+            btn.bg:SetColorTexture(0.08, 0.11, 0.16, 0.94)
+        end
+    end
+    if btn.bar and btn.bar.SetColorTexture then
+        btn.bar:SetColorTexture(accent[1], accent[2], accent[3], active and 0.95 or 0.55)
+    end
+    if btn.label then
+        btn.label:SetText(text)
+        btn.label:SetTextColor(0.95, 0.97, 0.99, 1)
+    end
+end
+
+local FILTER_WHY_H = 54
+
+--- Pooled Spell & Playstyle Filter Pills + Saved Plan Slot selector bar
+--- + inline "Why this filter?" explanation & Plan Next option strip.
+--- Mounted only when TA.TalentIntel is loaded. 0 frame churn on redraw.
+local function MountFilterBar(content, yTop, width, pills, refreshFn, nodes, intelCtx)
+    local TI = TA.TalentIntel
+    local bar = _G.TATalentFilterBar
+    if not (TI and type(pills) == "table" and #pills > 0) then
+        if bar and bar.Hide then bar:Hide() end
+        return 0
+    end
+    if not bar then
+        bar = CreateFrame("Frame", "TATalentFilterBar", content)
+        bar._laKind = "ForeverTalent"
+        bar._pills = {}
+        bar.slotBtn = BuildDockButton(bar)
+        bar.slotBtn:SetSize(78, 20)
+        bar.slotBtn:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -3)
+
+        -- Pooled "Why this filter?" strip right under the pills (hidden on All)
+        local whyBar = CreateFrame("Frame", nil, bar)
+        whyBar._laKind = "ForeverTalent"
+        whyBar:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -(FILTER_BAR_H + 2))
+        whyBar:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -(FILTER_BAR_H + 2))
+        whyBar:SetHeight(FILTER_WHY_H)
+        whyBar.bg = whyBar:CreateTexture(nil, "BACKGROUND")
+        whyBar.bg:SetAllPoints()
+        whyBar.bg:SetColorTexture(0.06, 0.09, 0.14, 0.88)
+        whyBar.rule = whyBar:CreateTexture(nil, "BORDER")
+        whyBar.rule:SetHeight(1)
+        whyBar.rule:SetPoint("TOPLEFT")
+        whyBar.rule:SetPoint("TOPRIGHT")
+        whyBar.rule:SetColorTexture(0.32, 0.72, 0.96, 0.55)
+
+        whyBar.title = whyBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        whyBar.title:SetPoint("TOPLEFT", whyBar, "TOPLEFT", 8, -5)
+        if whyBar.title.SetJustifyH then whyBar.title:SetJustifyH("LEFT") end
+
+        whyBar.desc = whyBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        whyBar.desc:SetPoint("TOPLEFT", whyBar, "TOPLEFT", 8, -19)
+        whyBar.desc:SetPoint("BOTTOMRIGHT", whyBar, "BOTTOMRIGHT", -226, 4)
+        if whyBar.desc.SetJustifyH then whyBar.desc:SetJustifyH("LEFT") end
+        if whyBar.desc.SetWordWrap then whyBar.desc:SetWordWrap(true) end
+
+        whyBar.clearBtn = BuildDockButton(whyBar)
+        whyBar.clearBtn:SetSize(48, 20)
+        whyBar.clearBtn:SetPoint("RIGHT", whyBar, "RIGHT", -6, 0)
+
+        whyBar.planBtn = BuildDockButton(whyBar)
+        whyBar.planBtn:SetSize(82, 20)
+        whyBar.planBtn:SetPoint("RIGHT", whyBar.clearBtn, "LEFT", -4, 0)
+
+        whyBar.inspectBtn = BuildDockButton(whyBar)
+        whyBar.inspectBtn:SetSize(82, 20)
+        whyBar.inspectBtn:SetPoint("RIGHT", whyBar.planBtn, "LEFT", -4, 0)
+
+        whyBar:Hide()
+        bar._whyBar = whyBar
+    end
+    bar._laKind = "ForeverTalent"
+    if bar.SetParent then bar:SetParent(content) end
+    if bar.ClearAllPoints then bar:ClearAllPoints() end
+    local activeKey = M.activeFilter or "all"
+    local showWhy = (activeKey ~= "all") and (type(TI.FilterInfo) == "function")
+    local totalH = showWhy and (FILTER_BAR_H + FILTER_WHY_H + 4) or FILTER_BAR_H
+    local barW = math.max(220, math.floor((tonumber(width) or 480) + 0.5))
+    bar:SetSize(barW, totalH)
+    bar:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, yTop)
+    if bar.Show then bar:Show() end
+
+    -- Saved Plan slot cycler on the right edge (Solo / Dungeon / PvP)
+    local _, slotName = TI.ActiveSlot()
+    StyleDockButton(bar.slotBtn, "Plan: " .. tostring(slotName or "Solo"), false)
+    bar.slotBtn:SetScript("OnClick", function()
+        local newSlot = TI.CycleSlot()
+        M.planTargetID = (newSlot and newSlot.targets and newSlot.targets[#newSlot.targets]) or nil
+        if refreshFn then refreshFn() end
+    end)
+
+    local descByID = intelCtx and intelCtx.descByID or nil
+    local maxX = barW - 84
+    local curX = 0
+    local used = 0
+    for _, pill in ipairs(pills) do
+        local labelTxt = pill.label
+        local approxW = math.max(36, math.min(96, (#labelTxt * 6) + 14))
+        if curX + approxW <= maxX then
+            used = used + 1
+            local btn = bar._pills[used]
+            if not btn then
+                btn = BuildDockButton(bar)
+                bar._pills[used] = btn
+            end
+            btn._laKind = "ForeverTalent"
+            if btn.ClearAllPoints then btn:ClearAllPoints() end
+            btn:SetSize(approxW, 20)
+            btn:SetPoint("TOPLEFT", bar, "TOPLEFT", curX, -3)
+            local isActive = activeKey == pill.key
+            StyleDockButton(btn, labelTxt, isActive)
+            local pKey = pill.key
+            btn:SetScript("OnClick", function()
+                local wasAll = (M.activeFilter == nil or M.activeFilter == "all")
+                if M.activeFilter == pKey and pKey ~= "all" then
+                    M.activeFilter = "all"
+                else
+                    M.activeFilter = pKey
+                end
+                local nowAll = (M.activeFilter == nil or M.activeFilter == "all")
+                if refreshFn then refreshFn() end
+                if wasAll ~= nowAll and TA.QueueUIRefresh then
+                    TA:QueueUIRefresh("TALENT_FILTER")
+                end
+            end)
+            if btn.SetScript then
+                btn:SetScript("OnEnter", function(self)
+                    if not (GameTooltip and TI.FilterInfo) then return end
+                    local fInfo = TI.FilterInfo(pKey, nodes, descByID)
+                    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                    GameTooltip:ClearLines()
+                    GameTooltip:AddLine(fInfo.title .. " (" .. tostring(fInfo.matchCount) .. " talents)", 1, 0.85, 0.3, false)
+                    GameTooltip:AddLine(fInfo.why, 0.92, 0.92, 0.95, true)
+                    GameTooltip:AddLine("Click to highlight matching nodes & show Plan options.", 0.60, 0.72, 0.85, true)
+                    GameTooltip:Show()
+                end)
+                btn:SetScript("OnLeave", function()
+                    if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+                end)
+            end
+            if btn.Show then btn:Show() end
+            curX = curX + approxW + 4
+        end
+    end
+    for i = used + 1, #bar._pills do
+        if bar._pills[i] and bar._pills[i].Hide then bar._pills[i]:Hide() end
+    end
+
+    local whyBar = bar._whyBar
+    if whyBar then
+        if showWhy then
+            local info = TI.FilterInfo(activeKey, nodes, descByID)
+            local nextNode = info.firstUnmaxed
+            whyBar.title:SetText(string.format("%s · %d matching (%d unmaxed)",
+                tostring(info.title), info.matchCount or 0, info.unmaxedCount or 0))
+            whyBar.desc:SetText(info.why or "")
+            StyleDockButton(whyBar.clearBtn, "Clear", false)
+            whyBar.clearBtn:SetScript("OnClick", function()
+                M.activeFilter = "all"
+                if refreshFn then refreshFn() end
+                if TA.QueueUIRefresh then TA:QueueUIRefresh("TALENT_FILTER") end
+            end)
+            if nextNode then
+                StyleDockButton(whyBar.inspectBtn, "Inspect Next", false)
+                whyBar.inspectBtn:SetScript("OnClick", function()
+                    M.selectedID = nextNode.id
+                    if refreshFn then refreshFn() end
+                end)
+                whyBar.inspectBtn:Show()
+
+                local alreadyPlanned = TI.HasMilestone and TI.HasMilestone(nextNode.id) or false
+                StyleDockButton(whyBar.planBtn, alreadyPlanned and "Planned" or "+Plan Next", alreadyPlanned)
+                whyBar.planBtn:SetScript("OnClick", function()
+                    M.selectedID = nextNode.id
+                    if TI.ToggleMilestone then TI.ToggleMilestone(nextNode.id) end
+                    M.planTargetID = nextNode.id
+                    if refreshFn then refreshFn() end
+                end)
+                whyBar.planBtn:Show()
+            else
+                whyBar.inspectBtn:Hide()
+                whyBar.planBtn:Hide()
+            end
+            whyBar:Show()
+        else
+            whyBar:Hide()
+        end
+    end
+    return totalH
+end
+
+--- Pooled bottom Node Detail, Sandbox Plan Mode & Reality Callouts dock.
+--- Hidden when neither a node nor a plan target/milestone/sandbox is active.
+local function MountDetailDock(content, yTop, width, nodes, conds, spent, unspent, refreshFn, intelCtx)
+    local TI = TA.TalentIntel
+    local slot, slotName
+    if TI and TI.ActiveSlot then slot, slotName = TI.ActiveSlot() end
+    local hasMilestones = slot and type(slot.targets) == "table" and #slot.targets > 0
+    local firstMilestone = hasMilestones and slot.targets[1] or nil
+    local activeID = M.selectedID or M.planTargetID or firstMilestone
+    local dock = _G.TATalentDetailDock
+    if activeID == nil then
+        if dock and dock.Hide then dock:Hide() end
+        return 0
+    end
+    local detail = M.NodeDetail(nodes, conds, activeID, spent)
+    if not detail then
+        if dock and dock.Hide then dock:Hide() end
+        return 0
+    end
+
+    local dockH = TI and DOCK_H_INTEL or DOCK_H_BASIC
+
+    if not dock then
+        dock = CreateFrame("Frame", "TATalentDetailDock", content)
+        dock._laKind = "ForeverTalent"
+        dock.bg = dock:CreateTexture(nil, "BACKGROUND")
+        dock.bg:SetAllPoints()
+        dock.topRule = dock:CreateTexture(nil, "BORDER")
+        dock.topRule:SetHeight(1)
+        dock.topRule:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0)
+        dock.topRule:SetPoint("TOPRIGHT", dock, "TOPRIGHT", 0, 0)
+        dock.title = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        dock.title:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -8)
+        dock.meta = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dock.meta:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -25)
+        dock.planLine = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dock.planLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -42)
+        dock.mathLine = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dock.mathLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -60)
+        dock.castsLine = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dock.castsLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -77)
+        dock.gearLine = dock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dock.gearLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -94)
+        dock.noteLine = dock:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        dock.noteLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -112)
+
+        dock.planBtn = BuildDockButton(dock)
+        dock.planBtn:SetSize(112, 22)
+        dock.planBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -10, -8)
+
+        dock.whatIfBtn = BuildDockButton(dock)
+        dock.whatIfBtn:SetSize(112, 22)
+        dock.whatIfBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -10, -34)
+
+        dock.sandboxBtn = BuildDockButton(dock)
+        dock.sandboxBtn:SetSize(112, 22)
+        dock.sandboxBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -10, -60)
+
+        dock.plusBtn = BuildDockButton(dock)
+        dock.plusBtn:SetSize(34, 20)
+        dock.plusBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -88, -86)
+
+        dock.minusBtn = BuildDockButton(dock)
+        dock.minusBtn:SetSize(34, 20)
+        dock.minusBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -50, -86)
+
+        dock.clearBtn = BuildDockButton(dock)
+        dock.clearBtn:SetSize(36, 20)
+        dock.clearBtn:SetPoint("TOPRIGHT", dock, "TOPRIGHT", -10, -86)
+    end
+
+    dock._laKind = "ForeverTalent"
+    if dock.SetParent then dock:SetParent(content) end
+    if dock.ClearAllPoints then dock:ClearAllPoints() end
+    local dockW = math.max(220, math.floor((tonumber(width) or 480) + 0.5))
+    dock:SetSize(dockW, dockH)
+    dock:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, yTop)
+    if dock.Show then dock:Show() end
+
+    local cardBg = TA.Theme and TA.Theme.active and TA.Theme.active.bg and TA.Theme.active.bg.card
+    local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
+    if dock.bg and dock.bg.SetColorTexture then
+        if type(cardBg) == "table" and cardBg[1] then
+            local a = math.max(0.58, (cardBg[4] or 0.96) * bgMult)
+            dock.bg:SetColorTexture(cardBg[1], cardBg[2], cardBg[3], a)
+        else
+            dock.bg:SetColorTexture(0.06, 0.08, 0.11, math.max(0.58, 0.96 * bgMult))
+        end
+    end
+    local hasAnyPlan = (M.planTargetID ~= nil) or hasMilestones or M.sandboxEnabled
+    local ruleColor = hasAnyPlan and M.PlanRouteColor() or M.FocusColor()
+    if dock.topRule and dock.topRule.SetColorTexture then
+        dock.topRule:SetColorTexture(ruleColor[1], ruleColor[2], ruleColor[3], 0.85)
+    end
+
+    local textW = math.max(120, dockW - 140)
+    for _, fs in ipairs({ dock.title, dock.meta, dock.planLine, dock.castsLine, dock.gearLine }) do
+        if fs and fs.SetWidth then fs:SetWidth(textW) end
+        if fs and fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+        if fs and fs.SetWordWrap then fs:SetWordWrap(false) end
+    end
+    for _, fs in ipairs({ dock.mathLine, dock.noteLine }) do
+        if fs and fs.SetWidth then fs:SetWidth(textW) end
+        if fs and fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+        if fs and fs.SetWordWrap then fs:SetWordWrap(true) end
+    end
+
+    local unlockLv = intelCtx and intelCtx.unlockByID and intelCtx.unlockByID[detail.id] or nil
+    local titleStr = string.format("%s (%d/%d)", detail.name, detail.rank, detail.max)
+    if detail.lockTip then
+        titleStr = titleStr .. " · " .. detail.lockTip
+    end
+    if unlockLv and intelCtx and intelCtx.playerLevel and unlockLv > intelCtx.playerLevel then
+        titleStr = titleStr .. string.format(" (Lv %d)", unlockLv)
+    end
+    local isMilestone = TI and TI.HasMilestone and TI.HasMilestone(detail.id)
+    local isTarget = (M.planTargetID == detail.id) or isMilestone
+    if isTarget then
+        titleStr = titleStr .. (TI and " [Milestone]" or " [Plan Target]")
+    end
+    dock.title:SetText(titleStr)
+    dock.title:SetTextColor(0.95, 0.97, 0.99, 1)
+
+    local metaStr = string.format("Prereqs: %s  |  Unlocks: %s",
+        FormatLinkNames(detail.prereqs, true),
+        FormatLinkNames(detail.unlocks, false))
+    dock.meta:SetText(metaStr)
+    dock.meta:SetTextColor(0.75, 0.80, 0.86, 1)
+
+    local nextInfo = M.GetNextPlannedPoint(nodes, conds, spent, unspent)
+    dock.planLine:SetText(nextInfo.summary or "")
+    dock.planLine:SetTextColor(ruleColor[1], ruleColor[2], ruleColor[3], 1)
+
+    if TI then
+        local desc = (intelCtx and intelCtx.descByID and intelCtx.descByID[detail.id])
+            or TI.ReadSpellDesc(detail.spellID)
+        local mathInfo = TI.SpellMath(detail, desc)
+        local castText = TI.CastReality(detail, desc, intelCtx and intelCtx.castStats)
+        local gearText = TI.GearReality(detail, desc, intelCtx and intelCtx.gearStats, intelCtx and intelCtx.playerLevel)
+
+        dock.mathLine:SetText(mathInfo.text or "")
+        dock.mathLine:SetTextColor(0.96, 0.88, 0.56, 1)
+        dock.mathLine:Show()
+
+        dock.castsLine:SetText(castText or "")
+        dock.castsLine:SetTextColor(0.72, 0.85, 0.94, 1)
+        dock.castsLine:Show()
+
+        dock.gearLine:SetText(gearText or "")
+        dock.gearLine:SetTextColor(0.68, 0.88, 0.74, 1)
+        dock.gearLine:Show()
+
+        dock.noteLine:ClearAllPoints()
+        dock.noteLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -112)
+        local sbTotals = TI.SandboxTotals(nodes, spent, intelCtx and intelCtx.playerLevel)
+        if sbTotals.added > 0 then
+            dock.noteLine:SetText(string.format("[%s] Sandbox: +%d pts -> %d/51 (Lv %d build) · %s",
+                tostring(slotName or "Solo"), sbTotals.added, sbTotals.totalSpent, sbTotals.buildLevel, PLAN_HONEST_NOTE))
+        else
+            dock.noteLine:SetText(PLAN_HONEST_NOTE)
+        end
+        dock.noteLine:SetTextColor(0.56, 0.62, 0.70, 1)
+
+        dock.sandboxBtn:Show()
+        dock.plusBtn:Show()
+        dock.minusBtn:Show()
+        dock.clearBtn:Show()
+
+        StyleDockButton(dock.sandboxBtn, M.sandboxEnabled and "Sandbox: ON" or "Sandbox: OFF", M.sandboxEnabled)
+        dock.sandboxBtn:SetScript("OnClick", function()
+            M.sandboxEnabled = not M.sandboxEnabled
+            if refreshFn then refreshFn() end
+        end)
+
+        StyleDockButton(dock.plusBtn, "+1", (TI.SandboxDelta(detail.id) or 0) > 0)
+        dock.plusBtn:SetScript("OnClick", function()
+            M.sandboxEnabled = true
+            TI.SandboxAdd(detail, nodes, spent)
+            if refreshFn then refreshFn() end
+        end)
+
+        StyleDockButton(dock.minusBtn, "-1", false)
+        dock.minusBtn:SetScript("OnClick", function()
+            TI.SandboxRemove(detail.id)
+            if refreshFn then refreshFn() end
+        end)
+
+        StyleDockButton(dock.clearBtn, "Clr", false)
+        dock.clearBtn:SetScript("OnClick", function()
+            M.planTargetID = nil
+            TI.ClearMilestones()
+            TI.SandboxClear()
+            if refreshFn then refreshFn() end
+        end)
+    else
+        dock.mathLine:Hide()
+        dock.castsLine:Hide()
+        dock.gearLine:Hide()
+        dock.sandboxBtn:Hide()
+        dock.plusBtn:Hide()
+        dock.minusBtn:Hide()
+        dock.clearBtn:Hide()
+        dock.noteLine:ClearAllPoints()
+        dock.noteLine:SetPoint("TOPLEFT", dock, "TOPLEFT", 10, -64)
+        dock.noteLine:SetText(PLAN_HONEST_NOTE)
+        dock.noteLine:SetTextColor(0.56, 0.62, 0.70, 1)
+    end
+
+    local planBtnLabel
+    if TI then
+        if isTarget then
+            planBtnLabel = "Unpin Milestone"
+        elseif hasMilestones then
+            planBtnLabel = "Add Milestone"
+        else
+            planBtnLabel = "Pin Milestone"
+        end
+    else
+        planBtnLabel = isTarget and "Clear Target" or "Set Plan Target"
+    end
+    StyleDockButton(dock.planBtn, planBtnLabel, isTarget)
+    dock.planBtn:SetScript("OnClick", function()
+        if TI and TI.ToggleMilestone then
+            local pinned = TI.ToggleMilestone(detail.id)
+            if pinned then
+                M.planTargetID = detail.id
+            elseif M.planTargetID == detail.id then
+                local sl = TI.ActiveSlot()
+                M.planTargetID = (sl and sl.targets and sl.targets[#sl.targets]) or nil
+            end
+        else
+            if M.planTargetID == detail.id then
+                M.planTargetID = nil
+            else
+                M.planTargetID = detail.id
+            end
+        end
+        if refreshFn then refreshFn() end
+    end)
+
+    StyleDockButton(dock.whatIfBtn, M.whatIfEnabled and "What-If: ON" or "What-If: OFF", M.whatIfEnabled)
+    dock.whatIfBtn:SetScript("OnClick", function()
+        M.whatIfEnabled = not M.whatIfEnabled
+        if refreshFn then refreshFn() end
+    end)
+
+    return dockH
 end
 
 -- ─── RENDER ────────────────────────────────────────────────────────────────
@@ -1292,6 +2421,15 @@ function M:Render(content, side)
 
     local nodes, conds, err, spent, unspent = M.ReadGrid()
     if not nodes or #nodes == 0 then
+        if _G.TATalentDetailDock and _G.TATalentDetailDock.Hide then
+            _G.TATalentDetailDock:Hide()
+        end
+        if _G.TATalentFilterBar and _G.TATalentFilterBar.Hide then
+            _G.TATalentFilterBar:Hide()
+        end
+        if _G.TATalentTreeHeaders and _G.TATalentTreeHeaders.Hide then
+            _G.TATalentTreeHeaders:Hide()
+        end
         y = RenderNoTraits(content, y, level)
         if err then
             y = L:Paragraph(content, y, tostring(err), { color = L.C_DIM })
@@ -1299,6 +2437,11 @@ function M:Render(content, side)
         L:Finish(content, y)
         return
     end
+
+    M._lastNodes = nodes
+    M._lastConds = conds
+    M._lastSpent = spent
+    M._lastUnspent = unspent
 
     local windowW = 900
     if TA.UI and TA.UI.frame and TA.UI.frame.GetWidth then
@@ -1317,9 +2460,61 @@ function M:Render(content, side)
     local treeH, treeW = M.StackHeight(plans)
     M._report = plans[1] and plans[1].report
 
-    -- The header stays on the content frame. `y` is where the tree starts,
-    -- so the pane is whatever the content scroll still has under that line.
+    -- Precompute Phase 3 intelligence context once per render (cached descriptions,
+    -- exact unlock levels, Casts share, equipped Gear stats, and filter pills).
+    local TI = TA.TalentIntel
+    local intelCtx = nil
+    local filterPills = nil
+    if TI then
+        local descByID, unlockByID = {}, {}
+        for _, n in ipairs(nodes) do
+            if n.id ~= nil then
+                local d = TI.ReadSpellDesc(n.spellID)
+                descByID[n.id] = d
+                local ulv = TI.UnlockLevel(n, conds, spent, unspent, level, MinReq, NodeGate)
+                if ulv then unlockByID[n.id] = ulv end
+            end
+        end
+        filterPills = TI.DiscoverFilters(nodes, function(n) return descByID[n.id] or "" end)
+        intelCtx = {
+            nodes = nodes,
+            spent = spent,
+            playerLevel = level,
+            descByID = descByID,
+            unlockByID = unlockByID,
+            castStats = TI.ReadCastStats(),
+            gearStats = TI.ReadEquippedStats(),
+        }
+    end
+
+    -- The header stays on the content frame. Filter bar sits right under it
+    -- when TalentIntel is loaded.
     y = L:SectionHeader(content, y, M.Header(spent, unspent))
+    if TA.Legacy and type(TA.Legacy.HasPerk) == "function" then
+        local okT, hasTalented = pcall(TA.Legacy.HasPerk, TA.Legacy, "Talented")
+        if okT and hasTalented then
+            y = L:Paragraph(content, y,
+                "Legacy perk active: Talented (class talents start at Lv 9). Reset class talents before resetting your Legacy Tree at a trainer.",
+                { color = L.C_DIM, size = 9 })
+        end
+    end
+    local filterY = y
+    local refreshPlanUI
+    if TI and filterPills then
+        local fH = MountFilterBar(content, filterY, availW, filterPills, function()
+            if refreshPlanUI then refreshPlanUI() end
+        end, nodes, intelCtx)
+        if fH > 0 then y = y - fH - 4 end
+    elseif _G.TATalentFilterBar and _G.TATalentFilterBar.Hide then
+        _G.TATalentFilterBar:Hide()
+    end
+
+    -- Reserve header band height first, finalize scroll-adjusted plan width,
+    -- then mount tree headers aligned to the final plans[1] cell coordinates.
+    local headerY = y
+    local hasHeaders = HasUnifiedThreeTreeHeaders(plans[1])
+    if hasHeaders then y = y - 18 - 2 end
+
     local availH = M.TreeAvail(ViewportHeight(content), math.abs(y))
     local paneH, scrolls = M.TreePane(treeH, availH)
     if scrolls and availW > SCROLLBAR_PX + 40 then
@@ -1331,17 +2526,71 @@ function M:Render(content, side)
             paneH, scrolls = pane2, scrolls2
         end
     end
+    MountTreeHeaders(content, headerY, plans[1])
 
-    MountTree(content, y, plans, paneH, treeH, treeW)
-    if scrolls then
-        -- Match the viewport so the outer content scroll does not move
-        -- the points header while the tree scrolls inside its pane.
-        local view = ViewportHeight(content)
-        if not view or view <= 0 then view = CONTENT_VIEW_FALLBACK end
-        content:SetHeight(math.floor(view))
-    else
-        L:Finish(content, y - paneH - 8)
+    local route = M.ActiveRoute(nodes, conds, spent, unspent, level)
+    local _scroll, mountedButtons, mountedLines
+    local function applyHeight(dockH)
+        if scrolls then
+            local view = ViewportHeight(content)
+            if not view or view <= 0 then view = CONTENT_VIEW_FALLBACK end
+            if dockH > 0 then
+                local needed = math.abs(y - paneH - 8 - dockH) + 8
+                content:SetHeight(math.max(math.floor(view), math.floor(needed)))
+            else
+                content:SetHeight(math.floor(view))
+            end
+        elseif dockH > 0 then
+            L:Finish(content, y - paneH - 8 - dockH - 8)
+        else
+            L:Finish(content, y - paneH - 8)
+        end
     end
+
+    refreshPlanUI = function()
+        local activeRoute = M.ActiveRoute(nodes, conds, spent, unspent, level)
+        if TI and filterPills then
+            local fH = MountFilterBar(content, filterY, availW, filterPills, refreshPlanUI, nodes, intelCtx)
+            local afterFilter = (fH > 0) and (filterY - fH - 4) or filterY
+            local newHdrH = MountTreeHeaders(content, afterFilter, plans[1])
+            local newTreeY = (newHdrH > 0) and (afterFilter - newHdrH - 2) or afterFilter
+            if newTreeY ~= y then
+                y = newTreeY
+                if _scroll then
+                    if _scroll.ClearAllPoints then _scroll:ClearAllPoints() end
+                    _scroll:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, y)
+                end
+            end
+        end
+        if mountedButtons then
+            local fKey = M.activeFilter or "all"
+            for _, btn in ipairs(mountedButtons) do
+                btn._inPlan = (activeRoute and activeRoute.inPath and activeRoute.inPath[btn.id] ~= nil) or false
+                if TI and intelCtx then
+                    local d = intelCtx.descByID[btn.id] or ""
+                    btn._filterDim = (fKey ~= "all") and (not TI.NodeMatchesFilter(btn._cell, d, fKey)) or false
+                else
+                    btn._filterDim = false
+                end
+                if btn._cell then
+                    local ulv = intelCtx and intelCtx.unlockByID[btn.id] or nil
+                    UpdateButtonBadge(btn, btn._cell, activeRoute, unspent, ulv, intelCtx and intelCtx.playerLevel)
+                end
+                PaintNode(btn)
+            end
+        end
+        if mountedLines then
+            for _, entry in ipairs(mountedLines) do
+                pcall(TintEdge, entry.line, entry.ln, activeRoute)
+            end
+        end
+        local dockH = MountDetailDock(content, y - paneH - 8, availW, nodes, conds, spent, unspent, refreshPlanUI, intelCtx)
+        applyHeight(dockH)
+    end
+
+    _scroll, mountedButtons, mountedLines = MountTree(content, y, plans, paneH, treeH, treeW, route, unspent, refreshPlanUI, intelCtx)
+    local dockH = MountDetailDock(content, y - paneH - 8, availW, nodes, conds, spent, unspent, refreshPlanUI, intelCtx)
+    applyHeight(dockH)
 end
 
 function M:OnEvent(event)
