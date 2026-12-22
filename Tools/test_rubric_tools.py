@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Rubric v2 automation tools (Tools/check_pii_hygiene.py & Tools/score_rubric.py).
+"""Tests for Rubric v3 automation tools (Tools/check_pii_hygiene.py & Tools/score_rubric.py).
 
 Includes mutate-red proof: feeds synthetic secret tokens, personal OS user paths,
 emojis in code, and env PII terms into check_pii_hygiene.scan_text and proves
@@ -56,7 +56,7 @@ def main():
 
     # 2. score_rubric weighted math, N/A handling, hard-fail zeroing, merge bar
     total_wt = sum(w for _, _, w in sr.CRITERIA)
-    check("Rubric v2 Part 1 weights sum to exactly 100", total_wt, 100)
+    check("Rubric v3 Part 1 weights sum to exactly 100", total_wt, 100)
 
     all_ten = {cid: 10.0 for cid, _, _ in sr.CRITERIA}
     check("all 10s yield 10.0 overall", sr.compute_overall(all_ten), 10.0)
@@ -66,8 +66,12 @@ def main():
     check("N/A criteria drop cleanly out of denominator (10*15 + 8*10)/25 = 9.2",
           sr.compute_overall(partial), 9.2)
 
-    ok_bar, ov_bar, _ = sr.merge_bar_status({1: 9.0, 2: 8.5, 9: 9.5, 10: 9.0})
-    check("passing merge bar returns True", (ok_bar, ov_bar), (True, 9.0))
+    ok_bar, ov_bar, _ = sr.merge_bar_status({1: 9.0, 2: 9.0, 9: 9.5, 10: 9.0})
+    check("passing merge bar returns True", (ok_bar, ov_bar), (True, 9.1))
+
+    fail_comp, _, reasons_comp = sr.merge_bar_status({1: 9.5, 2: 8.5, 9: 9.5, 10: 9.5})
+    check("#2 Blizzard compliance below 9.0 blocks merge bar",
+          (fail_comp, any("#2" in r and "< 9.0" in r for r in reasons_comp)), (False, True))
 
     fail_low, _, reasons_low = sr.merge_bar_status({1: 10.0, 2: 5.5, 9: 10.0, 10: 10.0})
     check("criterion below 6.0 blocks merge bar even when overall >= 8.0",
@@ -76,6 +80,19 @@ def main():
     fail_gate, _, reasons_gate = sr.merge_bar_status({1: 8.5, 2: 10.0, 9: 10.0, 10: 10.0})
     check("#1 Stay-working below 9.0 blocks merge bar",
           (fail_gate, any("< 9.0" in r for r in reasons_gate)), (False, True))
+
+    capped = sr.apply_evidence_cap({1: 9.5, 2: 9.5}, evidence={1: "test log"})
+    check("evidence rule keeps 9.5 when named and caps blank to 7.0", (capped[1], capped[2]), (9.5, 7.0))
+
+    rel_ok, _, _ = sr.release_bar_status(all_ten)
+    rel_fail, _, rel_reasons = sr.release_bar_status({**all_ten, 11: 9.0})
+    check("release bar requires #11 == 10.0",
+          (rel_ok, rel_fail, any("#11" in r for r in rel_reasons)), (True, False, True))
+
+    rec_md = sr.build_release_record(all_ten, {cid: "verified" for cid, _, _ in sr.CRITERIA})
+    check("release record contains Master Release Record header", "Master Release Record" in rec_md, True)
+    check("release record names ToonAge and platforms", "ToonAge" in rec_md and "CurseForge / Wago / WowUp" in rec_md, True)
+    check("release record includes Forever interface 16001", "16001" in rec_md, True)
 
     passed = sum(1 for x in _results if x)
     total = len(_results)

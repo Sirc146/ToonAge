@@ -80,9 +80,9 @@ Base: `origin/test @ 6eeb530` (do NOT drop/pop `stash@{0}`; do NOT rebase/force-
 
 ---
 
-## 4. Rubric v2 Baseline Scores (Verified `2026-12-06` at `c71f7d9`)
+## 4. Rubric v3 Baseline Scores (Historical v2 Verified `2026-12-06` at `c71f7d9`)
 
-Full criteria, weights, and hard fails live in [Docs/AUDIT_RUBRIC.md](AUDIT_RUBRIC.md). Run `python Tools/score_rubric.py` anytime to re-measure the automated Part 1 gates.
+Full criteria, approval levels, 8 hard fails, 15-phase workflow, defect severity, and Master Release Record live in [Docs/AUDIT_RUBRIC.md](AUDIT_RUBRIC.md). Run `python Tools/score_rubric.py --release-record` anytime to re-measure the automated Part 1 gates.
 
 - **Automated Part 1 (`Tools/score_rubric.py`):** **9.6 / 10.0** (`0` Hard Fails · `8/8` TOCs · `100/100` test suites · `0` PII findings across 520 files).
 - **Honest Manual Audit Part 1 (All 5 Flavors + Live Screenshots `c71f7d9`):** **7.3 / 10.0** *(Automated tests pass, but live screenshots & line-by-line review surfaced real gaps in `#2` API/Secret Safety `5.5`, `#4` Frame Pooling `6.0`, `#5` Data Honesty `6.5`, and `#7` UX & Modern Azeroth Craft `5.5` — all queued in Wave 7 & Wave 8 to bring honest Part 1 to `>= 9.2 / 10.0` before `v2.0.0` tag).*
@@ -197,11 +197,11 @@ Check items off here as they complete so nothing is rebuilt twice.
 # Syntax check all TOCs
 python Tools/check_lua.py --toc ToonAge_Camelot.toc
 
-# Full Rubric v2 Part 1 automated scorecard (all 8 TOCs + all test suites + PII scan)
+# Full Rubric v3 Part 1 automated scorecard (all 8 TOCs + all test suites + PII scan)
 python Tools/score_rubric.py
 
-# Fast Forever scorecard
-python Tools/score_rubric.py --quick
+# Fast Forever scorecard + pre-filled Master Release Record
+python Tools/score_rubric.py --quick --release-record
 
 # PII & hygiene scan only
 python Tools/check_pii_hygiene.py
