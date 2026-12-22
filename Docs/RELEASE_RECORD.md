@@ -12,7 +12,7 @@
 | Development status (Merge-to-test) | Complete (Dev gate PASS on `score_rubric.py`) |
 | Automated tests | Pass (`106/106` suites incl. `test_blizzard_compliance.py` & `test_data_honesty.py`) |
 | Blizzard compliance | Pass (static policy/automation gate + live Forever `blocked=0 forbidden=0`) |
-| In-game tests (`/ta probe` + `/ta test`, per flavor) | Forever `71542`: **Pass** (`2026-12-22`, Lv 28 & Lv 8: `100 pass · 0 fail · 0 errors · 1,823/1,823 SpellRanks agree`, `Polestar` + `ForeverLevelingBiS` detected) · Retail / TBC / Mists / Era: **Pending fresh post-Wave-7 pass** |
+| In-game tests (`/ta probe` + `/ta test`, per flavor) | Forever `71542`: **Pass** (`2026-12-22`, Lv 28 & Lv 8: `100 pass · 0 fail · 0 errors · 1,823/1,823 SpellRanks agree`, `Polestar` + `ForeverLevelingBiS` detected) · Retail Midnight `12.1.7 (71586)`: **Pass** (`2026-12-22`: `77 pass · 0 fail · blocked=0 forbidden=0`, `418` guides loaded, `/ta events` live stack verified: `Turbulent Timeways +30% XP` + `Midnight Dungeon Event +50% Rep`; caught & fixed `PullPlanner.lua` missing `local U` nil error) · TBC Anniversary `2.5.6 (71321)`: **Pass** (`2026-12-22`: `94 pass · 0 fail · 0 errors · 28/28 modules · 0.0 frame leaks across 12 tabs · +7 KB · blocked=0 forbidden=0 · 1,209 rotation spells · ElvUI detected cleanly`; caught & fixed pooled tab-button width leakage) · Classic Era, Hardcore & SoD `1.15.9 (71313)`: **Pass** (`2026-12-22`, all 3 `_classic_era_` modes: `81/81/78 pass · 0 fail · 0 errors · 21/21 modules · 0.0 frame leaks · +6-7 KB · blocked=0 forbidden=0 · 940 rotation spells · /ta events clean`; `Classic Hardcore 1.15.9` mode label live-confirmed, SoD non-pet `[pets]` skip clean; caught & fixed pooled tab-button width leakage truncating `Reputati...` / `Stat Ca...` and TBC `P...`) · Mists (`50504`): **Pending fresh post-Wave-7 pass** |
 | Player testing | Sole-tester live Forever alpha/beta pass (`Lv 4`, `Lv 8`, `Lv 28`) |
 | Gate sign-offs | Gilder: Pending · Prism: Pending · Aegis: Pending · Owner direct word: Pending for `v2.0.0` |
 | CurseForge / Wago / WowUp verification | Not published (pre-release) |
@@ -33,10 +33,10 @@
 | 3 | Unit testing | **Pass** | `106/106` `Tools/test_*.py` suites green |
 | 4 | Integration testing | **Pass** | `test_addon_bridge.py` (`19` rows incl. `gear_score`), `test_tab_frame_pools.py` |
 | 5 | Blizzard API testing | **Pass** | `test_enginegate.py`, `test_compat.py`, `test_blizzard_compliance.py` |
-| 6 | Functional testing | **Pass (Forever)** | Live Forever `71542` (`2026-12-22`) `/ta test` + `/ta events` + `/ta route` + `Professions` |
-| 7 | UI testing | **Pass (Forever) / Pending (Retail `W8.3`)** | Forever `0.0` leaks; 7 legacy Retail tabs queued in `W8.3` |
-| 8 | Performance testing | **Pass (Forever)** | `0.0` frame leaks, `-38 KB` memory, `Gear` `5.2 ms` (`Lv 8`); `Rotation` `_catalogShipped` cache bug fixed (`Now`/`Spells` back to fast path) |
-| 9 | Compatibility testing | **Partial** | Forever `71542` live Dec 20; TBC/Era/Mists/Retail last live Dec 6 |
+| 6 | Functional testing | **Pass (Forever, Retail, TBC, Era/HC/SoD)** | Live Forever `71542`, Retail `12.1.7 (71586)`, TBC `2.5.6 (71321)`, Classic Era/HC/SoD `1.15.9 (71313)` (`2026-12-22`) `/ta test` verified (`6/7` versions); `Classic Hardcore 1.15.9` mode label confirmed; `PullPlanner.lua` missing `local U` fixed |
+| 7 | UI testing | **Pass (Forever, TBC, Era/HC/SoD) / Pending (Retail `W8.3`)** | Forever, TBC & Era/HC/SoD `0.0` leaks (pooled tab-label truncation fixed); Retail `reputations` & `professions` `0.0` leaks, `8` legacy Retail tabs queued in `W8.3` |
+| 8 | Performance testing | **Pass (Forever, TBC, Era/HC/SoD)** | Forever `0.0` leaks (`-38 KB`, `Gear` `5.2 ms` Lv 8); TBC `0.0` leaks (`1.0-4.1 ms` avg, `+7 KB`); Era/HC/SoD `0.0` leaks (`0.6-1.8 ms` avg, `+6-7 KB`); `Rotation` `_catalogShipped` cache bug fixed |
+| 9 | Compatibility testing | **Partial** | Forever `71542`, Retail `71586`, TBC `71321`, Era/HC/SoD `71313` live `2026-12-22` (`6/7` versions, `4/5` client families green); only Mists (`50504`) pending fresh pass |
 | 10 | Regression testing | **Pass** | Full `106/106` suite rerun on every PR |
 | 11 | Alpha testing | **Pass** | `0` unresolved Critical/High defects on Forever |
 | 12 | Beta testing | **Pending** | External beta player-experience `0-4` scorecard not yet run |
@@ -48,10 +48,11 @@
 
 ## Known Issues (`v2.0.0-dev.1`)
 
-- **Retail legacy tab migration (`W8.3`):** 7 Retail tabs still use raw `CreateFrame` instead of pooled `Core/Layout.lua`.
+- **Retail legacy tab migration (`W8.3`):** `8` legacy Retail tabs (`Character`, `Guide`, `Gear`, `Talents`, `Rotation`, `Delves`, `Weekly`, `Pets`) still discard frames instead of using pooled `Core/Layout.lua` (`Reputations` & `Professions` already at `0.0` leaks).
 - **Skyborne profession racials (`UNVERIFIED`):** Forever `High Order` / `Windshaper` Skyborne profession skill bonuses are explicitly labeled `UNVERIFIED` until harvested.
 - **Forever boss caps (`UNVERIFIED`):** Boss spell-hit (`17%` per addon listings) and Stamina tuning remain labeled `UNVERIFIED` until client-confirmed.
-- **Non-Forever fresh live pass pending:** TBC Anniversary (`20506`), Classic Era/HC/SoD (`11509`), Mists Classic (`50504`), and Retail Midnight (`120107`) need a fresh `/ta test` pass before `v2.0.0` stable tag.
+- **Non-Forever fresh live pass pending:** Mists Classic (`50504`) needs a fresh `/ta test` pass before `v2.0.0` stable tag (Forever `71542`, Retail `12.1.7 (71586)`, TBC `2.5.6 (71321)`, and Classic Era, Hardcore & SoD `1.15.9 (71313)` passed `2026-12-22`; `PullPlanner.lua` and `Core/UI.lua` pooled tab-width fixes await next local install sync).
+- **WoW Forever Hardcore watch item (launches Feb 4):** `Core/Environment.lua`'s `TA.IsHardcore` currently checks `TA.IsClassicEra` only. Run `/ta probe` on Forever Hardcore after Feb 4 launch to confirm Hardcore and Self-Found detection APIs so `TA.IsHardcore`, `BagTriage` (suppressing AH/alt-mail when Self-Found), `DeathRecovery`, and `PvP` adapt cleanly.
 - **Stale Dec 6 error-log entries:** Existing installs may still show 2 old `VersionCheck` lines from `2026-12-06`; clear with `/ta errors clear`.
 - **Branch protection:** PRs `#110` and `#111` are CI-green and await GitHub approving review (`REVIEW_REQUIRED`) to merge into `test`.
 

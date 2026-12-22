@@ -224,6 +224,96 @@ def test_r7_guide_and_reputation():
           lua.eval('TBC_BARS[1]'), "Thrallmar|Honored")
 
 
+def test_r8_pull_planner_utils_binding():
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(r"""
+        ToonAge = {
+            modules = {},
+            Utils = {
+                IsSecret = function() return false end,
+                InInstance = function() return false end,
+                Glyph = function() return "*" end,
+            },
+        }
+        function ToonAge:RegisterModule(n, m) self.modules[n] = m end
+        function ToonAge:GetModule(n) return self.modules[n] end
+        function wipe(t) for k in pairs(t) do t[k] = nil end end
+        function InCombatLockdown() return false end
+        C_Map = { GetBestMapForUnit = function() return 2248 end }
+        function UnitExists() return false end
+        UIParent = {}
+        STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+    """)
+    lua.execute(read("Modules/Combat/PullPlanner.lua"))
+    ok_open = lua.eval("""
+        (function()
+            local pp = ToonAge.modules.PullPlanner
+            pp.objectiveCreatures = { wolf = true }
+            local ok1 = pcall(pp.ShowClusterIndicators, pp)
+            local ok2 = pcall(pp.ScanAndCluster, pp)
+            return ok1 and ok2
+        end)()
+    """)
+    check("R8: PullPlanner ShowClusterIndicators & ScanAndCluster run cleanly (open world)", ok_open, True)
+
+    ok_inst = lua.eval("""
+        (function()
+            ToonAge.Utils.InInstance = function() return true end
+            local pp = ToonAge.modules.PullPlanner
+            pp.objectiveCreatures = { wolf = true }
+            local ok1 = pcall(pp.ShowClusterIndicators, pp)
+            local ok2 = pcall(pp.ScanAndCluster, pp)
+            return ok1 and ok2
+        end)()
+    """)
+    check("R8: PullPlanner ShowClusterIndicators & ScanAndCluster run cleanly (in instance)", ok_inst, True)
+
+    lua_nil = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua_nil.execute(r"""
+        ToonAge = { modules = {} }
+        function ToonAge:RegisterModule(n, m) self.modules[n] = m end
+        function ToonAge:GetModule(n) return self.modules[n] end
+        function wipe(t) for k in pairs(t) do t[k] = nil end end
+        function InCombatLockdown() return false end
+        C_Map = { GetBestMapForUnit = function() return 2248 end }
+        function UnitExists() return false end
+        UIParent = {}
+        STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+    """)
+    lua_nil.execute(read("Modules/Combat/PullPlanner.lua"))
+    ok_nil = lua_nil.eval("""
+        (function()
+            local pp = ToonAge.modules.PullPlanner
+            pp.objectiveCreatures = { wolf = true }
+            local ok1 = pcall(pp.ShowClusterIndicators, pp)
+            local ok2 = pcall(pp.ScanAndCluster, pp)
+            return ok1 and ok2
+        end)()
+    """)
+    check("R8: PullPlanner runs cleanly when ToonAge.Utils is nil at load time", ok_nil, True)
+
+
+def test_r9_tab_label_padding():
+    ui_src = read("Core/UI.lua")
+    check("R9: RebuildTabs measures GetUnboundedStringWidth when available",
+          "lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth()" in ui_src)
+    check("R9: RebuildTabs pads measured tab text width with math.ceil(rawW) + 4",
+          "local textW = math.ceil(rawW) + 4" in ui_src)
+    check("R9: RebuildTabs uses math.ceil when scale >= 1",
+          "scale < 1 and math.floor(btn._naturalW * scale) or math.ceil(btn._naturalW)" in ui_src)
+    check("R9: RebuildTabs relaxes right glyph-tab inset by 2px (min 2px)",
+          'btn.label:SetPoint("RIGHT", btn, "RIGHT", -math.max(2, padRight - 2), 0)' in ui_src)
+    rt = ui_src.split("function frame:RebuildTabs()", 1)[1].split("function frame:ShowNoContentNotice()", 1)[0]
+    i_width0 = rt.find("lbl:SetWidth(0)")
+    i_settext = rt.find("lbl:SetText(tabDef.label)")
+    i_raww = rt.find("local rawW =")
+    i_allpts = rt.find("lbl:SetAllPoints(btn)")
+    check("R9: RebuildTabs calls lbl:SetWidth(0) before lbl:SetText(tabDef.label)",
+          0 <= i_width0 < i_settext)
+    check("R9: RebuildTabs measures rawW before lbl:SetAllPoints(btn)",
+          0 <= i_raww < i_allpts)
+
+
 def main():
     test_r2_versatility()
     test_r3_rotation_reference()
@@ -231,6 +321,8 @@ def main():
     test_r5_weekly_vault()
     test_r6_gear_tab()
     test_r7_guide_and_reputation()
+    test_r8_pull_planner_utils_binding()
+    test_r9_tab_label_padding()
     passed = sum(1 for ok, *_ in _results if ok)
     total = len(_results)
     if passed == total:

@@ -1379,9 +1379,14 @@ function TA:InitUI()
 
             local lbl = btn.label
             lbl:ClearAllPoints()
+            lbl:SetWidth(0)
             lbl:SetText(tabDef.label)
             lbl:SetJustifyH("CENTER")
-            lbl:SetWidth(0)
+
+            local rawW = (lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth())
+                      or (lbl.GetStringWidth and lbl:GetStringWidth())
+                      or (#tabDef.label * 6)
+            local textW = math.ceil(rawW) + 4
 
             local useGlyph = TAB_GLYPH[tabDef.id] and (modern or CLASSIC_TAB_GLYPH[tabDef.id])
             if useGlyph then
@@ -1402,7 +1407,6 @@ function TA:InitUI()
 
             btn.tabID  = tabDef.id
             btn.module = tabDef.module
-            local textW = (lbl.GetStringWidth and lbl:GetStringWidth()) or (#tabDef.label * 6)
             local naturalW = btn.glyph and (padLeft + glyphPx + padGap + textW + padRight) or (textW + 24)
             btn._textW = textW
             btn._naturalW = naturalW
@@ -1439,7 +1443,7 @@ function TA:InitUI()
         for _, item in ipairs(created) do
             local btn = item.btn
             local tabDef = item.def
-            local w = math.max(24, math.floor(btn._naturalW * scale))
+            local w = math.max(24, scale < 1 and math.floor(btn._naturalW * scale) or math.ceil(btn._naturalW))
             btn:SetWidth(w)
             btn:SetPoint("LEFT", tabBar, "LEFT", tabX, 1)
             tabX = tabX + w + tabGap
@@ -1448,7 +1452,7 @@ function TA:InitUI()
             if btn.label then
                 if btn.label.SetWordWrap then btn.label:SetWordWrap(false) end
                 if btn.glyph then
-                    btn.label:SetPoint("RIGHT", btn, "RIGHT", -padRight, 0)
+                    btn.label:SetPoint("RIGHT", btn, "RIGHT", -math.max(2, padRight - 2), 0)
                 else
                     btn.label:ClearAllPoints()
                     btn.label:SetPoint("LEFT", btn, "LEFT", 4, 0)

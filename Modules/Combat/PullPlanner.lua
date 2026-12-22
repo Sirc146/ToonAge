@@ -6,6 +6,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local TA = ToonAge
+local U = TA.Utils or {}
 
 local PP = {}
 TA:RegisterModule("PullPlanner", PP)
