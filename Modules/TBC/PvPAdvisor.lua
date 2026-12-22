@@ -53,7 +53,8 @@ local function ReadArenaTeams()
     -- games this week to be paid" qualifies check further down.
     for i = 1, count do
         local ok, name, size, rating, weekPlayed, weekWins,
-              seasonPlayed, seasonWins, playerPlayed, playerRating = pcall(GetArenaTeam, i)
+              seasonPlayed, seasonWins, playerPlayed, _, _, personalRating = pcall(GetArenaTeam, i)
+        local playerRating = personalRating or rating
         if ok and name then
             teams[#teams + 1] = {
                 name         = name,
@@ -109,7 +110,14 @@ local function RenderModeToggle(content, y)
     local on = TA.db and TA.db.pvpMode
     local w = L:Width(content)
 
-    local btn = CreateFrame("Button", nil, content)
+    local btn = L:Acquire("tbc_pvp_toggle", content, function()
+        local b = CreateFrame("Button", nil, content)
+        local lbl = b:CreateFontString(nil, "OVERLAY")
+        lbl:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+        lbl:SetPoint("CENTER")
+        b._lbl = lbl
+        return b
+    end)
     btn:SetSize(w, 34)
     btn:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, math.floor(y))
     if TA._ApplyBackdrop then
@@ -120,9 +128,7 @@ local function RenderModeToggle(content, y)
         end
     end
 
-    local lbl = btn:CreateFontString(nil, "OVERLAY")
-    lbl:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
-    lbl:SetPoint("CENTER")
+    local lbl = btn._lbl
     if on then
         lbl:SetText("|cFFFF6E6EPvP MODE IS ON|r   —   click to return to PvE")
         lbl:SetTextColor(1, 0.85, 0.85, 1)
@@ -171,7 +177,7 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ─── What changes ─────────────────────────────────────────────────
-    y = L:SectionHeader(content, y, "WHAT PVP CHANGES",
+    y = L:SectionHeader(content, y, "What PvP Changes",
         "Computed against a same-level target, the way an arena actually works.")
 
     local sameHit  = S:GetMeleeHitCap({ contextKey = "same" })
@@ -239,7 +245,7 @@ function M:Render(content, side)
     -- Three of these are measured against your actual character. The fourth
     -- (weapons) is reference text, and is grouped last so the distinction
     -- between "this is your progress" and "this is advice" stays visible.
-    y = L:SectionHeader(content, y, "POWER SPIKES",
+    y = L:SectionHeader(content, y, "Power Spikes",
         "PvP strength arrives in steps. Three of these four are read from your "
         .. "character; the last is guidance.")
 
@@ -323,7 +329,8 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ─── Priorities ───────────────────────────────────────────────────
-    y = L:SectionHeader(content, y, "PRIORITIES FOR A " .. role)
+    local prettyRole = role:sub(1, 1):upper() .. role:sub(2):lower()
+    y = L:SectionHeader(content, y, "Priorities for a " .. prettyRole)
     for _, line in ipairs(TA.Data.PvPPriorities[role] or {}) do
         y = L:Bullet(content, y, line, { color = L.C_PRIMARY })
     end
@@ -333,7 +340,7 @@ function M:Render(content, side)
 
     -- ─── Arena ────────────────────────────────────────────────────────
     local teams, apiPresent = ReadArenaTeams()
-    y = L:SectionHeader(content, y, "ARENA")
+    y = L:SectionHeader(content, y, "Arena")
 
     if not apiPresent then
         y = L:Paragraph(content, y,
@@ -390,7 +397,7 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ─── Diminishing returns ──────────────────────────────────────────
-    y = L:SectionHeader(content, y, "DIMINISHING RETURNS",
+    y = L:SectionHeader(content, y, "Diminishing Returns",
         string.format("The most important PvP mechanic with no interface anywhere in the "
             .. "game: %s, then the chain resets after about %d seconds.",
             table.concat(TA.Data.DRChain, (" " .. ToonAge.Utils.Glyph("arrow") .. " ")), TA.Data.DRWindowSeconds))
@@ -409,7 +416,7 @@ function M:Render(content, side)
     y = L:Divider(content, y)
 
     -- ─── Gear sources ─────────────────────────────────────────────────
-    y = L:SectionHeader(content, y, "WHERE PVP GEAR COMES FROM")
+    y = L:SectionHeader(content, y, "Where PvP Gear Comes From")
     for _, src in ipairs(TA.Data.PvPGearSources) do
         y = L:DataRow(content, y, {
             label  = src.name,

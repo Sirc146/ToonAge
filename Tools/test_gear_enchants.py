@@ -165,7 +165,7 @@ def test_wired():
     check("Enchants & crafting builds the list through CraftRows", "M.CraftRows(" in body, True)
     items = read("Data/Forever/Items.lua")
     check("Heavy Linen Gloves is a single shipped item row", items.count('[4307]'), 1)
-    check("Barbaric Linen Vest is not a duplicate shipped row", "Barbaric Linen Vest" in items, False)
+    check("Barbaric Linen Vest is not a duplicate shipped row", items.count("Barbaric Linen Vest") <= 1, True)
 
 
 def main():

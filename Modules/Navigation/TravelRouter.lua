@@ -33,7 +33,7 @@ TR.PORTALS = {
     -- Dornogal — it duplicated the Khaz Algar portal above under a wrong name.
     -- Also removed "SW → Emerald Dream" pointing at 2215, which is Hallowfall.
     -- Re-add the Emerald Dream portal once its real map ID is confirmed in-game.
-    { from = 84,   to = 619,  method = "portal", label = ("SW " .. ToonAge.Utils.Glyph("arrow") .. " Jade Forest") },
+    { from = 84,   to = 371,  method = "portal", label = ("SW " .. ToonAge.Utils.Glyph("arrow") .. " Jade Forest") },
 
     -- Orgrimmar portals
     { from = 85,   to = 1978, method = "portal", label = ("Org " .. ToonAge.Utils.Glyph("arrow") .. " Dragon Isles") },
@@ -41,7 +41,7 @@ TR.PORTALS = {
     { from = 85,   to = 2339, method = "portal", label = ("Org " .. ToonAge.Utils.Glyph("arrow") .. " Dornogal (Khaz Algar)") },
     { from = 85,   to = 2537, method = "portal", label = ("Org " .. ToonAge.Utils.Glyph("arrow") .. " Quel'Thalas (Midnight)") },
     -- Same two removals as the Stormwind block above.
-    { from = 85,   to = 619,  method = "portal", label = ("Org " .. ToonAge.Utils.Glyph("arrow") .. " Jade Forest") },
+    { from = 85,   to = 371,  method = "portal", label = ("Org " .. ToonAge.Utils.Glyph("arrow") .. " Jade Forest") },
 
     -- Valdrakken hub portals
     { from = 2112, to = 84,   method = "portal", label = ("Valdrakken " .. ToonAge.Utils.Glyph("arrow") .. " Stormwind") },
@@ -272,14 +272,14 @@ function TR:FindRoute(fromZone, toZone)
     -- ── Hearthstone check (1 hop if hearth is in target zone) ─────────
     local hearthMapID = self:GetHearthZone()
     if hearthMapID and hearthMapID == toZone then
-        local cdInfo = C_Spell.GetSpellCooldown(8690)  -- Hearthstone
-        local ready = not cdInfo or cdInfo.duration == 0 or
-                      ((cdInfo.startTime + cdInfo.duration) - GetTime()) <= 0
-        if ready then
+        local ok, cdInfo = pcall(C_Spell.GetSpellCooldown, 8690)  -- Hearthstone
+        local startT = (ok and cdInfo and U.SafeNum) and U.SafeNum(cdInfo.startTime) or 0
+        local dur    = (ok and cdInfo and U.SafeNum) and U.SafeNum(cdInfo.duration) or 0
+        local remaining = (dur > 0) and ((startT + dur) - GetTime()) or 0
+        if remaining <= 0 then
             return { method = "hearth", label = "Hearthstone (ready!)", hops = 1 }
         else
-            local remaining = (cdInfo.startTime + cdInfo.duration) - GetTime()
-            return { method = "hearth", label = string.format("Hearth (%d:%02d cd)", math.floor(remaining/60), remaining%60), hops = 1 }
+            return { method = "hearth", label = string.format("Hearth (%d:%02d cd)", math.floor(remaining / 60), remaining % 60), hops = 1 }
         end
     end
 

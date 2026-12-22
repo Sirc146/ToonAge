@@ -53,7 +53,6 @@ Data\Mists\ProfessionSkills.lua
 Data\Mists\RotationLists.lua
 
 # ── Guide Data (Mists) ─────────────────────────────────────────────────
-Data\Mists\Guides\TAG_Exiles_Reach.lua
 Data\Mists\Guides\TAG_Wandering_Isle.lua
 Data\Mists\Guides\TAG_Jade_Forest_Alliance.lua
 Data\Mists\Guides\TAG_Jade_Forest_Horde.lua
@@ -77,7 +76,9 @@ Modules\Infrastructure\RotationBoard.lua
 Modules\Mists\Character.lua
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
+Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
+Modules\Progression\CalendarEvents.lua
 Modules\Mists\PetCare.lua
 Modules\Gear\Heirlooms.lua
 Modules\Mists\Gear.lua
@@ -107,7 +108,7 @@ Modules\Mists\AutoMount.lua
 Modules\Mists\DeathRecovery.lua
 
 # ── Modules: Infrastructure (settings load last) ───────────────────────
-Modules\Mists\Settings.lua
+Modules\Infrastructure\Settings.lua
 Modules\Mists\ChatCopy.lua
 
 # Bindings.xml is deliberately NOT listed here (WoW auto-loads it; listing

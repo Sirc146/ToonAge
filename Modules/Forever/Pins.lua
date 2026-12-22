@@ -72,6 +72,18 @@ M.LIBRARIES = {
     },
 }
 
+-- Secondary Mage Study library locations (for casting Study / Comprehension).
+-- Book turn-ins and Mage Study both happen at the faction libraries in
+-- M.LIBRARIES above (Undercity Owen Thadd / Stormwind City Garion Wendell).
+-- World lore spots (such as Orgrimmar's Mural of Ta'zo, Ironforge's Hall of
+-- Explorers, and Elwynn's Tower of Azora) are collectible Library Books, NOT
+-- Study libraries; they live in Data/Forever/LibraryBooks.lua instead.
+-- Any future Study location cast in-game is auto-learned via RecordStudySpot.
+M.STUDY_LIBRARIES = {
+    Horde = {},
+    Alliance = {},
+}
+
 M.AUCTION = {
     Horde = {
         {
@@ -250,13 +262,97 @@ function M:TryTomTom(mapID, xPct, yPct, title)
     return ok and true or false
 end
 
-function M:Pin(place, quest)
+--- Auto-learned Study library locations saved in TA.db.studyLibraries[faction].
+--- Recorded dynamically when the player successfully casts Study in-game so
+--- every confirmed spot on either continent joins nearest-library routing.
+function M.LearnedLibraries(faction)
+    if type(faction) ~= "string" or faction == "" then return {} end
+    local store = TA.db and TA.db.studyLibraries
+    local list = type(store) == "table" and store[faction] or nil
+    if type(list) ~= "table" then return {} end
+    return list
+end
+
+--- Record a verified Study spot measured live from the player's position.
+--- Deduplicates spots within 3 map units in the same zone.
+function M.RecordStudySpot(faction, zone, mapID, xPct, yPct, subzone)
+    if type(faction) ~= "string" or faction == "" then return false end
+    if type(zone) ~= "string" or zone == "" then return false end
+    if type(xPct) ~= "number" or type(yPct) ~= "number" then return false end
+    if not TA.db then return false end
+    TA.db.studyLibraries = TA.db.studyLibraries or {}
+    TA.db.studyLibraries[faction] = TA.db.studyLibraries[faction] or {}
+    local list = TA.db.studyLibraries[faction]
+    for _, existing in ipairs(list) do
+        if existing.zone == zone and type(existing.x) == "number" and type(existing.y) == "number" then
+            local dx = existing.x - xPct
+            local dy = existing.y - yPct
+            if (dx * dx + dy * dy) <= 9 then
+                return false
+            end
+        end
+    end
+    local label = (type(subzone) == "string" and subzone ~= "") and ("Study: " .. subzone) or ("Study: " .. zone)
+    local entry = {}
+    entry.name = label
+    entry.zone = zone
+    entry.mapID = type(mapID) == "number" and mapID or nil
+    entry.x = math.floor(xPct * 10 + 0.5) / 10
+    entry.y = math.floor(yPct * 10 + 0.5) / 10
+    entry.learned = true
+    list[#list + 1] = entry
+    return true
+end
+
+--- Combined library list for a faction: built-in librarian(s), sourced Study
+--- locations on both continents, plus any live-confirmed Study spots learned
+--- by this account.
+function M.AllLibraries(faction)
+    local out = {}
+    local base = M.AsLibraryList(faction and M.LIBRARIES[faction])
+    if base then
+        for _, item in ipairs(base) do out[#out + 1] = item end
+    end
+    local study = faction and M.STUDY_LIBRARIES and M.STUDY_LIBRARIES[faction]
+    if type(study) == "table" then
+        for _, item in ipairs(study) do out[#out + 1] = item end
+    end
+    for _, item in ipairs(M.LearnedLibraries(faction)) do
+        out[#out + 1] = item
+    end
+    return #out > 0 and out or nil
+end
+
+--- True when the active manual waypoint matches the given pin kind ("library",
+--- "feathers", "book:<key>", "prof:<name>", or nil for any active pin).
+function M:IsPinned(kind)
+    local Arrow = TA:GetModule("Arrow")
+    local wp = Arrow and Arrow.manualWaypoint
+    if type(wp) ~= "table" then return false end
+    if kind == nil then return true end
+    if kind == "library" then
+        return wp._pinKind == "library" or (wp._pinKind == nil and wp.quest == true)
+    end
+    return wp._pinKind == kind
+end
+
+--- Clear the active manual waypoint / beam immediately.
+function M:ClearPin()
+    local Arrow = TA:GetModule("Arrow")
+    if Arrow and type(Arrow.ClearActiveWaypoint) == "function" then
+        Arrow:ClearActiveWaypoint("button")
+        return true
+    end
+    return false
+end
+
+function M:Pin(place, quest, pinKind)
     local Arrow = TA:GetModule("Arrow")
     if not (Arrow and type(Arrow.SetWaypoint) == "function" and type(Arrow.MapIDForZone) == "function") then
         self:Say("Suggestion withheld: the arrow is not running.")
         return false
     end
-    local mapID = Arrow.MapIDForZone(place.zone)
+    local mapID = (type(place.mapID) == "number" and place.mapID) or Arrow.MapIDForZone(place.zone)
     if type(mapID) ~= "number" then
         self:Say(string.format(
             "Suggestion: %s in %s at %.1f, %.1f. This client did not name that map, so no pin was placed.",
@@ -270,6 +366,7 @@ function M:Pin(place, quest)
         Arrow.manualWaypoint.quest = quest and true or false
         Arrow.manualWaypoint.questID = place.questID
         Arrow.manualWaypoint.zone = place.zone
+        Arrow.manualWaypoint._pinKind = pinKind or (quest and "library" or "feathers")
     end
     local C = TA.Compat
     if C and type(C.TryUserWaypoint) == "function" then
@@ -280,7 +377,8 @@ function M:Pin(place, quest)
     self:TryTomTom(mapID, place.x / 100, place.y / 100, title)
     local MP = TA:GetModule("MapPins")
     if MP and type(MP.Refresh) == "function" then MP:Refresh() end
-    local note = quest and "Library quest. Optional." or "Auction house. Optional."
+    local note = place.spot or place.detail
+        or (quest and "Library. Optional." or "Auction house. Optional.")
     self:Say(string.format("Suggestion: %s, %s (%.1f, %.1f). %s",
         title, place.zone, place.x, place.y, note))
     return true
@@ -289,7 +387,7 @@ end
 function M:SuggestLibrary()
     local C = TA.Compat
     local faction = C and type(C.PlayerFaction) == "function" and C.PlayerFaction() or nil
-    local list = M.AsLibraryList(faction and M.LIBRARIES[faction])
+    local list = M.AllLibraries(faction)
     if not list then
         self:Say("Suggestion withheld: the faction could not be read, so no library was chosen.")
         return false
@@ -299,24 +397,234 @@ function M:SuggestLibrary()
     local infoFn = C and C.MapInfo
     local playerCont = Arrow and Arrow.WalkContinent and select(1, Arrow.WalkContinent(mapID, infoFn)) or nil
     local function contOf(place)
-        if not (Arrow and type(Arrow.MapIDForZone) == "function" and type(Arrow.WalkContinent) == "function") then
-            return nil
-        end
-        local id = Arrow.MapIDForZone(place.zone)
+        if not (Arrow and type(Arrow.WalkContinent) == "function") then return nil end
+        local id = (type(place.mapID) == "number" and place.mapID)
+            or (type(Arrow.MapIDForZone) == "function" and Arrow.MapIDForZone(place.zone))
         return select(1, Arrow.WalkContinent(id, infoFn))
     end
     local function worldOf(place)
-        if not (Arrow and type(Arrow.MapIDForZone) == "function") then return nil end
-        local id = Arrow.MapIDForZone(place.zone)
+        local id = (type(place.mapID) == "number" and place.mapID)
+            or (Arrow and type(Arrow.MapIDForZone) == "function" and Arrow.MapIDForZone(place.zone))
         if type(id) ~= "number" then return nil end
         return WorldPoint(id, place.x, place.y)
     end
     local place = M.ChooseLibrary(list, playerCont, contOf, origin, worldOf)
     if not place then
+        -- Fallback to the faction's primary capital librarian so players on
+        -- another continent still get a route (e.g. zeppelin/boat).
+        local fallback = M.AsLibraryList(faction and M.LIBRARIES[faction])
+        place = fallback and fallback[1] or nil
+    end
+    if not place then
         self:Say("Suggestion withheld: no library on this continent could be measured.")
         return false
     end
-    return self:Pin(place, true)
+    return self:Pin(place, true, "library")
+end
+
+function M:ToggleLibraryPin()
+    if self:IsPinned("library") then
+        self:ClearPin()
+        return false
+    end
+    return self:SuggestLibrary()
+end
+
+function M:ToggleFeathersPin()
+    if self:IsPinned("feathers") then
+        self:ClearPin()
+        return false
+    end
+    return self:SuggestFeathers()
+end
+
+--- Generic toggle-to-clear pin for any sourced { name, zone, x, y } point
+--- (used by Class Trainers, Profession Trainers, Library Books, and Portals).
+function M:ToggleTargetPin(place, key)
+    local tag = key or "target"
+    if self:IsPinned(tag) then
+        self:ClearPin()
+        return false
+    end
+    if type(place) ~= "table" or type(place.zone) ~= "string" then return false end
+    return self:Pin(place, false, tag)
+end
+
+-- ── Library Books / World Treasures & Per-Profession Pins ─────────────────
+
+local function CurrentZoneAndContinent()
+    local _, zone = PlayerHere()
+    local zc = TA.Data and TA.Data.ForeverTrainers and TA.Data.ForeverTrainers.zoneContinent
+    local cont = (zone and type(zc) == "table") and zc[zone] or nil
+    return zone, cont
+end
+
+local function PlayerFactionSafe()
+    local C = TA.Compat
+    if C and type(C.PlayerFaction) == "function" then
+        local f = C.PlayerFaction()
+        if f == "Horde" or f == "Alliance" then return f end
+    end
+    if type(UnitFactionGroup) == "function" then
+        local ok, f = pcall(UnitFactionGroup, "player")
+        if ok and (f == "Horde" or f == "Alliance") then return f end
+    end
+    return nil
+end
+
+--- Per-character checkoff table for collected Forever Library Books.
+function M.IsBookCollected(key)
+    if type(key) ~= "string" or key == "" then return false end
+    local tbl = TA.charDB and TA.charDB.collectedBooks
+    return type(tbl) == "table" and tbl[key] == true
+end
+
+function M.SetBookCollected(key, flag)
+    if type(key) ~= "string" or key == "" then return false end
+    if not TA.charDB then return false end
+    TA.charDB.collectedBooks = TA.charDB.collectedBooks or {}
+    TA.charDB.collectedBooks[key] = flag and true or nil
+    return true
+end
+
+--- Return sorted Forever Library Books for `faction`, prioritizing:
+---   1) Current zone  2) Same continent (by level asc)  3) Other continent.
+--- @return table needed, table collected, number total
+function M.LibraryBookList(faction, zone, cont)
+    local db = TA.Data and TA.Data.ForeverLibraryBooks
+    local all = db and db.books
+    if type(all) ~= "table" then return {}, {}, 0 end
+    local fac = faction or PlayerFactionSafe()
+    local curZ, curC = zone, cont
+    if curZ == nil and curC == nil then
+        curZ, curC = CurrentZoneAndContinent()
+    end
+    local needed, collected = {}, {}
+    for _, b in ipairs(all) do
+        local allowed = (b.faction == "Both") or (not fac) or (b.faction == fac)
+        if allowed then
+            if M.IsBookCollected(b.key) then
+                collected[#collected + 1] = b
+            else
+                needed[#needed + 1] = b
+            end
+        end
+    end
+    local function rank(b)
+        if curZ and b.zone == curZ then return 0 end
+        if curC and b.continent == curC then return 1 end
+        return 2
+    end
+    table.sort(needed, function(a, b)
+        local ra, rb = rank(a), rank(b)
+        if ra ~= rb then return ra < rb end
+        local la, lb = tonumber(a.level) or 99, tonumber(b.level) or 99
+        if la ~= lb then return la < lb end
+        return tostring(a.title or "") < tostring(b.title or "")
+    end)
+    return needed, collected, #needed + #collected
+end
+
+function M.NextBookMilestone(collectedCount, isMage)
+    local db = TA.Data and TA.Data.ForeverLibraryBooks
+    local list = db and db.milestones
+    if type(list) ~= "table" then return nil end
+    local n = tonumber(collectedCount) or 0
+    for _, m in ipairs(list) do
+        if not (m.count == 1 and not isMage) and n < m.count then
+            return m
+        end
+    end
+    return nil
+end
+
+function M:ToggleBookPin(book)
+    if type(book) ~= "table" or type(book.key) ~= "string" then return false end
+    local tag = "book:" .. book.key
+    if self:IsPinned(tag) then
+        self:ClearPin()
+        return false
+    end
+    return self:Pin(book, true, tag)
+end
+
+function M:PinNearestBook()
+    local needed = M.LibraryBookList()
+    local first = needed and needed[1]
+    if not first then
+        self:Say("All tracked Library Books for your faction are marked collected.")
+        return false
+    end
+    return self:ToggleBookPin(first)
+end
+
+--- Resolve the best sourced trainer / Expert book vendor / Artisan questgiver
+--- for a given profession and current skill cap (`maxCap`), preferring the
+--- player's current zone or continent when multiple candidates exist.
+--- @return table|nil place, string|nil tierTag
+function M.NextProfessionPin(profName, maxCap, faction, zone, cont)
+    local db = TA.Data and TA.Data.ForeverProfessionPins
+    local profs = db and db.professions
+    local entry = (type(profs) == "table" and type(profName) == "string") and profs[profName] or nil
+    if type(entry) ~= "table" then return nil, nil end
+
+    local fac = faction or PlayerFactionSafe()
+    if not fac then return nil, nil end
+
+    local cap = tonumber(maxCap) or 0
+    local wantedTier
+    if cap > 0 and cap <= 75 then
+        wantedTier = "journeyman"
+    elseif cap > 75 and cap <= 150 then
+        wantedTier = "expert"
+    elseif cap > 150 and cap <= 225 then
+        wantedTier = "artisan"
+    else
+        wantedTier = "all"
+    end
+
+    local order
+    if wantedTier == "journeyman" then
+        order = { "journeyman", "all", "expert" }
+    elseif wantedTier == "expert" then
+        order = { "expert", "all", "journeyman" }
+    elseif wantedTier == "artisan" then
+        order = { "artisan", "all", "expert" }
+    else
+        order = { "all", "artisan", "expert", "journeyman" }
+    end
+
+    local bucket, chosenTier
+    for _, t in ipairs(order) do
+        local byFac = entry[t]
+        if type(byFac) == "table" and type(byFac[fac]) == "table" and #byFac[fac] > 0 then
+            bucket, chosenTier = byFac[fac], t
+            break
+        end
+    end
+    if not bucket then return nil, nil end
+    if #bucket == 1 then return bucket[1], chosenTier end
+
+    local curZ, curC = zone, cont
+    if curZ == nil and curC == nil then
+        curZ, curC = CurrentZoneAndContinent()
+    end
+    for _, p in ipairs(bucket) do
+        if curZ and p.zone == curZ then return p, chosenTier end
+    end
+    for _, p in ipairs(bucket) do
+        if curC and p.continent == curC then return p, chosenTier end
+    end
+    return bucket[1], chosenTier
+end
+
+function M:ToggleProfessionPin(profName, maxCap)
+    local place = M.NextProfessionPin(profName, maxCap)
+    if not place then
+        self:Say(string.format("No verified trainer or unlock pin on file for %s.", tostring(profName or "that profession")))
+        return false
+    end
+    return self:ToggleTargetPin(place, "prof:" .. tostring(profName))
 end
 
 function M:NearestAuction()
@@ -366,8 +674,39 @@ function M:SuggestFeathers()
         self:Say(why or "Suggestion withheld: no sourced auction house could be measured from here.")
         return false
     end
-    return self:Pin(place, false)
+    return self:Pin(place, false, "feathers")
 end
+
+-- Auto-learn any location where the player successfully casts Study (Mage
+-- Comprehension) so future "Pin nearest library" clicks find it automatically.
+function M:OnEvent(event, unit, _, spellID)
+    if event ~= "UNIT_SPELLCAST_SUCCEEDED" then return end
+    if type(issecretvalue) == "function" then
+        local okU, secU = pcall(issecretvalue, unit)
+        if okU and secU then return end
+        local okS, secS = pcall(issecretvalue, spellID)
+        if okS and secS then return end
+    end
+    if unit ~= "player" or type(spellID) ~= "number" then return end
+    local spName
+    if C_Spell and type(C_Spell.GetSpellName) == "function" then
+        local ok, nm = pcall(C_Spell.GetSpellName, spellID)
+        if ok and type(nm) == "string" then spName = nm end
+    end
+    if spName ~= "Study" then return end
+    local C = TA.Compat
+    local faction = C and type(C.PlayerFaction) == "function" and C.PlayerFaction() or nil
+    local mapID, zone = PlayerHere()
+    local x, y = (C and type(C.PlayerMapFraction) == "function" and mapID) and C.PlayerMapFraction(mapID) or nil
+    if faction and zone and type(x) == "number" and type(y) == "number" then
+        local sub = (type(GetSubZoneText) == "function") and select(2, pcall(GetSubZoneText)) or nil
+        if M.RecordStudySpot(faction, zone, mapID, x * 100, y * 100, sub) then
+            self:Say(string.format("Learned Study library in %s (%.1f, %.1f).", zone, x * 100, y * 100))
+        end
+    end
+end
+
+M.Events = { "UNIT_SPELLCAST_SUCCEEDED" }
 
 -- ── Beam marker ───────────────────────────────────────────────────────────
 -- Assigned onto Arrow so Tick can paint it. Retail never calls PaintBeam.

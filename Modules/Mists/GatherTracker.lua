@@ -148,7 +148,7 @@ function GatherTracker:UpdateDotsOnNavHud()
             local dy = node.y - playerY
             local dist = math.sqrt(dSq)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
 
             local normDist = math.min(dist / DISPLAY_RANGE, 1.0)
             local hudDist  = normDist * hudRadius * 0.85
@@ -225,6 +225,34 @@ function GatherTracker:Init()
             GatherTracker:InstallNavHudHook()
         end)
     end
+end
+
+function GatherTracker:GetSummary()
+    local total, zones, herbs, ore, skin, hereNodes = 0, 0, 0, 0, 0, 0
+    local hist = TA.charDB and TA.charDB.gatherHistory
+    if type(hist) ~= "table" then
+        return { total = 0, zones = 0, herbs = 0, ore = 0, skin = 0, hereNodes = 0 }
+    end
+    local curMap = (C_Map and C_Map.GetBestMapForUnit) and C_Map.GetBestMapForUnit("player") or nil
+    for mapID, nodes in pairs(hist) do
+        if type(nodes) == "table" and #nodes > 0 then
+            zones = zones + 1
+            for _, node in ipairs(nodes) do
+                total = total + 1
+                if node.type == "herb" then herbs = herbs + 1
+                elseif node.type == "skin" then skin = skin + 1
+                else ore = ore + 1 end
+            end
+            if curMap and mapID == curMap then
+                hereNodes = hereNodes + #nodes
+            end
+        end
+    end
+    return {
+        total = total, zones = zones,
+        herbs = herbs, ore = ore, skin = skin,
+        hereNodes = hereNodes,
+    }
 end
 
 -- ── Slash commands ────────────────────────────────────────────────────────────

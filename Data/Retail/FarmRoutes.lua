@@ -60,15 +60,8 @@ FO.ITEM_VALUES = {
     [210939] = 4500,   -- Crystalskin
     [210940] = 6000,   -- Flawless Proto-Scale
 
-    -- Midnight Herbs (placeholder IDs)
-    [220001] = 6000,   -- Midnight Herb A
-    [220002] = 8000,   -- Midnight Herb B
-    [220003] = 10000,  -- Midnight Herb C
-
-    -- Midnight Ores (placeholder IDs)
-    [220010] = 5000,   -- Midnight Ore A
-    [220011] = 7000,   -- Midnight Ore B
-    [220012] = 9000,   -- Midnight Ore C
+    -- Midnight herbs/ores fall back to FO.DEFAULT_ITEM_VALUE until verified
+    -- item IDs are harvested from the live Midnight client.
 }
 
 -- ==========================================================================

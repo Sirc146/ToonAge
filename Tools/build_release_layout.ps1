@@ -65,7 +65,7 @@ $pkg = Join-Path $OutDir 'ToonAge'
 
 # Same exclusions as release.yml's rsync. rsync --exclude='Tools' drops any path
 # component named Tools, anywhere -- so this matches on every segment.
-$ExcludeDirs  = @('.git', '.github', 'Art', 'Tools', 'Docs', 'docs', '.claude', '__pycache__')
+$ExcludeDirs  = @('.git', '.github', 'Art', 'Tools', 'Docs', 'docs', '.claude', '.agents', '_workflows', 'deepseek-tui', 'Releases', '__pycache__')
 $ExcludeNames = @('CLAUDE.md', '.rules.md', '.gitignore')
 function Test-Excluded([string] $rel) {
     $parts = $rel -split '[\\/]'

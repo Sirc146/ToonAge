@@ -306,7 +306,7 @@ function Arrow:Tick(f)
         step = GetTargetStep()
         PaintEstimate(f, (step and step.coord) and step or nil)
 
-        if not step or not step.coord then
+        if not step then
             U.RevealWaypoint(f, true)
             HideArrowArt(f)
             f.distF:SetText("---")
@@ -334,13 +334,15 @@ function Arrow:Tick(f)
             if qTitle and qTitle ~= "" then label = qTitle end
         end
 
+        -- Resolve via CoordResolver / QuestPOI even when step.coord is nil
         coordMap, cx, cy = GetEffectiveCoord(step)
 
-        if coordMap == 0 and cx == 0 and cy == 0 then
+        if (not coordMap or coordMap == 0) and (not cx or cx == 0) and (not cy or cy == 0) then
             U.RevealWaypoint(f, true)
             HideArrowArt(f)
             f.distF:SetText("No Loc")
             f.etaF:SetText("")
+            f.titleF:SetText(label ~= "" and label or "No Waypoint")
             self._arrived = false
             return
         end
@@ -395,9 +397,7 @@ function Arrow:Tick(f)
             end
         end
 
-        if isSameArea then
-            coordMap = currentMap
-        else
+        if not isSameArea then
             U.RevealWaypoint(f, true)
             HideArrowArt(f)
             f.distF:SetText("Diff Zone")

@@ -5,6 +5,9 @@
 ## Version: 2.0.0-dev.1
 ## DefaultState: enabled
 ## SavedVariables: ToonAgeDB, ToonAgeGuard
+## AddonCompartmentFunc: ToonAge_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: ToonAge_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: ToonAge_OnAddonCompartmentLeave
 ## X-Flavor: Forever
 ## X-Curse-Project-ID: 1734520
 ## X-Wago-ID: 56ndnjG9
@@ -99,6 +102,22 @@ Data\Forever\Coach.lua
 # Stat priority orders. Icy Veins and Wowhead Forever guides, read 2026-11-13.
 # Each spec cites its page. Not a weight table.
 Data\Forever\StatPriority.lua
+# Sourced Forever Enchanting guide (no gems; Necklace, Off-Hand, Relics, Enchanter Rings).
+Data\Forever\Enchants.lua
+# Sourced Forever faction reward milestones by standing tier (PvP BGs & PvE).
+Data\Forever\FactionRewards.lua
+# Verified Forever rare/drop quests awarding notable gear upgrades.
+Data\Forever\RareGearQuests.lua
+# Sourced Forever class trainers (all 9 classes, both factions) & Mage portal trainers.
+Data\Forever\Trainers.lua
+# Sourced Forever Library Books / World Treasures (33 books, both continents).
+Data\Forever\LibraryBooks.lua
+# Sourced Forever per-profession trainers, Expert book vendors & Artisan questgivers.
+Data\Forever\ProfessionPins.lua
+# Classic / Forever leveling dungeon quest items, objects, NPCs, and quest-boss anchors.
+Data\Forever\DungeonQuests.lua
+# Sourced advisory 1-60 low-travel leveling routes (10 races, 3 regional spines).
+Data\Forever\LevelingRoutes.lua
 # Rotation priorities. Forever entries stay verified=false until a harvest
 # confirms the rank IDs. Retail, TBC, Mists, and Era lists are not loaded here.
 Data\Forever\RotationLists.lua
@@ -179,18 +198,28 @@ Modules\Farming\GatherTracker.lua
 # still checks that those calls exist before using them.
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
-Modules\Character\ProfessionBatch.lua
+Modules\Character\BagTriage.lua
 Modules\Progression\FactionTracker.lua
+Modules\Progression\CalendarEvents.lua
+# Read-only leveling route & XP/rested buff helper (feeds Now, Character, /ta route).
+Modules\Forever\LevelingHelper.lua
+# Prioritized fact->action briefing lead tab (left of Character).
+Modules\Forever\Now.lua
 Modules\Forever\Character.lua
 Modules\Forever\Gear.lua
 # Per-spec stat priority lookup for the Gear tab. Data lives in Data/Forever.
 Modules\Forever\StatPriority.lua
 # Tooltip suggestions and bag/loot/quest arrows from those orders. Not a module.
 Modules\Forever\GearAdvice.lua
+# Talent intelligence helpers: spell filters, unlock levels, sandbox planner, casts/gear callouts.
+Modules\Forever\TalentIntel.lua
 Modules\Forever\Talents.lua
+Modules\Forever\Legacy.lua
 Modules\Forever\MageGuidance.lua
 # Next-spell suggestion icon. Its own frame. No action-button glow.
 Modules\Forever\MageSuggest.lua
+# Working 9-class Spell Playbook (modes, live buff/wand readiness, tooltip DPS/DPM).
+Modules\Forever\SpellPlaybook.lua
 Modules\Forever\Rotation.lua
 Modules\Forever\Pets.lua
 Modules\Forever\PvP.lua
@@ -205,6 +234,8 @@ Modules\Forever\CastLog.lua
 Modules\Forever\SessionCheck.lua
 # Login-to-logout journal. Local SavedVariables only. Not analytics.
 Modules\Forever\Journey.lua
+# Private dungeon Loot Watch toast (off-class, BoE, repeat & contested Need alerts).
+Modules\Forever\LootWatch.lua
 # Beta "world will refresh" notice: countdown, warnings, log. No tab.
 Modules\Forever\WorldRefresh.lua
 # Manual pin. The retail arrow and map pins, with no guide behind them.
@@ -214,5 +245,7 @@ Modules\Navigation\Arrow.lua
 Modules\Navigation\MapPins.xml
 Modules\Navigation\MapPins.lua
 Modules\Forever\Pins.lua
+# Dungeon quest item, object, escort NPC, and quest-boss pins on dungeon maps.
+Modules\Forever\DungeonPins.lua
 # In-game self-test: /ta test, /tatest, or the Self-test title-bar button. Loads last.
 Modules\Infrastructure\TestHarness.lua

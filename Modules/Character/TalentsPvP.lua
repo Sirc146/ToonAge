@@ -108,7 +108,7 @@ local function ReadTreeNodes(configID, treeIDs)
     local result = { class = {}, spec = {}, hero = {} }
     local seen = {}  -- de-dupe nodeIDs that might appear in more than one tree
 
-    for _, treeID in ipairs(treeIDs) do
+    for treeIdx, treeID in ipairs(treeIDs) do
       local allNodeIDs = C_Traits.GetTreeNodes(treeID)
       if allNodeIDs then
         for _, nodeID in ipairs(allNodeIDs) do
@@ -163,10 +163,10 @@ local function ReadTreeNodes(configID, treeIDs)
                 -- This heuristic works for all current talent trees
             }
 
-            -- Categorize
+            -- Categorize: Hero (subTreeID > 0), Class (left half posX < 10000 or first of multi-tree), Spec (rest)
             if nodeInfo.subTreeID and nodeInfo.subTreeID > 0 then
                 table.insert(result.hero, node)
-            elseif nodeInfo.isClassNode then
+            elseif nodeInfo.isClassNode or (#treeIDs > 1 and treeIdx == 1) or ((nodeInfo.posX or 0) > 0 and (nodeInfo.posX or 0) < 10000) then
                 table.insert(result.class, node)
             else
                 table.insert(result.spec, node)
@@ -209,16 +209,36 @@ local function GetAvailablePvPTalents()
         local ok, slotInfo = pcall(C_SpecializationInfo.GetPvpTalentSlotInfo, slot)
         if ok and slotInfo and slotInfo.availableTalentIDs then
             for _, talentID in ipairs(slotInfo.availableTalentIDs) do
-                local tok, info = pcall(C_PvP.GetPvpTalentInfoByID or C_SpecializationInfo.GetPvpTalentInfoByID, talentID)
-                if tok and info then
-                    table.insert(talents, {
-                        talentID = talentID,
-                        spellID  = info.spellID,
-                        name     = info.name or C_Spell.GetSpellName(info.spellID) or "?",
-                        icon     = info.icon or (C_Spell.GetSpellInfo(info.spellID) and C_Spell.GetSpellInfo(info.spellID).iconID) or 134400,
-                        slot     = slot,
-                        selected = info.selected or false,
-                    })
+                local infoFn = GetPvpTalentInfoByID
+                    or (C_PvP and C_PvP.GetPvpTalentInfoByID)
+                    or (C_SpecializationInfo and C_SpecializationInfo.GetPvpTalentInfoByID)
+                if infoFn then
+                    local tok, r1, r2, r3, r4, _, r6 = pcall(infoFn, talentID)
+                    if tok and r1 then
+                        local name, icon, selected, spellID
+                        if type(r1) == "table" then
+                            spellID  = r1.spellID
+                            name     = r1.name
+                            icon     = r1.icon
+                            selected = r1.selected
+                        else
+                            -- Global GetPvpTalentInfoByID returns:
+                            -- talentID, name, icon, selected, available, spellID, ...
+                            name     = r2
+                            icon     = r3
+                            selected = r4
+                            spellID  = r6
+                        end
+                        local spInfo = spellID and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)
+                        table.insert(talents, {
+                            talentID = talentID,
+                            spellID  = spellID,
+                            name     = name or (spellID and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)) or "?",
+                            icon     = icon or (spInfo and spInfo.iconID) or 134400,
+                            slot     = slot,
+                            selected = selected or false,
+                        })
+                    end
                 end
             end
         end
@@ -507,6 +527,7 @@ function TalentsPvP:RenderTreePanel(content, startY, w, padL, nodes, pvpData)
             end
 
             -- Why / Alt text (below name)
+            local cardH = NODE_H
             if pvpInfo then
                 local whyTxt = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 whyTxt:SetFont(STANDARD_TEXT_FONT, 9)
@@ -515,17 +536,23 @@ function TalentsPvP:RenderTreePanel(content, startY, w, padL, nodes, pvpData)
                 whyTxt:SetWidth(w - ICON_SIZE - 60)
                 whyTxt:SetWordWrap(true)
                 whyTxt:SetTextColor(0.72, 0.68, 0.52, 1)
+                local whyH = math.max(12, math.ceil(whyTxt:GetStringHeight() or 12))
 
-                -- PvE comparison note
+                -- PvE comparison note anchored below whyTxt so multi-line text never collides
                 if pvpInfo.pveNote then
                     local pveLbl = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     pveLbl:SetFont(STANDARD_TEXT_FONT, 8)
                     pveLbl:SetText(COL_BLUE .. "PvE: " .. CLOSE .. pvpInfo.pveNote)
-                    pveLbl:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 8 + ICON_SIZE + 8, 4)
+                    pveLbl:SetPoint("TOPLEFT", whyTxt, "BOTTOMLEFT", 0, -3)
                     pveLbl:SetWidth(w - ICON_SIZE - 60)
-                    pveLbl:SetWordWrap(false)
+                    pveLbl:SetWordWrap(true)
                     pveLbl:SetTextColor(0.45, 0.60, 0.80, 0.85)
+                    local pveH = math.max(10, math.ceil(pveLbl:GetStringHeight() or 10))
+                    cardH = math.max(NODE_H, 22 + whyH + 3 + pveH + 6)
+                else
+                    cardH = math.max(NODE_H, 22 + whyH + 6)
                 end
+                card:SetHeight(cardH)
             elseif isActive and node.isChoice then
                 -- Show a hint that this is an active choice node
                 local activeLbl = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -534,7 +561,7 @@ function TalentsPvP:RenderTreePanel(content, startY, w, padL, nodes, pvpData)
                 activeLbl:SetPoint("TOPLEFT", card, "TOPLEFT", 8 + ICON_SIZE + 8, -22)
             end
 
-            y = y - NODE_H - 2
+            y = y - cardH - 2
         end
     end
 

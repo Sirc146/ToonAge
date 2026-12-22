@@ -45,12 +45,12 @@ if Enum and Enum.WeeklyRewardChestThresholdType then
     ACTIVITY_TYPE.DUNGEON = Enum.WeeklyRewardChestThresholdType.Activities
                          or Enum.WeeklyRewardChestThresholdType.MythicPlus
                          or 1
-    ACTIVITY_TYPE.RAID    = Enum.WeeklyRewardChestThresholdType.Raid    or 2
-    ACTIVITY_TYPE.WORLD   = Enum.WeeklyRewardChestThresholdType.World   or 3
+    ACTIVITY_TYPE.RAID    = Enum.WeeklyRewardChestThresholdType.Raid    or 3
+    ACTIVITY_TYPE.WORLD   = Enum.WeeklyRewardChestThresholdType.World   or 6
 else
     ACTIVITY_TYPE.DUNGEON = 1
-    ACTIVITY_TYPE.RAID    = 2
-    ACTIVITY_TYPE.WORLD   = 3
+    ACTIVITY_TYPE.RAID    = 3
+    ACTIVITY_TYPE.WORLD   = 6
 end
 
 -- ── Per-activity-type metadata ────────────────────────────────────────────────
@@ -58,19 +58,31 @@ local ACTIVITY_META = {
     [ACTIVITY_TYPE.DUNGEON] = {
         label   = "Dungeons / M+",
         icon    = "Interface\\Icons\\Achievement_Dungeon_GloryoftheRaider",
+        verb    = "Clear",
         tiers   = { "Clear 1",  "Clear 4",  "Clear 8"  },
     },
     [ACTIVITY_TYPE.RAID]    = {
         label   = "Raid",
         icon    = "Interface\\Icons\\Achievement_Raid_GloryoftheRaider",
-        tiers   = { "Kill 3",   "Kill 7",   "Kill bosses"  },
+        verb    = "Kill",
+        tiers   = { "Kill 2",   "Kill 4",   "Kill 6"  },
     },
     [ACTIVITY_TYPE.WORLD]   = {
         label   = "World / Delves",
         icon    = "Interface\\Icons\\Achievement_Challenges_Delves",
-        tiers   = { "Complete 1", "Complete 3", "Complete 4 Bountiful" },
+        verb    = "Complete",
+        tiers   = { "Complete 2", "Complete 4", "Complete 8" },
     },
 }
+
+local function FormatTierLabel(meta, index, threshold)
+    local n = tonumber(threshold) or 0
+    if n > 0 and meta and meta.verb then
+        return meta.verb .. " " .. n
+    end
+    return (meta and meta.tiers and meta.tiers[index]) or ("Tier " .. index)
+end
+Weekly._FormatTierLabel = FormatTierLabel
 
 -- ── Fetch and normalise activity data ─────────────────────────────────────────
 -- Returns an array of activity groups, each:
@@ -100,6 +112,18 @@ local function FetchActivities()
             local progress   = act.progress   or 0
             local isUnlocked = act.isUnlocked or (progress >= threshold and threshold > 0)
             local ilvl       = act.rewardItemIlvl or 0
+            if ilvl == 0 and act.id and C_WeeklyRewards.GetExampleRewardItemHyperlinks then
+                local okL, link = pcall(C_WeeklyRewards.GetExampleRewardItemHyperlinks, act.id)
+                if okL and type(link) == "string" and link ~= "" then
+                    local getIlvl = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+                    if getIlvl then
+                        local okI, v = pcall(getIlvl, link)
+                        if okI and type(v) == "number" and v > 0 then
+                            ilvl = v
+                        end
+                    end
+                end
+            end
 
             table.insert(tiers, {
                 activityID = act.id,
@@ -107,7 +131,7 @@ local function FetchActivities()
                 progress   = progress,
                 isUnlocked = isUnlocked,
                 ilvl       = ilvl,
-                tierLabel  = meta.tiers[i] or ("Tier " .. i),
+                tierLabel  = FormatTierLabel(meta, i, threshold),
             })
         end
 
@@ -237,8 +261,8 @@ function Weekly:BuildRecommendations()
     -- 2. Check vault claimable
     if HasVaultReward() then
         table.insert(recs, {
-            text = "Claim your Great Vault reward!",
-            reason = "Ready now",
+            text = "Claim last week's Great Vault reward!",
+            reason = "Prior week",
             priority = 200,
         })
     end
@@ -307,24 +331,77 @@ function Weekly:BuildRecommendations()
         end
     end
 
+    -- 6. Upcoming / Active Calendar Events & Bonus XP (CalendarEvents)
+    local CE = TA:GetModule("CalendarEvents")
+    if CE and CE.ScanEvents then
+        local okE, evRes = pcall(CE.ScanEvents, CE, 14)
+        if okE and type(evRes) == "table" and evRes.available then
+            for _, ov in ipairs(evRes.overlaps or {}) do
+                if ov.isActive then
+                    table.insert(recs, {
+                        text = ov.summary,
+                        reason = "Stack XP",
+                        priority = 145,
+                    })
+                    break
+                end
+            end
+            local addedActive = false
+            for _, ev in ipairs(evRes.active or {}) do
+                if ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0 then
+                    local left = (ev.daysLeft == 0) and "ends today" or (ev.daysLeft .. "d left")
+                    table.insert(recs, {
+                        text = ev.title .. " (" .. left .. "): " .. (ev.focus or "Bonus rewards active"),
+                        reason = (ev.badges and ev.badges ~= "") and ev.badges or "Event",
+                        priority = 135,
+                    })
+                    addedActive = true
+                    break
+                end
+            end
+            if not addedActive then
+                for _, ev in ipairs(evRes.upcoming or {}) do
+                    if (ev.daysUntil or 99) <= 7 and (ev.highlight or (ev.xpBonus or 0) > 0 or (ev.repBonus or 0) > 0) then
+                        table.insert(recs, {
+                            text = string.format("Upcoming event in %dd: %s (%s)",
+                                ev.daysUntil, ev.title, ev.focus or "reward focus"),
+                            reason = "In " .. ev.daysUntil .. "d",
+                            priority = 45,
+                        })
+                        break
+                    end
+                end
+            end
+        end
+    end
+
     -- Sort by priority descending
     table.sort(recs, function(a, b) return a.priority > b.priority end)
 
     return recs
 end
 
--- Small action button used by the Weekly tab (replaces "/ta ..." instructions).
+-- Small action button used by the Weekly tab (pooled via Layout:Acquire).
 local function ActionButton(parent, label, width, onClick, tooltip)
-    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local L = TA.Layout
+    local b = (L and L.Acquire)
+        and L:Acquire("weekly_action_btn", parent, function()
+            local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            btn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            btn:SetBackdropColor(0.12, 0.10, 0.04, 1)
+            btn:SetBackdropBorderColor(0.60, 0.50, 0.15, 1)
+            local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 9, "")
+            lbl:SetTextColor(1, 0.82, 0, 1)
+            lbl:SetPoint("CENTER")
+            btn._lbl = lbl
+            return btn
+        end)
+        or CreateFrame("Button", nil, parent, "BackdropTemplate")
     b:SetSize(width, 20)
-    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     b:SetBackdropColor(0.12, 0.10, 0.04, 1)
     b:SetBackdropBorderColor(0.60, 0.50, 0.15, 1)
-    local l = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    l:SetFont(STANDARD_TEXT_FONT, 9, "")
-    l:SetText(label)
-    l:SetTextColor(1, 0.82, 0, 1)
-    l:SetPoint("CENTER")
+    if b._lbl then b._lbl:SetText(label) end
     b:SetScript("OnClick", onClick)
     b:SetScript("OnEnter", function(self)
         self:SetBackdropColor(0.20, 0.16, 0.06, 1)
@@ -348,7 +425,12 @@ end
 
 -- ── Main render ───────────────────────────────────────────────────────────────
 function Weekly:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.frames) do
+        if not f._laKind then
+            f:Hide()
+            f:SetParent(nil)
+        end
+    end
     self.frames = {}
 
     -- Render world quests in the sidebar
@@ -407,7 +489,8 @@ function Weekly:Render(content, sidebar)
             recTextF:SetText(rec.text)
             recTextF:SetTextColor(0.88, 0.83, 0.65, 1)
             recTextF:SetPoint("LEFT", recRow, "LEFT", 26, 0)
-            recTextF:SetPoint("RIGHT", recRow, "RIGHT", -70, 0)
+            recTextF:SetPoint("RIGHT", recRow, "RIGHT", -96, 0)
+            recTextF:SetJustifyH("LEFT")
             recTextF:SetWordWrap(false)
 
             -- Reason badge (right)
@@ -437,7 +520,7 @@ function Weekly:Render(content, sidebar)
     if HasVaultReward() then
         local badge = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
         badge:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        badge:SetText(COL_GREEN .. (ToonAge.Utils.Glyph("square", "4AFF7A") .. " Vault Open — claim your reward!") .. CLOSE)
+        badge:SetText(COL_GREEN .. (ToonAge.Utils.Glyph("square", "4AFF7A") .. " Vault Open — claim last week's reward!") .. CLOSE)
         badge:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
     end
 
@@ -969,7 +1052,29 @@ function Weekly:Init()
 end
 
 Weekly.SlashCommands = {
-    todo = function(self)
+    todo = function(self, args)
+        local raw = tostring(args or ""):match("^%s*(.-)%s*$")
+        if raw:lower():match("^add%s+") then
+            local body = raw:sub(5)
+            local text, freq = body:match('^"([^"]+)"%s*(%S*)$')
+            if not text then text, freq = body:match("^(.-)%s+(weekly)$") end
+            if not text then text, freq = body:match("^(.-)%s+(daily)$") end
+            text = text or body
+            freq = (freq and freq:lower() == "daily") and "daily" or "weekly"
+            if text ~= "" and self.AddTask then
+                self:AddTask(text, freq)
+                if TA.UI and TA.UI:IsVisible() and TA.UI.activeTab == "weekly" then TA.UI:Refresh() end
+                return
+            end
+        elseif raw:lower():match("^done%s+") then
+            local id = raw:sub(6):match("^%s*(.-)%s*$")
+            if id ~= "" and self.ToggleTask then
+                self:ToggleTask(id)
+                TA:Raw(TA.LOG.OUTPUT, "|cFF4AFF7A[ToonAge Weekly]|r Toggled task: " .. id)
+                if TA.UI and TA.UI:IsVisible() and TA.UI.activeTab == "weekly" then TA.UI:Refresh() end
+                return
+            end
+        end
         local total, done = self:GetTaskSummary()
         TA:Raw(TA.LOG.OUTPUT, string.format("|cFFFFD100[ToonAge Weekly]|r %d/%d tasks done this week.", done, total))
         local cats = self:GetTasksByCategory()

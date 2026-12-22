@@ -44,6 +44,8 @@ local KEY_MAP = {
     -- Melee / ranged
     ITEM_MOD_ATTACK_POWER_SHORT          = "AP",
     ITEM_MOD_RANGED_ATTACK_POWER_SHORT   = "RAP",
+    ITEM_MOD_FERAL_ATTACK_POWER_SHORT    = "FERALAP",
+    ITEM_MOD_DAMAGE_PER_SECOND_SHORT     = "DPS",
     ITEM_MOD_HIT_RATING_SHORT            = "HIT",
     ITEM_MOD_CRIT_RATING_SHORT           = "CRIT",
     ITEM_MOD_HASTE_RATING_SHORT          = "HASTE",
@@ -53,6 +55,7 @@ local KEY_MAP = {
     ITEM_MOD_HASTE_MELEE_RATING_SHORT    = "HASTE",
     ITEM_MOD_HIT_RANGED_RATING_SHORT     = "HIT",
     ITEM_MOD_CRIT_RANGED_RATING_SHORT    = "CRIT",
+    ITEM_MOD_HASTE_RANGED_RATING_SHORT   = "HASTE",
 
     -- Spell
     ITEM_MOD_SPELL_POWER_SHORT           = "SP",
@@ -98,7 +101,8 @@ TA.Data.UnknownStatKeys = {}
 
 TA.Data.StatLabels = {
     STR="Strength", AGI="Agility", STA="Stamina", INT="Intellect", SPI="Spirit",
-    AP="Attack Power", RAP="Ranged Attack Power", HIT="Hit Rating",
+    AP="Attack Power", RAP="Ranged Attack Power", FERALAP="Feral Attack Power",
+    DPS="Weapon DPS", HIT="Hit Rating",
     CRIT="Crit Rating", HASTE="Haste Rating", EXP="Expertise Rating",
     SP="Spell Power", HEAL="Healing Power", SPELLHIT="Spell Hit Rating",
     SPELLCRIT="Spell Crit Rating", SPELLHASTE="Spell Haste Rating",
@@ -158,7 +162,7 @@ end
 TA.Data.RoleWeights = {
     MELEE = {
         primary = "STR",
-        STR = 1.00, AGI = 0.65, AP = 0.50, STA = 0.10,
+        STR = 1.00, AGI = 0.65, AP = 0.50, DPS = 3.50, STA = 0.10,
         HIT = 1.20, EXP = 1.15, CRIT = 0.80, HASTE = 0.75,
         ARMOR = 0.01, RESIL = 0.20,
         note = "Strength-based melee. Hit and expertise lead until both are capped.",
@@ -170,14 +174,14 @@ TA.Data.RoleWeights = {
     -- Strength well above Agility for them.
     MELEE_AGI = {
         primary = "AGI",
-        AGI = 1.00, STR = 0.55, AP = 0.45, STA = 0.10,
+        AGI = 1.00, STR = 0.55, AP = 0.45, DPS = 3.50, STA = 0.10,
         HIT = 1.20, EXP = 1.15, CRIT = 0.80, HASTE = 0.75,
         ARMOR = 0.01, RESIL = 0.20,
         note = "Agility-based melee (Rogue). Hit and expertise lead until both are capped.",
     },
     MELEE_CAT = {
         primary = "AGI",
-        AGI = 1.00, STR = 0.80, AP = 0.40, STA = 0.10,
+        AGI = 1.00, STR = 0.80, AP = 0.40, FERALAP = 0.40, STA = 0.10,
         HIT = 1.20, EXP = 1.15, CRIT = 0.75, HASTE = 0.70,
         ARMOR = 0.01, RESIL = 0.20,
         note = "Feral cat. Agility first; Strength close behind with Heart of the Wild. "
@@ -185,7 +189,7 @@ TA.Data.RoleWeights = {
     },
     RANGED = {
         primary = "AGI",
-        AGI = 1.00, RAP = 0.50, AP = 0.50, STA = 0.10, INT = 0.15,
+        AGI = 1.00, RAP = 0.50, AP = 0.50, DPS = 3.00, STA = 0.10, INT = 0.15,
         HIT = 1.30, CRIT = 0.85, HASTE = 0.70,
         RESIL = 0.20,
         note = "Hunters. Hit is the single most valuable stat until 9% — a missed "
@@ -201,7 +205,9 @@ TA.Data.RoleWeights = {
     },
     HEALER = {
         primary = "HEAL",
-        HEAL = 1.00, SP = 1.00, INT = 0.45, SPI = 0.35, MP5 = 0.90,
+        -- TBC healing gear carries BOTH Healing Power and 1/3 Spell Damage;
+        -- weighting SP at 1.00 double-counted healing items against pure MP5/Int gear.
+        HEAL = 1.00, SP = 0.15, INT = 0.45, SPI = 0.35, MP5 = 0.90,
         SPELLCRIT = 0.40, SPELLHASTE = 0.45, STA = 0.05,
         note = "Mp5 is close to healing power in value — TBC healing is a mana game. "
             .. "Spell hit does nothing for heals; it is scored at zero.",
@@ -211,7 +217,7 @@ TA.Data.RoleWeights = {
         STA = 1.00, DEFENSE = 1.40, DODGE = 0.85, PARRY = 0.80,
         BLOCKRATING = 0.35, BLOCKVALUE = 0.20, ARMOR = 0.05,
         STR = 0.25, AGI = 0.45, HIT = 0.45, EXP = 0.50, AP = 0.15,
-        CRIT = 0.20, RESIL = 0.30,
+        FERALAP = 0.20, DPS = 1.20, CRIT = 0.20, RESIL = 0.30,
         note = "Defense is weighted above everything until uncrittable, then falls "
             .. "off a cliff — being 1 point short is a wipe risk, being 20 over is waste.",
     },

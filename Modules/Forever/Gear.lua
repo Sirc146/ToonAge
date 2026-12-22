@@ -38,6 +38,10 @@ end
 
 local function Num(v)
     if v == nil then return nil end
+    if type(issecretvalue) == "function" then
+        local ok, sec = pcall(issecretvalue, v)
+        if ok and sec then return nil end
+    end
     return tonumber(tostring(v))
 end
 
@@ -71,8 +75,13 @@ local QUALITY_HEX = {
 }
 
 --- name, itemLevel, quality, link for an item link/id, via C_Item then globals.
+local itemInfoCache, itemInfoCount = {}, 0
+local fullInfoCache, fullInfoCount = {}, 0
+
 local function ItemInfo(link)
     if not link then return nil end
+    local hit = itemInfoCache[link]
+    if hit then return hit[1], hit[2], hit[3] end
     -- C_Item.GetItemInfo is the modern form Forever exposes; the global is the
     -- fallback for any client that still answers it.
     local name, _, quality, ilvl
@@ -84,7 +93,15 @@ local function ItemInfo(link)
         local r = { Try(GetItemInfo, link) }
         name, quality, ilvl = r[1], r[3], r[4]
     end
-    return name, Num(ilvl), Num(quality)
+    local qNum, iNum = Num(quality), Num(ilvl)
+    if name then
+        if itemInfoCount >= 256 then
+            itemInfoCache, itemInfoCount = {}, 0
+        end
+        itemInfoCache[link] = { name, iNum, qNum }
+        itemInfoCount = itemInfoCount + 1
+    end
+    return name, iNum, qNum
 end
 
 --- Item stat table for a link, via C_Item.GetItemStats then the global.
@@ -234,14 +251,22 @@ for _, sl in ipairs(SLOTS) do SLOT_NAME[sl.id] = sl.name end
 --- Everything the gear check needs about one item.
 local function FullInfo(link)
     if not link then return nil end
+    local hit = fullInfoCache[link]
+    if hit then return hit end
     local r
     if C_Item and C_Item.GetItemInfo then r = { Try(C_Item.GetItemInfo, link) } end
     if not (r and r[1]) then r = { Try(GetItemInfo, link) } end
     if not r[1] then return nil end
-    return {
+    local entry = {
         name = r[1], quality = Num(r[3]), ilvl = Num(r[4]), minLevel = Num(r[5]),
         equipLoc = r[9], classID = Num(r[12]), subclassID = Num(r[13]),
     }
+    if fullInfoCount >= 256 then
+        fullInfoCache, fullInfoCount = {}, 0
+    end
+    fullInfoCache[link] = entry
+    fullInfoCount = fullInfoCount + 1
+    return entry
 end
 
 --- skillID -> { rank, max } for every skill line, via the Character module.
@@ -409,10 +434,16 @@ local MANA_ONLY = {
     ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = true, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = true,
     ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = true, ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = true,
 }
+local NON_MANA_CLASSES = { WARRIOR = true, ROGUE = true }
 local function ManaIgnore()
     local maxMana = Try(UnitPowerMax, "player", 0)
-    if maxMana == nil or (issecretvalue and issecretvalue(maxMana)) then return nil end
-    return (tonumber(maxMana) or 0) == 0 and MANA_ONLY or nil
+    if maxMana ~= nil and not (issecretvalue and issecretvalue(maxMana)) then
+        return (tonumber(maxMana) or 0) == 0 and MANA_ONLY or nil
+    end
+    -- Forever 1.60.1 marks UnitPowerMax secret even out of combat; fall back
+    -- to English class token so Warriors/Rogues still ignore caster stats.
+    local _, cls = Try(UnitClass, "player")
+    return (cls and NON_MANA_CLASSES[cls]) and MANA_ONLY or nil
 end
 
 --- Verdict for putting `newStats` in place of `curStats`. No weights: an item
@@ -478,6 +509,13 @@ local function EvaluateLink(link, ctx)
         end
     end
     if not best then return nil end
+    -- If every visible Forever guide agrees this "trade-off" is actually a
+    -- downgrade (e.g. -20% Icy Veins and -23% Wowhead), suppress it so the
+    -- Gear tab never recommends an item its own tooltip flags as a downgrade.
+    if best.v.verdict == "trade" and TA.GearAdvice and type(TA.GearAdvice.IsDowngrade) == "function" then
+        local okD, isDown = pcall(TA.GearAdvice.IsDowngrade, TA.GearAdvice, link)
+        if okD and isDown == true then return nil end
+    end
     return {
         slot = SLOT_NAME[best.slot] or tostring(best.slot), name = info.name,
         quality = info.quality, ilvl = info.ilvl or 0,
@@ -882,6 +920,64 @@ local function ShowSource(SP, content, y, src)
     return y
 end
 
+--- Build a plain-English diff explaining why two Forever guides are flagged CONFLICT.
+function M.ExplainConflict(entry)
+    local SP = TA.StatPriority
+    local rows = (SP and SP.Rows and SP:Rows(entry)) or { entry }
+    local firstRow = rows[1]
+    local sources = firstRow and firstRow.sources or {}
+    if #sources < 2 then
+        return {
+            summary = "CONFLICT means the public Forever guides disagree on the exact stat order for this spec. ToonAge shows each guide verbatim instead of inventing an average.",
+            shared = {},
+            diffs = {},
+        }
+    end
+    local function Tokens(src)
+        local out, seen = {}, {}
+        for _, list in ipairs(src.lists or {}) do
+            local line = tostring(list.line or "")
+            for part in line:gmatch("[^>]+") do
+                local clean = part:gsub("%b()", ""):gsub("^%s+", ""):gsub("%s+$", "")
+                if clean ~= "" then
+                    local norm = clean:lower():gsub("spell damage", "spell power")
+                        :gsub("critical strike chance", "critical strike")
+                        :gsub("hit chance.*", "hit chance")
+                    if not seen[norm] then
+                        seen[norm] = clean
+                        out[#out + 1] = { norm = norm, label = clean }
+                    end
+                end
+            end
+        end
+        return out, seen
+    end
+    local aTok, aSet = Tokens(sources[1])
+    local bTok, bSet = Tokens(sources[2])
+    local shared, onlyA, onlyB = {}, {}, {}
+    for _, t in ipairs(aTok) do
+        if bSet[t.norm] then shared[#shared + 1] = t.label else onlyA[#onlyA + 1] = t.label end
+    end
+    for _, t in ipairs(bTok) do
+        if not aSet[t.norm] then onlyB[#onlyB + 1] = t.label end
+    end
+    local nameA = tostring(sources[1].name or "Guide 1")
+    local nameB = tostring(sources[2].name or "Guide 2")
+    local diffs = {}
+    if #onlyA > 0 then diffs[#diffs + 1] = "Only in " .. nameA .. ": " .. table.concat(onlyA, ", ") end
+    if #onlyB > 0 then diffs[#diffs + 1] = "Only in " .. nameB .. ": " .. table.concat(onlyB, ", ") end
+    if #diffs == 0 then
+        diffs[1] = nameA .. " and " .. nameB .. " rank the same stats in a different order."
+    end
+    return {
+        summary = "CONFLICT means " .. nameA .. " and " .. nameB
+            .. " disagree on the stat order (Forever Lv 60 endgame data is still settling). "
+            .. "ToonAge never averages them -- pick the guide you prefer above.",
+        shared = shared,
+        diffs = diffs,
+    }
+end
+
 local function RenderStatPriority(content, y)
     y = L:SectionHeader(content, y, "Suggested stat priority",
         "Public Forever guides. Not a score. Which list to follow is not decided yet.")
@@ -901,6 +997,14 @@ local function RenderStatPriority(content, y)
             { label = "Both", active = mode == "both", onClick = pick("both") },
             { label = "Icy Veins", active = mode == "iv", onClick = pick("iv") },
             { label = "Wowhead", active = mode == "wh", onClick = pick("wh") },
+            {
+                label = M._showConflictHelp and "Hide Conflict Info" or "Why CONFLICT?",
+                active = M._showConflictHelp == true,
+                onClick = function()
+                    M._showConflictHelp = not M._showConflictHelp
+                    if TA.QueueUIRefresh then TA:QueueUIRefresh("STAT_PRIORITY_VIEW") end
+                end,
+            },
         }, { label = "Show" })
     end
     local classToken, specName = PlayerClassAndSpec()
@@ -919,11 +1023,41 @@ local function RenderStatPriority(content, y)
             { color = L.C_DIM })
         return y
     end
-    y = L:DataRow(content, y, {
-        label = specName,
-        value = "CONFLICT",
-        status = "warn",
-    })
+    local conflictInfo = M.ExplainConflict(entry)
+    local hasConflict = (mode == "both") and conflictInfo and type(conflictInfo.diffs) == "table" and #conflictInfo.diffs > 0
+    if hasConflict then
+        y = L:DataRow(content, y, {
+            label = specName,
+            value = "CONFLICT",
+            note = M._showConflictHelp and nil or "Icy Veins and Wowhead disagree -- click 'Why CONFLICT?' above for the breakdown.",
+            status = "warn",
+        })
+        if M._showConflictHelp then
+            y = L:Paragraph(content, y, conflictInfo.summary, { color = L.C_PRIMARY })
+            if #conflictInfo.shared > 0 then
+                y = L:DataRow(content, y, {
+                    label = "Both guides agree",
+                    value = "Safe to prioritize",
+                    note = table.concat(conflictInfo.shared, " -> "),
+                    status = "good",
+                })
+            end
+            for _, d in ipairs(conflictInfo.diffs) do
+                y = L:DataRow(content, y, {
+                    label = "Where they differ",
+                    value = "Guide diff",
+                    note = d,
+                    status = "warn",
+                })
+            end
+        end
+    else
+        y = L:DataRow(content, y, {
+            label = specName,
+            value = (mode == "iv" and "Icy Veins") or (mode == "wh" and "Wowhead") or "Aligned",
+            status = "good",
+        })
+    end
     local rows = SP.Rows and SP:Rows(entry) or { entry }
     for _, row in ipairs(rows) do
         if row.label and row.label ~= "" then
@@ -1101,14 +1235,45 @@ end
 -- Bracer - ..."). Other locales: the slot list still shows, matching does not.
 
 local ENCHANT_SLOTS = {        -- slot id -> what the enchant recipes call it
-    [5] = "Chest", [8] = "Boots", [9] = "Bracer", [10] = "Gloves",
-    [15] = "Cloak", [16] = "Weapon", [17] = "Shield",
+    [2] = "Necklace", [5] = "Chest", [8] = "Boots", [9] = "Bracer", [10] = "Gloves",
+    [11] = "Ring", [12] = "Ring", [15] = "Cloak", [16] = "Weapon", [17] = "Off-Hand",
 }
 local ENCHANT_NAME_SLOT = {    -- longest first: "2H Weapon" before "Weapon"
     { "Enchant 2H Weapon", 16, "2h" }, { "Enchant Weapon", 16 }, { "Enchant Bracer", 9 },
     { "Enchant Boots", 8 }, { "Enchant Chest", 5 }, { "Enchant Cloak", 15 },
-    { "Enchant Gloves", 10 }, { "Enchant Shield", 17, "shield" },
+    { "Enchant Gloves", 10 }, { "Enchant Necklace", 2 }, { "Enchant Neck", 2 },
+    { "Enchant Off-Hand", 17, "holdable" }, { "Enchant Shield", 17, "shield" },
+    { "Enchant Ring", 11, "ring" },
 }
+
+--- Resolve the Forever enchant guide role key for a class + optional spec.
+function M.ResolveEnchantRole(classToken, specName)
+    local data = TA.Data and TA.Data.ForeverEnchants
+    if type(data) ~= "table" or type(data.classRoleMap) ~= "table" then return nil end
+    local cls = type(classToken) == "string" and classToken:upper() or nil
+    local map = cls and data.classRoleMap[cls]
+    if type(map) ~= "table" then return nil end
+    if type(specName) == "string" and specName ~= "" and map[specName] then
+        return map[specName]
+    end
+    return map._default
+end
+
+--- Return the sourced Forever enchant guide table for a class + spec, or nil.
+function M.GetEnchantGuide(classToken, specName)
+    local data = TA.Data and TA.Data.ForeverEnchants
+    if type(data) ~= "table" or type(data.roles) ~= "table" then return nil end
+    local roleKey = M.ResolveEnchantRole(classToken, specName)
+    if not roleKey then return nil end
+    local role = data.roles[roleKey]
+    if type(role) ~= "table" then return nil end
+    return {
+        roleKey = roleKey,
+        role = role,
+        meta = data.meta,
+        perks = data.perks,
+    }
+end
 
 --- Enchant id on an equipped item's link, 0 when none, nil when no link.
 local function EnchantID(link)
@@ -1292,14 +1457,85 @@ local function Ago(at)
     return math.floor(m / 1440) .. " d ago"
 end
 
+local GATHERING_PROFS = {
+    Skinning = true,
+    Herbalism = true,
+    Mining = true,
+    Fishing = true,
+}
+
+--- Filter ForeverRareGearQuests by player level, faction, class, and completion.
+function M.GetRareGearQuests(level, side, classToken, completedFn)
+    local root = TA.Data and TA.Data.ForeverRareGearQuests
+    if type(root) ~= "table" or type(root.quests) ~= "table" then return {} end
+    local lv = tonumber(level) or 1
+    local out = {}
+    for _, q in ipairs(root.quests) do
+        if type(q) == "table" and type(q.name) == "string" and q.name ~= "" then
+            local sideOk = (not q.side) or q.side == "Both" or (not side) or q.side == side
+            local lvOk = (not q.minLevel or lv >= q.minLevel) and (not q.maxLevel or lv <= q.maxLevel)
+            local clsOk = (type(q.classes) ~= "table") or (not classToken) or (q.classes[classToken] == true)
+            local done = false
+            if type(q.questID) == "number" then
+                if type(completedFn) == "function" then
+                    done = completedFn(q.questID) == true
+                elseif C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
+                    done = Try(C_QuestLog.IsQuestFlaggedCompleted, q.questID) == true
+                end
+            end
+            if sideOk and lvOk and clsOk and not done then
+                out[#out + 1] = q
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local va = (a.verified == true) and 1 or 0
+        local vb = (b.verified == true) and 1 or 0
+        if va ~= vb then return va > vb end
+        local ma = tonumber(a.minLevel) or 99
+        local mb = tonumber(b.minLevel) or 99
+        if ma ~= mb then return ma < mb end
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return out
+end
+
+--- Summarize relevant Faction Quartermaster gear sources for the player's side.
+function M.GetFactionUpgradeSources(side, limit)
+    local root = TA.Data and TA.Data.ForeverFactionRewards
+    if type(root) ~= "table" or type(root.factions) ~= "table" then return {} end
+    local out = {}
+    local cap = tonumber(limit) or 2
+    for _, f in ipairs(root.factions) do
+        if type(f) == "table" and type(f.name) == "string" then
+            local sideOk = (not f.side) or f.side == "Both" or f.side == "Neutral"
+                or (not side) or f.side == side
+            if sideOk and f.quartermaster then
+                out[#out + 1] = {
+                    name = f.name,
+                    activity = f.activity or f.category or "",
+                    quartermaster = f.quartermaster,
+                    friendly = f.tiers and f.tiers.Friendly or nil,
+                }
+                if #out >= cap then break end
+            end
+        end
+    end
+    return out
+end
+
 RenderEnchants = function(content, y)
     y = L:SectionHeader(content, y, "Enchants & crafting",
-        "What is enchanted, what you know for the rest, and what your professions can make.")
+        "What your professions can craft now, plus where to source upgrades and enchants you cannot make.")
     local mh = Try(GetInventoryItemLink, "player", 16)
     local mhInfo = mh and FullInfo(mh)
     local twoHanded = mhInfo and mhInfo.equipLoc == "INVTYPE_2HWEAPON"
-    local ohInfo = FullInfo(Try(GetInventoryItemLink, "player", 17))
+    local ohLink = Try(GetInventoryItemLink, "player", 17)
+    local ohInfo = ohLink and FullInfo(ohLink)
     local hasShield = ohInfo and ohInfo.equipLoc == "INVTYPE_SHIELD"
+    local hasHoldable = ohInfo and ohInfo.equipLoc == "INVTYPE_HOLDABLE"
+    local playerLvl = tonumber(Try(UnitLevel, "player")) or 1
+    local playerSide = type(UnitFactionGroup) == "function" and Try(UnitFactionGroup, "player") or nil
 
     -- Known enchants, by slot, from every recorded profession.
     local recipes = (TA.charDB and TA.charDB.recipes) or {}
@@ -1308,11 +1544,19 @@ RenderEnchants = function(content, y)
         for _, r in ipairs(rec.list or {}) do
             for _, m in ipairs(ENCHANT_NAME_SLOT) do
                 if r.name:sub(1, #m[1]) == m[1] then
-                    local fits = (m[3] == nil) or (m[3] == "2h" and twoHanded) or (m[3] == "shield" and hasShield)
+                    local fits = (m[3] == nil)
+                        or (m[3] == "2h" and twoHanded)
+                        or (m[3] == "shield" and hasShield)
+                        or (m[3] == "holdable" and hasHoldable)
+                        or (m[3] == "ring")
                     if m[1] == "Enchant Weapon" and twoHanded then fits = true end   -- 1H enchants fit 2H too
                     if fits then
                         bySlot[m[2]] = bySlot[m[2]] or {}
                         table.insert(bySlot[m[2]], { name = r.name, avail = r.avail, at = rec.at })
+                        if m[3] == "ring" then
+                            bySlot[12] = bySlot[12] or {}
+                            table.insert(bySlot[12], { name = r.name, avail = r.avail, at = rec.at })
+                        end
                     end
                     break
                 end
@@ -1323,9 +1567,27 @@ RenderEnchants = function(content, y)
     local missing = 0
     local missingRows = {}
     local hasEnchanting = recipes["Enchanting"] ~= nil
-    for _, slot in ipairs({ 15, 5, 9, 10, 8, 16, 17 }) do
+    if not hasEnchanting and type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+        local ep1, ep2, ep3, ep4, ep5, ep6 = Try(GetProfessions)
+        local eSlots = { ep1, ep2, ep3, ep4, ep5, ep6 }
+        for ei = 1, 6 do
+            local idx = eSlots[ei]
+            if idx and Try(GetProfessionInfo, idx) == "Enchanting" then
+                hasEnchanting = true
+                break
+            end
+        end
+    end
+    local checkSlots = { 2, 15, 5, 9, 10, 8, 16, 17 }
+    if hasEnchanting then
+        checkSlots[#checkSlots + 1] = 11
+        checkSlots[#checkSlots + 1] = 12
+    end
+    for _, slot in ipairs(checkSlots) do
         local link = Try(GetInventoryItemLink, "player", slot)
-        local relevant = link and (slot ~= 17 or hasShield)
+        -- Slot 17 is enchantable when wearing a shield, a dual-wield weapon (classID 2), or a holdable off-hand.
+        local ohWeapon = (slot == 17 and ohInfo and ohInfo.classID == 2) or false
+        local relevant = link and (slot ~= 17 or hasShield or ohWeapon or hasHoldable)
         if relevant then
             local enchanted = (EnchantID(link) or 0) > 0
             if not enchanted then
@@ -1337,7 +1599,8 @@ RenderEnchants = function(content, y)
     if missing == 0 then
         y = L:Paragraph(content, y, "Every enchantable piece you wear is enchanted.", { color = L.C_SUCCESS })
     elseif not hasEnchanting then
-        y = L:Paragraph(content, y, "No Enchanting profession, so empty slots are not listed one by one.",
+        y = L:Paragraph(content, y,
+            tostring(missing) .. " equipped slot(s) are unenchanted. Without Enchanting, ask a capital-city/guild Enchanter (bring dust & essences from AH) — see the Forever Enchant Guide below.",
             { color = L.C_DIM })
     else
         for _, slot in ipairs(missingRows) do
@@ -1353,17 +1616,15 @@ RenderEnchants = function(content, y)
                 end
                 note = "you know: " .. table.concat(parts, "; ")
             else
-                note = "no enchant for this slot among your recorded recipes"
+                note = "no enchant for this slot among your recorded recipes -- train higher Enchanting or ask an Enchanter"
             end
             y = L:DataRow(content, y, { label = (SLOT_NAME[slot] or tostring(slot)) .. " — not enchanted",
-                value = (known and #known > 0) and "you can enchant this" or "", note = note,
+                value = (known and #known > 0) and "you can enchant this" or "Ask Enchanter / train", note = note,
                 status = (known and #known > 0) and "warn" or "dim" })
         end
     end
 
     -- Craftable upgrades: every recipe product through the shared verdict.
-    -- The same window can be recorded twice, once before the client names the
-    -- profession and once as Tailoring. Those used to list each item twice.
     local ctx = JudgeContext()
     local craft = M.CraftRows(recipes, function(link)
         return EvaluateLink(link, ctx)
@@ -1378,8 +1639,12 @@ RenderEnchants = function(content, y)
         return not anyPos and tostring(diff):find("%-%d") ~= nil
     end
     local shown = {}
+    local betterCount = 0
     for _, c in ipairs(craft) do
-        if not NetNegative(c.v.diff) then shown[#shown + 1] = c end
+        if not NetNegative(c.v.diff) then
+            shown[#shown + 1] = c
+            if c.v.verdict == "better" then betterCount = betterCount + 1 end
+        end
     end
     table.sort(shown, function(a, b)
         if (a.v.verdict == "better") ~= (b.v.verdict == "better") then return a.v.verdict == "better" end
@@ -1401,26 +1666,159 @@ RenderEnchants = function(content, y)
         })
     end
 
-    -- What has not been read yet, by name, from the professions you have.
+    -- When current professions cannot craft a clear upgrade at current level,
+    -- surface where to look next and link directly to Professions & Reputation.
+    if betterCount == 0 then
+        local craftMsg = (#shown > 0)
+            and ("Only sidegrades in your recorded recipes at Lv " .. tostring(playerLvl) .. ".")
+            or ("No craftable gear upgrades found in your recorded professions at Lv " .. tostring(playerLvl) .. ".")
+        y = L:DataRow(content, y, {
+            label = "Upgrade Sourcing (Next Step)",
+            value = "Beyond current recipes",
+            note = craftMsg .. " Train higher recipes on Professions, check Dungeon/Rare quests, Faction Quartermasters, or Auction House / Trade crafters.",
+            status = "neutral",
+        })
+        local repSources = M.GetFactionUpgradeSources(playerSide, 2)
+        for _, src in ipairs(repSources) do
+            y = L:DataRow(content, y, {
+                label = "Faction: " .. src.name,
+                value = src.activity,
+                note = "Quartermaster: " .. src.quartermaster
+                    .. (src.friendly and (" · Friendly: " .. src.friendly) or ""),
+                status = "neutral",
+            })
+        end
+    end
+
+    if L.ButtonRow then
+        local navBtns = {}
+        navBtns[#navBtns + 1] = {
+            label = "Open Professions",
+            onClick = function()
+                if TA.UI and TA.UI.SetTab then TA.UI:SetTab("professions") end
+            end,
+        }
+        navBtns[#navBtns + 1] = {
+            label = "Open Reputation",
+            onClick = function()
+                if TA.UI and TA.UI.SetTab then TA.UI:SetTab("reputations") end
+            end,
+        }
+        y = L:ButtonRow(content, y, navBtns)
+    end
+
+    -- What crafting windows have not been opened yet (skip gathering professions).
     local unread = {}
-    local p1, p2, _, fishing, cooking = Try(GetProfessions)
-    for _, idx in ipairs({ p1, p2, cooking, fishing }) do
+    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+    local pSlots = { p1, p2, p3, p4, p5, p6 }
+    for i = 1, 6 do
+        local idx = pSlots[i]
         local name = idx and Try(GetProfessionInfo, idx)
-        if name and not recipes[name] and name ~= "Fishing" then unread[#unread + 1] = name end
+        if name and not recipes[name] and not GATHERING_PROFS[name] then
+            unread[#unread + 1] = name
+        end
     end
     local footer = {}
     if #unread > 0 then
         footer[#footer + 1] = "Open your " .. table.concat(unread, ", ")
-            .. " window once so ToonAge can read your recipes."
+            .. " window once so ToonAge can scan your recipes."
     end
     local oldest
     for _, rec in pairs(recipes) do if rec.at and (not oldest or rec.at < oldest) then oldest = rec.at end end
     if oldest then
-        footer[#footer + 1] = "Material counts are from when each window was last open (oldest " .. Ago(oldest)
-            .. "). Enchants other players can make are not listed: only your own recipes are known."
+        footer[#footer + 1] = "Material counts are from when each crafting window was last open (oldest " .. Ago(oldest) .. ")."
     end
     if #footer > 0 then
         y = L:Paragraph(content, y, table.concat(footer, " "), { color = L.C_DIM })
+    end
+
+    -- Forever Rare Gear Quests (sourced from Data/Forever/RareGearQuests.lua).
+    local classToken, specName = PlayerClassAndSpec()
+    local rareQuests = M.GetRareGearQuests(playerLvl, playerSide, classToken)
+    if #rareQuests > 0 then
+        if L.Spacer then y = L:Spacer(y, 6) end
+        y = L:SectionHeader(content, y, "Rare Gear Quests (Forever)",
+            "Notable dungeon, rare-drop & chain upgrades for your level, faction, and class.")
+        local cap = math.min(#rareQuests, 8)
+        for i = 1, cap do
+            local q = rareQuests[i]
+            local qual = q.quality or (q.verified and "Rare" or "Unverified")
+            local badge = (q.slot and (q.slot .. " · " .. qual)) or qual
+            local st = (q.verified == true) and "good"
+                or (qual == "Disputed" and "warn" or "neutral")
+            local where = (q.zone and q.giver) and (q.zone .. " · " .. q.giver)
+                or (q.zone or q.giver or "")
+            local note = (q.reward and (q.reward .. " · ") or "")
+                .. (q.howToStart or where)
+            y = L:DataRow(content, y, {
+                label = q.name,
+                value = badge,
+                note = note,
+                status = st,
+            })
+        end
+    end
+
+    -- Forever Enchant Guide (sourced per-role reference + how/where to obtain).
+    local guide = M.GetEnchantGuide(classToken, specName)
+    if guide and guide.role then
+        local sub = (playerLvl < 60)
+            and ("Endgame (Lv 60) reference for " .. guide.role.label .. " · Save gold while leveling · Ask Enchanter / AH")
+            or ("Sourced Forever reference for " .. guide.role.label .. " · Craft, Guild/Trade Enchanter, or AH mats")
+        if L.Spacer then y = L:Spacer(y, 6) end
+        y = L:SectionHeader(content, y, "Forever Enchant Guide (" .. guide.role.label .. ")", sub)
+        if guide.meta and guide.meta.summary then
+            y = L:Paragraph(content, y, guide.meta.summary, { color = L.C_DIM })
+        end
+        for _, row in ipairs(guide.role.slots or {}) do
+            local link = Try(GetInventoryItemLink, "player", row.slotID)
+            local skipOffhand = (row.requireHoldable and link and not hasHoldable)
+                or (row.requireShield and link and not hasShield)
+            if not skipOffhand then
+                local status, badge
+                local knownSlot = bySlot[row.slotID]
+                local how = ""
+                if not link then
+                    status, badge = "dim", "Empty slot"
+                elseif (EnchantID(link) or 0) > 0 then
+                    status, badge = "good", "Enchanted"
+                else
+                    status, badge = "warn", "Needs enchant"
+                    if knownSlot and #knownSlot > 0 then
+                        how = " · You can craft (" .. knownSlot[1].name:gsub("^Enchant [^-]+%- ", "") .. ")"
+                    else
+                        how = " · Ask Enchanter / AH mats"
+                    end
+                end
+                local label = row.foreverNew and (row.slot .. " [New]") or row.slot
+                y = L:DataRow(content, y, {
+                    label = label,
+                    value = badge,
+                    note = row.enchant .. how,
+                    status = status,
+                })
+            end
+        end
+        if guide.perks then
+            local ringPerk = guide.perks.enchanterRings
+            if ringPerk then
+                y = L:DataRow(content, y, {
+                    label = ringPerk.label .. " [New]",
+                    value = hasEnchanting and "Available" or "Enchanting only",
+                    note = ringPerk.note,
+                    status = hasEnchanting and "good" or "dim",
+                })
+            end
+            local relicPerk = guide.perks.classRelics
+            if relicPerk and (classToken == "PALADIN" or classToken == "SHAMAN" or classToken == "DRUID") then
+                y = L:DataRow(content, y, {
+                    label = relicPerk.label .. " [New]",
+                    value = "Class slot",
+                    note = relicPerk.note,
+                    status = "neutral",
+                })
+            end
+        end
     end
     return y
 end
@@ -1448,34 +1846,167 @@ local function MerchantLink(index)
     return Try(_G.GetMerchantItemLink, index)
 end
 
---- Price in copper for a gold-priced item, or nil (unknown, or paid in
---- tokens/honor -- then affordability isn't judged).
-local function MerchantPrice(index)
+--- Merchant slot metadata: { price = copper|nil, isUsable = bool|nil }.
+local function MerchantMeta(index)
     if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
         local info = Try(C_MerchantFrame.GetItemInfo, index)
         if type(info) == "table" then
-            if info.hasExtendedCost then return nil end
-            return tonumber(info.price)
+            local price = (not info.hasExtendedCost) and tonumber(info.price) or nil
+            local usable = (info.isUsable ~= nil) and (info.isUsable == true) or nil
+            return { price = price, isUsable = usable }
         end
     end
     local r = { Try(_G.GetMerchantItemInfo, index) }
     -- name, texture, price, quantity, numAvailable, isPurchasable, isUsable, extendedCost
     if r[1] == nil then return nil end
-    if r[8] then return nil end
-    return tonumber(r[3])
+    local price = (not r[8]) and tonumber(r[3]) or nil
+    local usable = (r[7] ~= nil) and (r[7] == true or r[7] == 1) or nil
+    return { price = price, isUsable = usable }
+end
+
+--- True when the item's tooltip carries Blizzard's "Already known" line
+--- (recipes, patterns, schematics, formulas, books, scrolls, mounts, pets).
+local function IsKnownItem(link, linesOverride)
+    local knownStr = string.lower(tostring(_G.ITEM_SPELL_KNOWN or "Already known"))
+    if type(linesOverride) == "table" then
+        for _, line in ipairs(linesOverride) do
+            if type(line) == "string" then
+                local clean = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+                if string.lower(clean) == knownStr then return true end
+            end
+        end
+        return false
+    end
+    if type(link) ~= "string" or link == "" then return false end
+    if C_TooltipInfo and type(C_TooltipInfo.GetHyperlink) == "function" then
+        local tip = Try(C_TooltipInfo.GetHyperlink, link)
+        if type(tip) == "table" and type(tip.lines) == "table" then
+            for _, ln in ipairs(tip.lines) do
+                if type(ln) == "table" and type(ln.leftText) == "string"
+                    and not (issecretvalue and issecretvalue(ln.leftText)) then
+                    local clean = ln.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+                    if string.lower(clean) == knownStr then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+--- Classify a merchant item into one of:
+---   "known"    — already learned recipe / pattern / book / scroll / mount
+---   "unusable" — armor/weapon/class item this character cannot wear or use
+---   "upgrade"  — strictly better equippable item you can wear
+---   "trade"    — equippable trade-off (non-downgrade)
+---   "normal"   — standard consumable, reagent, or wearable downgrade
+function M.ClassifyVendorItem(index, link, ctx, money, metaOverride, linesOverride)
+    if type(link) ~= "string" or link == "" then return { kind = "normal" } end
+    if IsKnownItem(link, linesOverride) then
+        return { kind = "known", reason = "already known" }
+    end
+
+    local meta = metaOverride
+    if meta == nil and type(index) == "number" then
+        meta = MerchantMeta(index)
+    end
+    local info = FullInfo(link)
+    local isEquippable = info and info.equipLoc and EQUIP_SLOTS[info.equipLoc] ~= nil
+
+    if isEquippable and ctx then
+        local hasSkills = type(ctx.skills) == "table" and next(ctx.skills) ~= nil
+        local canEq, why = CanEquip(info, ctx.level, ctx.skills)
+        if not canEq then
+            -- Grey out level-locked gear always, and unwearable armor/weapons
+            -- when skill lines were actually loaded. Leave lighter-but-wearable
+            -- armor (e.g. Cloth on a healer) visible.
+            if (type(why) == "string" and why:find("^requires level"))
+                or (hasSkills and (why == "armour type you cannot wear" or why == "untrained weapon type")) then
+                return { kind = "unusable", reason = why }
+            end
+        end
+        if meta and meta.isUsable == false then
+            return { kind = "unusable", reason = "cannot use" }
+        end
+
+        local r = EvaluateLink(link, ctx)
+        if r and r.verdict == "unchecked" then r = nil end
+        if not r and canEq and TA.GearAdvice and type(TA.GearAdvice.IsUpgrade) == "function" then
+            local okU, isUp = pcall(TA.GearAdvice.IsUpgrade, TA.GearAdvice, link)
+            if okU and isUp == true then
+                local slotList = SlotsFor(info.equipLoc, ctx.equipped, ctx.dualWield)
+                local slotID = slotList and slotList[1]
+                local cur = slotID and ctx.equipped and ctx.equipped[slotID]
+                r = {
+                    slot = (slotID and SLOT_NAME[slotID]) or tostring(info.equipLoc),
+                    name = info.name, quality = info.quality, ilvl = info.ilvl or 0,
+                    curName = cur and cur.info and cur.info.name,
+                    verdict = "better",
+                }
+            end
+        end
+        if r then
+            local price = meta and meta.price or nil
+            r.short = (price and money and price > money) and (price - money) or nil
+            return { kind = (r.verdict == "better") and "upgrade" or "trade", verdict = r }
+        end
+        return { kind = "normal" }
+    end
+
+    if meta and meta.isUsable == false then
+        return { kind = "unusable", reason = "cannot use" }
+    end
+    return { kind = "normal" }
+end
+
+local function EnsureGlow(btn)
+    if btn._taGlow then return btn._taGlow end
+    local g = CreateFrame("Frame", nil, btn)
+    g:SetPoint("TOPLEFT", btn, "TOPLEFT", -2, 2)
+    g:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 2, -2)
+    g:SetFrameLevel((btn:GetFrameLevel() or 1) + 4)
+    local edges = {}
+    local top = g:CreateTexture(nil, "OVERLAY")
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(2)
+    edges[1] = top
+    local bot = g:CreateTexture(nil, "OVERLAY")
+    bot:SetPoint("BOTTOMLEFT"); bot:SetPoint("BOTTOMRIGHT"); bot:SetHeight(2)
+    edges[2] = bot
+    local left = g:CreateTexture(nil, "OVERLAY")
+    left:SetPoint("TOPLEFT"); left:SetPoint("BOTTOMLEFT"); left:SetWidth(2)
+    edges[3] = left
+    local right = g:CreateTexture(nil, "OVERLAY")
+    right:SetPoint("TOPRIGHT"); right:SetPoint("BOTTOMRIGHT"); right:SetWidth(2)
+    edges[4] = right
+    g._edges = edges
+    g:Hide()
+    btn._taGlow = g
+    return g
+end
+
+local function SetGlow(btn, r, gCol, bCol, aCol)
+    local glow = btn._taGlow
+    if r then
+        glow = glow or EnsureGlow(btn)
+        for _, edge in ipairs(glow._edges or {}) do
+            if edge.SetColorTexture then edge:SetColorTexture(r, gCol, bCol, aCol or 0.95) end
+        end
+        glow:Show()
+    elseif glow then
+        glow:Hide()
+    end
 end
 
 local function Badge(btn)
     if btn._taBadge then return btn._taBadge end
     local f = CreateFrame("Frame", nil, btn)
-    f:SetSize(22, 12)
+    f:SetSize(24, 12)
     f:SetPoint("TOPLEFT", btn, "TOPLEFT", -2, 2)
-    f:SetFrameLevel((btn:GetFrameLevel() or 1) + 5)
+    f:SetFrameLevel((btn:GetFrameLevel() or 1) + 6)
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints()
-    f.bg:SetColorTexture(0, 0, 0, 0.75)
+    f.bg:SetColorTexture(0.04, 0.06, 0.09, 0.88)
     f.text = f:CreateFontString(nil, "OVERLAY")
-    f.text:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    f.text:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
     f.text:SetPoint("CENTER")
     f:Hide()
     btn._taBadge = f
@@ -1491,8 +2022,12 @@ local function Badge(btn)
             nameFS:SetText(U.MarkItemName(nameFS:GetText() or "",
                 (r.verdict == "better") and "upgrade" or "sidegrade", true))
         end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(head .. "  (" .. r.slot .. (r.curName and (", vs " .. r.curName) or ", empty slot") .. ")")
+        local ga = TA.GearAdvice
+        local adviceTooltipOn = ga and ga.TooltipsOn and ga:TooltipsOn()
+        if not adviceTooltipOn then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(head .. "  (" .. r.slot .. (r.curName and (", vs " .. r.curName) or ", empty slot") .. ")")
+        end
         if r.diff then GameTooltip:AddLine(r.diff, 0.85, 0.85, 0.85, true) end
         if r.short then
             GameTooltip:AddLine("Not affordable yet: " .. (Try(GetMoneyString, r.short) or (r.short .. "c"))
@@ -1501,6 +2036,47 @@ local function Badge(btn)
         GameTooltip:Show()
     end)
     return f
+end
+
+local function VendorSlotVisual(i, btn, state)
+    local row = _G["MerchantItem" .. i]
+    local icon = (btn and btn.icon) or _G["MerchantItem" .. i .. "ItemButtonIconTexture"]
+    if state == "known" then
+        if row and row.SetAlpha then row:SetAlpha(0.38) end
+        if icon and icon.SetDesaturated then icon:SetDesaturated(true) end
+        SetGlow(btn, nil)
+        local b = Badge(btn)
+        b:SetSize(38, 12)
+        b.text:SetText("|cFFB0BAC9KNOWN|r")
+        b:Show()
+    elseif state == "unusable" then
+        if row and row.SetAlpha then row:SetAlpha(0.35) end
+        if icon and icon.SetDesaturated then icon:SetDesaturated(true) end
+        SetGlow(btn, nil)
+        local b = Badge(btn)
+        b:Hide()
+    elseif state == "upgrade" then
+        if row and row.SetAlpha then row:SetAlpha(1.0) end
+        if icon and icon.SetDesaturated then icon:SetDesaturated(false) end
+        SetGlow(btn, 0.29, 0.88, 0.48, 0.95)
+        local b = Badge(btn)
+        b:SetSize(22, 12)
+        b.text:SetText("|cFF4AE07AUP|r")
+        b:Show()
+    elseif state == "trade" then
+        if row and row.SetAlpha then row:SetAlpha(1.0) end
+        if icon and icon.SetDesaturated then icon:SetDesaturated(false) end
+        SetGlow(btn, 1.00, 0.65, 0.20, 0.85)
+        local b = Badge(btn)
+        b:SetSize(16, 12)
+        b.text:SetText("|cFFFFA633~|r")
+        b:Show()
+    else
+        if row and row.SetAlpha then row:SetAlpha(1.0) end
+        if icon and icon.SetDesaturated then icon:SetDesaturated(false) end
+        SetGlow(btn, nil)
+        if btn and btn._taBadge then btn._taBadge:Hide() end
+    end
 end
 
 local function MerchantNote()
@@ -1515,8 +2091,18 @@ local function MerchantNote()
     return mf._taNote
 end
 
+local function VendorHighlightsOn()
+    return not (TA.db and TA.db.vendorHighlights == false)
+end
+
+local HideVendorFlags
+
 function M:FlagVendor()
     vendorPending = false
+    if not VendorHighlightsOn() then
+        if HideVendorFlags then HideVendorFlags() end
+        return
+    end
     local mf = _G.MerchantFrame
     -- Only the buyback tab (2) is excluded. MEASURED on Forever 70205: the buy
     -- view does not report selectedTab == 1, so "== 1" skipped every vendor.
@@ -1527,32 +2113,24 @@ function M:FlagVendor()
     -- Counts for the window line AND for vendorProbe, so a silent vendor can
     -- be told apart: no buttons (frame names differ -> code fix) vs. links not
     -- read vs. scanned and nothing qualified (working as intended).
-    local c = { buttons = 0, links = 0, better = 0, trade = 0, short = 0, none = 0 }
+    local c = { buttons = 0, links = 0, better = 0, trade = 0, short = 0, known = 0, unusable = 0, none = 0 }
     for i = 1, MERCHANT_PER_PAGE do
         local btn = _G["MerchantItem" .. i .. "ItemButton"]
         if btn then
             c.buttons = c.buttons + 1
-            local r
+            local res = { kind = "normal" }
             if ctx then
                 local index = (page - 1) * MERCHANT_PER_PAGE + i
                 local link = MerchantLink(index)
                 if link then
                     c.links = c.links + 1
-                    r = EvaluateLink(link, ctx)
-                    if r and r.verdict == "unchecked" then r = nil end
-                    if r then
-                        local price = MerchantPrice(index)
-                        r.short = (price and money and price > money) and (price - money) or nil
-                    else
-                        c.none = c.none + 1
-                    end
+                    res = M.ClassifyVendorItem(index, link, ctx, money)
+                    if res.kind == "normal" then c.none = c.none + 1 end
                 end
             end
+            local r = res.verdict
             btn._taVerdict = r
-            -- The badge frame only exists so its OnEnter hook can run. The
-            -- mark itself is 4px after the item name, not in the corner.
-            local b = Badge(btn)
-            b:Hide()
+            VendorSlotVisual(i, btn, onBuyTab and res.kind or "normal")
             local nameFS = _G["MerchantItem" .. i .. "Name"]
             if nameFS and nameFS.GetText and nameFS.SetText then
                 local plain = (nameFS:GetText() or ""):gsub("|T.-|t", "")
@@ -1562,15 +2140,23 @@ function M:FlagVendor()
                 end
                 nameFS:SetText(plain .. mark)
             end
-            if r then
-                if r.verdict == "better" then c.better = c.better + 1 else c.trade = c.trade + 1 end
-                if r.short then c.short = c.short + 1 end
+            if res.kind == "upgrade" then
+                c.better = c.better + 1
+                if r and r.short then c.short = c.short + 1 end
+            elseif res.kind == "trade" then
+                c.trade = c.trade + 1
+                if r and r.short then c.short = c.short + 1 end
+            elseif res.kind == "known" then
+                c.known = c.known + 1
+            elseif res.kind == "unusable" then
+                c.unusable = c.unusable + 1
             end
         end
     end
     local note = MerchantNote()
     if note then
-        if c.better + c.trade > 0 then
+        local dimmed = c.known + c.unusable
+        if c.better + c.trade + dimmed > 0 then
             local parts = {}
             if c.better > 0 then
                 parts[#parts + 1] = string.format("|cFF4AE07A%d upgrade%s|r", c.better, c.better == 1 and "" or "s")
@@ -1578,9 +2164,11 @@ function M:FlagVendor()
             if c.trade > 0 then
                 parts[#parts + 1] = string.format("|cFFFFA633%d trade-off%s|r", c.trade, c.trade == 1 and "" or "s")
             end
+            if dimmed > 0 then
+                parts[#parts + 1] = string.format("|cFF9EA8B8%d dimmed|r", dimmed)
+            end
             local tail = (c.short > 0) and string.format(" (%d not affordable yet)", c.short) or ""
-            note:SetText("|cFFFFD100ToonAge|r: " .. table.concat(parts, ", ") .. tail
-                .. " on this page -- hover for the difference")
+            note:SetText("|cFFFFD100ToonAge|r: " .. table.concat(parts, ", ") .. tail)
             note:Show()
         else
             note:Hide()
@@ -1591,12 +2179,12 @@ function M:FlagVendor()
         if not onBuyTab then why = "not on the buy tab"
         elseif c.buttons == 0 then why = "NO merchant buttons found -- frame names differ on this client (code fix)"
         elseif c.links == 0 then why = "buttons found but no item links read -- link API differs (code fix)"
-        elseif c.better + c.trade == 0 then why = "working: scanned, nothing qualified"
+        elseif c.better + c.trade + c.known + c.unusable == 0 then why = "working: scanned, nothing qualified"
         else why = "working: flagged items" end
-        TA.db.vendorProbe = string.format("%s | %s | tab=%s page=%s buttons=%d links=%d better=%d trade=%d "
+        TA.db.vendorProbe = string.format("%s | %s | tab=%s page=%s buttons=%d links=%d better=%d trade=%d known=%d unusable=%d "
             .. "notAffordable=%d notOffered=%d | C_MerchantFrame.GetItemLink=%s GetMerchantItemLink=%s price=%s",
             date and date("%Y-%m-%d %H:%M") or "?", why, tostring(mf and mf.selectedTab), tostring(mf and mf.page),
-            c.buttons, c.links, c.better, c.trade, c.short, c.none,
+            c.buttons, c.links, c.better, c.trade, c.known, c.unusable, c.short, c.none,
             tostring(C_MerchantFrame and C_MerchantFrame.GetItemLink ~= nil),
             tostring(_G.GetMerchantItemLink ~= nil),
             (C_MerchantFrame and C_MerchantFrame.GetItemInfo) and "C_MerchantFrame.GetItemInfo"
@@ -1610,12 +2198,12 @@ local function QueueVendor()
     C_Timer.After(0.1, function() pcall(M.FlagVendor, M) end)
 end
 
-local function HideVendorFlags()
+HideVendorFlags = function()
     for i = 1, MERCHANT_PER_PAGE do
         local btn = _G["MerchantItem" .. i .. "ItemButton"]
         if btn then
             btn._taVerdict = nil
-            if btn._taBadge then btn._taBadge:Hide() end
+            VendorSlotVisual(i, btn, "normal")
         end
         local nameFS = _G["MerchantItem" .. i .. "Name"]
         if nameFS and nameFS.GetText and nameFS.SetText then
@@ -1631,11 +2219,16 @@ function M:OnEvent(event)
         pcall(TA.GearAdvice.OnGearEvent, TA.GearAdvice, event)
     end
     if event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
-        -- Page turns and the buy/buyback tabs redraw through MerchantFrame_Update;
-        -- hooked once, after the fact, so Blizzard's own code runs untouched.
-        if not self._merchantHooked and type(_G.MerchantFrame_Update) == "function" then
+        -- Page turns and the buy/buyback tabs redraw through MerchantFrame_Update
+        -- / MerchantFrame_UpdateMerchantInfo; hooked once, after the fact.
+        if not self._merchantHooked then
             self._merchantHooked = true
-            hooksecurefunc("MerchantFrame_Update", QueueVendor)
+            if type(_G.MerchantFrame_Update) == "function" then
+                hooksecurefunc("MerchantFrame_Update", QueueVendor)
+            end
+            if type(_G.MerchantFrame_UpdateMerchantInfo) == "function" then
+                hooksecurefunc("MerchantFrame_UpdateMerchantInfo", QueueVendor)
+            end
         end
         QueueVendor()
         return

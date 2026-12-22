@@ -51,8 +51,9 @@ EXPECTED_INTERFACE = {
 
 # Flavors with no researched Data/<Flavor> yet: their TOC must list the shared
 # Core engine and ErrorLog only, so a client that matches one cannot load
-# another expansion's numbers.
-SCAFFOLD_TOCS = ("ToonAge_Vanilla.toc", "ToonAge_Cata.toc", "ToonAge_Wrath.toc")
+# another expansion's numbers. Classic Era (Vanilla/Hardcore/SoD) graduated to
+# a full Anniversary-style Lv 60 advisor.
+SCAFFOLD_TOCS = ("ToonAge_Cata.toc", "ToonAge_Wrath.toc")
 
 # Forever is past scaffold: it ships a Character readout (no scoring, no
 # advice), so it gets its own expectation rather than the core-only one.
@@ -87,6 +88,7 @@ FOREVER_MODULES = [
     "Modules/Automation/RestOptimizer.lua",
     "Modules/Automation/DeathRecovery.lua",
     "Modules/Farming/GatherTracker.lua",
+    "Modules/Forever/Now.lua",
     "Modules/Forever/Character.lua",
     "Modules/Forever/Gear.lua",
     # Gear Stage 1: the per-spec priority table. Not a tab.
@@ -95,7 +97,10 @@ FOREVER_MODULES = [
     "Modules/Forever/GearAdvice.lua",
     "Modules/Forever/MageGuidance.lua",
     "Modules/Forever/MageSuggest.lua",
+    "Modules/Forever/SpellPlaybook.lua",
+    "Modules/Forever/TalentIntel.lua",
     "Modules/Forever/Talents.lua",
+    "Modules/Forever/Legacy.lua",
     "Modules/Forever/Rotation.lua",
     "Modules/Forever/Pets.lua",
     "Modules/Forever/PvP.lua",
@@ -107,18 +112,22 @@ FOREVER_MODULES = [
     # world-refresh notice (both tab-less), plus the flavor-neutral self-test.
     "Modules/Forever/SessionCheck.lua",
     "Modules/Forever/Journey.lua",
+    "Modules/Forever/LootWatch.lua",
     "Modules/Forever/WorldRefresh.lua",
     # Shared profession cards. The skill list is Data/Forever/ProfessionSkills.lua
     # and stays unverified until an in-game probe confirms it.
     "Modules/Character/ProfessionSkills.lua",
     "Modules/Character/ProfessionBoard.lua",
-    "Modules/Character/ProfessionBatch.lua",
+    "Modules/Character/BagTriage.lua",
     "Modules/Progression/FactionTracker.lua",
+    "Modules/Progression/CalendarEvents.lua",
+    "Modules/Forever/LevelingHelper.lua",
     # Manual pin. No guide module comes with these two.
     "Modules/Navigation/Arrow.lua",
     "Modules/Navigation/MapPins.xml",
     "Modules/Navigation/MapPins.lua",
     "Modules/Forever/Pins.lua",
+    "Modules/Forever/DungeonPins.lua",
     "Modules/Infrastructure/TestHarness.lua",
 ]
 
@@ -251,39 +260,36 @@ def test_scaffold_tocs_are_core_only():
             check(f"{name} exists", False, True)
             continue
         files = listed_files(p)
-        # Classic Era ships the shared profession readout and nothing else.
-        # Cata and Wrath stay core-only.
-        if name == "ToonAge_Vanilla.toc":
-            check("vanilla: data is the profession list and the era rotation list",
-                  [f for f in files if f.startswith("Data/")],
-                  ["Data/Vanilla/ProfessionSkills.lua",
-                   "Data/Vanilla/RotationLists.lua"])
-            mods = [f for f in files if f.startswith("Modules/") and f != SELFTEST]
-            check("vanilla: ErrorLog, the profession readout, the rotation list and probes",
-                  sorted(mods),
-                  ["Modules/Character/ProfessionBoard.lua",
-                   "Modules/Character/ProfessionSkills.lua",
-                   "Modules/Infrastructure/AddonBridge.lua",
-                   "Modules/Infrastructure/ContextAction.lua",
-                   "Modules/Infrastructure/ErrorLog.lua",
-                   "Modules/Infrastructure/Harvester.lua",
-                   "Modules/Infrastructure/RotationBoard.lua",
-                   "Modules/Infrastructure/RotationLists.lua",
-                   "Modules/Progression/FactionTracker.lua"])
-            check("vanilla: includes Layout for the profession cards",
-                  any(f.endswith("Core/Layout.lua") for f in files), True)
-        else:
-            check(f"{name}: lists no Data/", [f for f in files if f.startswith("Data/")], [])
-            mods = [f for f in files if f.startswith("Modules/")]
-            check(f"{name}: ErrorLog plus the shared probe core (+ self-test)",
-                  [m for m in mods if m != SELFTEST],
-                  ["Modules/Infrastructure/ErrorLog.lua",
-                   "Modules/Infrastructure/Harvester.lua",
-                   "Modules/Infrastructure/AddonBridge.lua"])
+        # Cata and Wrath stay core-only scaffolds.
+        check(f"{name}: lists no Data/", [f for f in files if f.startswith("Data/")], [])
+        mods = [f for f in files if f.startswith("Modules/")]
+        check(f"{name}: ErrorLog plus the shared probe core (+ self-test)",
+              [m for m in mods if m != SELFTEST],
+              ["Modules/Infrastructure/ErrorLog.lua",
+               "Modules/Infrastructure/Harvester.lua",
+               "Modules/Infrastructure/AddonBridge.lua"])
         check(f"{name}: includes Core/Environment",
               any(f.endswith("Core/Environment.lua") for f in files), True)
         check(f"{name}: includes Core/Profile",
               any(f.endswith("Core/Profile.lua") for f in files), True)
+
+    # Classic Era / Hardcore / Season of Discovery graduated to a full Lv 60 advisor:
+    # must ship Data/Vanilla/* & Modules/Vanilla/* and zero Data/Retail/ or Data/TBC/.
+    vp = ROOT / "ToonAge_Vanilla.toc"
+    vfiles = listed_files(vp)
+    check("vanilla: excludes Data/Retail/", [f for f in vfiles if f.startswith("Data/Retail/")], [])
+    check("vanilla: excludes Data/TBC/", [f for f in vfiles if f.startswith("Data/TBC/")], [])
+    check("vanilla: ships Lv 60 VanillaStats & ApiManifest",
+          "Data/Vanilla/VanillaStats.lua" in vfiles and "Data/Vanilla/ApiManifest.lua" in vfiles, True)
+    check("vanilla: ships Anniversary-style Character/StatCaps/Gear/WeaponSkill/RaceAdvisor + Settings",
+          all(f in vfiles for f in (
+              "Modules/Vanilla/Character.lua",
+              "Modules/Vanilla/StatCaps.lua",
+              "Modules/Vanilla/Gear.lua",
+              "Modules/Vanilla/WeaponSkill.lua",
+              "Modules/Vanilla/RaceAdvisor.lua",
+              "Modules/Infrastructure/Settings.lua",
+          )), True)
 
 
 def test_retail_tocs_ship_no_forever_modules():
@@ -412,17 +418,84 @@ def test_forever_toc_carries_no_retail_content():
             # the entry check has to ignore that prefix.
             bad = re.search(r"(?<![A-Za-z])verified\s*=\s*true", text)
             return "unverified = true" in text and not bad
-        # Reagent restock. The only item id allowed is Light Feather, and it
-        # has to cite the Forever item page. Other rows stay UNKNOWN.
+        # Reagent restock: every itemID must cite its matching Icy Veins Forever item page.
         if f == "Data/Forever/Reagents.lua":
             try:
                 text = (ROOT / f).read_text(encoding="utf-8")
             except OSError:
                 return False
             ids = re.findall(r"itemID\s*=\s*(\d+)", text)
-            return (ids == ["17056"]
-                    and "https://db.icy-veins.com/wow-forever/items/17056" in text
-                    and 'status = "UNKNOWN"' in text)
+            if not ids:
+                return False
+            return all(f"https://db.icy-veins.com/wow-forever/items/{i}" in text for i in ids)
+        # Sourced Forever Enchanting reference: must cite Forever guide URLs.
+        if f == "Data/Forever/Enchants.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("icy-veins.com/wow-forever/" in text
+                    and "wowhead.com/forever/" in text
+                    and "noGems = true" in text)
+        # Sourced Forever Faction Rewards reference: must cite Forever guide URLs.
+        if f == "Data/Forever/FactionRewards.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("icy-veins.com/wow-forever/" in text
+                    and "wowhead.com/forever/" in text
+                    and "Darkspear Raiders" in text)
+        # Forever Rare Gear Quests schema: pure data table, zero fabricated quests.
+        if f == "Data/Forever/RareGearQuests.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverRareGearQuests" in text
+                    and "forever-rare-gear-quests-v1" in text)
+        # Forever Trainers & Mage Portals directory: pure data table.
+        if f == "Data/Forever/Trainers.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverTrainers" in text
+                    and "forever-trainers-v1" in text)
+        # Forever Dungeon Quests map pin directory: pure data table.
+        if f == "Data/Forever/DungeonQuests.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.DungeonQuests" in text
+                    and "forever-dungeon-quests-v1" in text)
+        # Forever 1-60 Leveling Routes: pure advisory data table citing public guides.
+        if f == "Data/Forever/LevelingRoutes.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverLevelingRoutes" in text
+                    and "forever-leveling-routes-v1" in text
+                    and "foreverdb.net/guide/leveling" in text
+                    and "metabot.gg/en/wow-forever/guides/leveling-route-1-60" in text)
+        # Forever Library Books / World Treasures directory: pure sourced data table.
+        if f == "Data/Forever/LibraryBooks.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverLibraryBooks" in text
+                    and "forever-library-books-v1" in text)
+        # Forever per-profession trainer / Expert book / Artisan quest pins: pure data table.
+        if f == "Data/Forever/ProfessionPins.lua":
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            return ("TA.Data.ForeverProfessionPins" in text
+                    and "forever-profession-pins-v1" in text)
         return False
     check("Forever: ships no game data beyond the manifest, the sourced coach, the sourced stat priorities, measured harvest data, the unverified profession list, the unverified rotation list and the sourced reagent list",
           [f for f in data if not allowed_data(f)], [])
