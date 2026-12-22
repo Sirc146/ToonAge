@@ -12,8 +12,8 @@
 | Development status (Merge-to-test) | Complete (Dev gate PASS on `score_rubric.py`) |
 | Automated tests | Pass (`106/106` suites incl. `test_blizzard_compliance.py` & `test_data_honesty.py`) |
 | Blizzard compliance | Pass (static policy/automation gate + live Forever `blocked=0 forbidden=0`) |
-| In-game tests (`/ta probe` + `/ta test`, per flavor) | Forever `71542`: **Pass** (`100 pass · 0 fail · 0 SpellRanks disagreements`) · Retail / TBC / Mists / Era: **Pending fresh post-Wave-7 pass** |
-| Player testing | Sole-tester live Forever alpha/beta pass (`Lv 4` & `Lv 28`) |
+| In-game tests (`/ta probe` + `/ta test`, per flavor) | Forever `71542`: **Pass** (`2026-12-22`, Lv 28 & Lv 8: `100 pass · 0 fail · 0 errors · 1,823/1,823 SpellRanks agree`, `Polestar` + `ForeverLevelingBiS` detected) · Retail / TBC / Mists / Era: **Pending fresh post-Wave-7 pass** |
+| Player testing | Sole-tester live Forever alpha/beta pass (`Lv 4`, `Lv 8`, `Lv 28`) |
 | Gate sign-offs | Gilder: Pending · Prism: Pending · Aegis: Pending · Owner direct word: Pending for `v2.0.0` |
 | CurseForge / Wago / WowUp verification | Not published (pre-release) |
 | Weighted quality score (Part 1 Overall) | `9.6 / 10.0` (automated) |
@@ -33,9 +33,9 @@
 | 3 | Unit testing | **Pass** | `106/106` `Tools/test_*.py` suites green |
 | 4 | Integration testing | **Pass** | `test_addon_bridge.py` (`19` rows incl. `gear_score`), `test_tab_frame_pools.py` |
 | 5 | Blizzard API testing | **Pass** | `test_enginegate.py`, `test_compat.py`, `test_blizzard_compliance.py` |
-| 6 | Functional testing | **Pass (Forever)** | Live Forever `71542` `/ta test` + `/ta probe` + `/ta route` + `Professions` |
+| 6 | Functional testing | **Pass (Forever)** | Live Forever `71542` (`2026-12-22`) `/ta test` + `/ta events` + `/ta route` + `Professions` |
 | 7 | UI testing | **Pass (Forever) / Pending (Retail `W8.3`)** | Forever `0.0` leaks; 7 legacy Retail tabs queued in `W8.3` |
-| 8 | Performance testing | **Pass (Forever)** | `0.0` frame leaks, `-33 KB` memory; `Gear`/`Rotation` caches added for `<16.6 ms` target |
+| 8 | Performance testing | **Pass (Forever)** | `0.0` frame leaks, `-38 KB` memory, `Gear` `5.2 ms` (`Lv 8`); `Rotation` `_catalogShipped` cache bug fixed (`Now`/`Spells` back to fast path) |
 | 9 | Compatibility testing | **Partial** | Forever `71542` live Dec 20; TBC/Era/Mists/Retail last live Dec 6 |
 | 10 | Regression testing | **Pass** | Full `106/106` suite rerun on every PR |
 | 11 | Alpha testing | **Pass** | `0` unresolved Critical/High defects on Forever |

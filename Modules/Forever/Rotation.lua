@@ -533,6 +533,7 @@ CatalogByName = function()
     end
     M._catalogCache, M._catalogSrc = out, (hasStore and harvest.catalog or nil)
     M._catalogTrainer, M._catalogStamp = trainer, stamp
+    M._catalogShipped = shipped
     return next(out) and out or nil
 end
 
@@ -885,9 +886,6 @@ end
 --- Fixed gold bar. The list sets the three slots. In combat the first slot
 --- is Assisted Combat when that spell id is not secret.
 function M:Init()
-    if event == "SPELLS_CHANGED" or event == "TRAINER_SHOW" then
-        M._catalogCache = nil
-    end
     SyncGuide()
     if self._bar or type(CreateFrame) ~= "function" or not UIParent then return end
     local bar = CreateFrame("Frame", "TAForeverRotationBar", UIParent, "BackdropTemplate")
@@ -1004,7 +1002,7 @@ function M:OnEvent(event, spellID)
     if event == "SPELL_DATA_LOAD_RESULT" then
         if not (spellID and M._loadAsked and M._loadAsked[spellID]) then return end
     end
-    if event == "SPELLS_CHANGED" or event == "TRAINER_SHOW" then
+    if event == "TRAINER_SHOW" then
         M._catalogCache = nil
     end
     SyncGuide()

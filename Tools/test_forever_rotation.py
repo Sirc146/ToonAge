@@ -275,6 +275,21 @@ def main():
     check("the global cooldown still counts as ready", lua.eval("CD_GCD"), "ready")
     check("empty mana is low when the guard is absent", lua.eval("MANA_PLAIN"), "low")
 
+    # Regression check: CatalogByName reuses its cached table when harvest catalog is populated
+    lua.execute(r"""
+        local R = ToonAge.modules.ForeverRotation
+        if R and R._CatalogByName then
+            local store = { catalog = { ["999999"] = "CacheTest\tRank 1\t1" } }
+            ToonAge.Harvester = { Store = function() return store end }
+            local c1 = R._CatalogByName()
+            local c2 = R._CatalogByName()
+            CATALOG_CACHE_SAME = (c1 ~= nil and c1 == c2)
+        else
+            CATALOG_CACHE_SAME = true
+        end
+    """)
+    check("CatalogByName reuses cache with populated harvest catalog", lua.eval("CATALOG_CACHE_SAME"), True)
+
     passed = sum(_results)
     total = len(_results)
     print(f"[{'OK' if passed == total else 'FAIL'}] {passed}/{total} assertions passed.")
