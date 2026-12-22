@@ -95,7 +95,24 @@ Full criteria, approval levels, 8 hard fails, 15-phase workflow, defect severity
 
 ---
 
-## 5. Roadmap to 10 / 10 (Working Queue)
+## 5. Roadmap to 10 / 10 (Rubric v3 Working Queue)
+
+Criterion-by-criterion path from **9.6 / 10.0** (automated) / **Conditional** release decision to **10.0 / 10.0** across all 3 approval levels (full record in [Docs/RELEASE_RECORD.md](RELEASE_RECORD.md)):
+
+| # | Criterion (Wt) | Now | Gap to 10.0 | Track / Next Action |
+|---:|---|---:|---|---|
+| 1 | Multi-Flavor Stability (15) | `9.0` | Fresh live `/ta test` on TBC, Era, Mists, Retail (Forever `71542` passed `100/0`) | **Track C (Owner Live)** |
+| 2 | API, Secrets & Compliance (10) | `10.0` | Static gate `test_blizzard_compliance.py` wired; re-check after any patch-day bump | Done (automated) |
+| 3 | Tests, Mutate-Red & CI (10) | `10.0` | `106/106` suites green incl. mutate-red compliance & data honesty proofs | Done (automated) |
+| 4 | Perf, Memory & Pooling (8) | `9.5` | Re-measure Forever `Gear` & `Spells` rebuild `<16.6 ms` after new link/catalog caches; migrate 7 Retail tabs (`W8.3`) | **Track A -> B** |
+| 5 | Data Honesty & Provenance (10) | `9.5` | `test_data_honesty.py` wired; verify Skyborne racials, Forever boss caps (`17%` hit), & Phase 1 Gear Engine | **Track B (Data)** |
+| 6 | Cross-Tab Cohesion & Deferral (8) | `9.5` | `AddonBridge:HasGearScorer()` added (`19` rows); wire tooltip `%` suppression into Phase 1 Gear Engine | **Track B (Gear Engine)** |
+| 7 | UX, Modern Azeroth & Access. (10) | `9.5` | Complete `W8.3` Retail `TA.Layout` migration + Gilder/Prism sign-off | **Track B -> C** |
+| 8 | SavedVariables & Migrations (6) | `10.0` | Schema v2 + downgrade guard + `ToonAge_Backups` active | Done (automated) |
+| 9 | Security, PII & Asset Licensing (8) | `10.0` | `check_pii_hygiene.py` `0` findings enforced in CI | Done (automated) |
+| 10 | Git Discipline & Approval (7) | `9.5` | Approve & merge PR `#110` + PR `#111` -> `test`, soak -> `main` on owner word | **Track C (Owner Gate)** |
+| 11 | Release & Packaging (5) | `9.0` | Verify live CurseForge (`1734520`), Wago (`56ndnjG9`), and WowUp Hub install/update on `v2.0.0` tag | **Track C (Distribution)** |
+| 12 | Docs & Living State (3) | `10.0` | [RELEASE_RECORD.md](RELEASE_RECORD.md) + [AUDIT_RUBRIC.md](AUDIT_RUBRIC.md) v3 + `MASTER_README.md` synced | Done |
 
 Check items off here as they complete so nothing is rebuilt twice.
 
