@@ -75,8 +75,13 @@ local QUALITY_HEX = {
 }
 
 --- name, itemLevel, quality, link for an item link/id, via C_Item then globals.
+local itemInfoCache, itemInfoCount = {}, 0
+local fullInfoCache, fullInfoCount = {}, 0
+
 local function ItemInfo(link)
     if not link then return nil end
+    local hit = itemInfoCache[link]
+    if hit then return hit[1], hit[2], hit[3] end
     -- C_Item.GetItemInfo is the modern form Forever exposes; the global is the
     -- fallback for any client that still answers it.
     local name, _, quality, ilvl
@@ -88,7 +93,15 @@ local function ItemInfo(link)
         local r = { Try(GetItemInfo, link) }
         name, quality, ilvl = r[1], r[3], r[4]
     end
-    return name, Num(ilvl), Num(quality)
+    local qNum, iNum = Num(quality), Num(ilvl)
+    if name then
+        if itemInfoCount >= 256 then
+            itemInfoCache, itemInfoCount = {}, 0
+        end
+        itemInfoCache[link] = { name, iNum, qNum }
+        itemInfoCount = itemInfoCount + 1
+    end
+    return name, iNum, qNum
 end
 
 --- Item stat table for a link, via C_Item.GetItemStats then the global.
@@ -238,14 +251,22 @@ for _, sl in ipairs(SLOTS) do SLOT_NAME[sl.id] = sl.name end
 --- Everything the gear check needs about one item.
 local function FullInfo(link)
     if not link then return nil end
+    local hit = fullInfoCache[link]
+    if hit then return hit end
     local r
     if C_Item and C_Item.GetItemInfo then r = { Try(C_Item.GetItemInfo, link) } end
     if not (r and r[1]) then r = { Try(GetItemInfo, link) } end
     if not r[1] then return nil end
-    return {
+    local entry = {
         name = r[1], quality = Num(r[3]), ilvl = Num(r[4]), minLevel = Num(r[5]),
         equipLoc = r[9], classID = Num(r[12]), subclassID = Num(r[13]),
     }
+    if fullInfoCount >= 256 then
+        fullInfoCache, fullInfoCount = {}, 0
+    end
+    fullInfoCache[link] = entry
+    fullInfoCount = fullInfoCount + 1
+    return entry
 end
 
 --- skillID -> { rank, max } for every skill line, via the Character module.

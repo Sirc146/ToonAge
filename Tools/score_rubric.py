@@ -186,15 +186,16 @@ def run_gates(quick=False):
         hard_fail = True
         evidence[1] = f"HARD FAIL: Lua parse failed on {', '.join(failed_tocs)}"
 
-    # 2. API Guards & Combat-Secret Safety
+    # 2. API Guards, Combat-Secret Safety & Blizzard Compliance
     ok_eg, _ = run_py("Tools/test_enginegate.py")
     ok_cp, _ = run_py("Tools/test_compat.py")
-    if ok_eg and ok_cp:
+    ok_bc, _ = run_py("Tools/test_blizzard_compliance.py")
+    if ok_eg and ok_cp and ok_bc:
         scores[2] = 10.0
-        evidence[2] = "test_enginegate + test_compat green"
+        evidence[2] = "test_enginegate + test_compat + test_blizzard_compliance green"
     else:
         scores[2] = 4.0
-        evidence[2] = f"enginegate={'OK' if ok_eg else 'FAIL'}, compat={'OK' if ok_cp else 'FAIL'}"
+        evidence[2] = f"enginegate={'OK' if ok_eg else 'FAIL'}, compat={'OK' if ok_cp else 'FAIL'}, compliance={'OK' if ok_bc else 'FAIL'}"
 
     # 3. Tests & CI
     suites = sorted((ROOT / "Tools").glob("test_*.py"))
@@ -204,6 +205,7 @@ def run_gates(quick=False):
             "test_forever_talent_intel.py", "test_phase4_inline_pins.py",
             "test_forever_spell_playbook.py", "test_forever_pvp.py",
             "test_harvest_capture.py", "test_rubric_tools.py",
+            "test_blizzard_compliance.py", "test_data_honesty.py",
         }
         suites = [s for s in suites if s.name in keep]
     suite_fails = []
@@ -233,9 +235,10 @@ def run_gates(quick=False):
     ok_pins, _ = run_py("Tools/test_forever_pins.py")
     ok_char, _ = run_py("Tools/test_forever_character.py")
     ok_rot, _ = run_py("Tools/test_rotation_lists.py")
-    if ok_pins and ok_char and ok_rot:
+    ok_dh, _ = run_py("Tools/test_data_honesty.py")
+    if ok_pins and ok_char and ok_rot and ok_dh:
         scores[5] = 9.5
-        evidence[5] = "source URLs + zero invented weights + rotation integrity green"
+        evidence[5] = "source URLs + zero invented weights + rotation integrity + test_data_honesty green"
     else:
         scores[5] = 5.0
         evidence[5] = "one or more data honesty suites failed"

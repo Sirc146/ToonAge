@@ -22,7 +22,8 @@ _results = []
 WANTED = [
     "blizzard", "elvui", "melloui", "bartender4", "dominos", "mellorest",
     "zygor", "mittenquest", "melloquest", "libdbicon", "tomtom", "craftbuddy",
-    "classcodex",
+    "classcodex", "polestar", "foreverlevelingbis", "pawn", "pawndynamic",
+    "glassgear", "gearsetimprover",
 ]
 
 
@@ -90,10 +91,16 @@ def snap(lua):
 def test_catalog_and_standalone():
     lua = fresh()
     g = snap(lua)
-    check("thirteen detection rows", int(g._n), 13)
-    ids = [g._ids[i] for i in range(1, 14)]
+    check("nineteen detection rows", int(g._n), 19)
+    ids = [g._ids[i] for i in range(1, 20)]
     check("detection order", ids, WANTED)
     check("standalone when nothing else is loaded", bool(g._standalone), True)
+    has_gs, _, _ = lua.eval("TA.AddonBridge:HasGearScorer()")
+    check("HasGearScorer false standalone", bool(has_gs), False)
+    lua.execute("C_AddOns = { IsAddOnLoaded = function(n) return n == 'Polestar' end }")
+    has_gs2, gs_lbl, gs_id = lua.eval("TA.AddonBridge:HasGearScorer()")
+    check("HasGearScorer detects Polestar", (bool(has_gs2), gs_lbl, gs_id), (True, "Polestar", "polestar"))
+    lua.execute("C_AddOns = nil")
     check("blizzard is not loaded without a frame host", bool(g._loaded["blizzard"]), False)
     check("zygor note is verified", g._notes["zygor"], "")
     check("blizzard note is verified", g._notes["blizzard"], "")

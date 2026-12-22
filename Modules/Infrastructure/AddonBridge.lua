@@ -116,6 +116,46 @@ B.CATALOG = {
         globals = { "ClassCodex" },
         unverifiedGlobals = { "ClassCodex" },
     },
+    {
+        id = "polestar", label = "Polestar", kind = "gear_score",
+        folders = { "Polestar" },
+        globals = { "Polestar" },
+        unverifiedGlobals = { "Polestar" },
+    },
+    {
+        id = "foreverlevelingbis", label = "ForeverLevelingBiS", kind = "gear_score",
+        folders = { "ForeverLevelingBiS" },
+        globals = { "ForeverLevelingBiS" },
+        unverifiedGlobals = { "ForeverLevelingBiS" },
+    },
+    {
+        id = "pawn", label = "Pawn", kind = "gear_score",
+        folders = { "Pawn" },
+        globals = { "Pawn" },
+        unverifiedFolders = { "Pawn" },
+        unverifiedGlobals = { "Pawn" },
+    },
+    {
+        id = "pawndynamic", label = "PawnDynamic", kind = "gear_score",
+        folders = { "PawnDynamic" },
+        globals = { "PawnDynamic" },
+        unverifiedFolders = { "PawnDynamic" },
+        unverifiedGlobals = { "PawnDynamic" },
+    },
+    {
+        id = "glassgear", label = "GlassGear", kind = "gear_score",
+        folders = { "GlassGear" },
+        globals = { "GlassGear" },
+        unverifiedFolders = { "GlassGear" },
+        unverifiedGlobals = { "GlassGear" },
+    },
+    {
+        id = "gearsetimprover", label = "GearSetImprover", kind = "gear_score",
+        folders = { "GearSetImprover" },
+        globals = { "GearSetImprover" },
+        unverifiedFolders = { "GearSetImprover" },
+        unverifiedGlobals = { "GearSetImprover" },
+    },
 }
 
 function B:Reskins()
@@ -247,6 +287,17 @@ function B:IsStandalone()
         if row.loaded and row.id ~= "blizzard" then return false end
     end
     return true
+end
+
+--- True when any external gear-scoring addon (kind == "gear_score") is loaded.
+--- Used by the Gear Evaluation Engine to suppress duplicate tooltip % lines.
+function B:HasGearScorer()
+    for _, row in ipairs(self:Detect()) do
+        if row.kind == "gear_score" and row.loaded then
+            return true, row.label, row.id
+        end
+    end
+    return false, nil, nil
 end
 
 function B:HostOwnsTooltip()

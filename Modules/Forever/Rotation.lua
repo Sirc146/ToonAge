@@ -432,7 +432,7 @@ CatalogByName = function()
                 local rows = {}
                 for i, r in ipairs(list) do
                     if type(r) == "table" and type(r.id) == "number" then
-                        rows[#rows + 1] = { id = r.id, learned = r.learned, n = i }
+                        rows[#rows + 1] = { id = r.id, learned = r.learned, n = tonumber(r.n) or i }
                         seen[r.id] = true
                     end
                 end
@@ -458,15 +458,26 @@ CatalogByName = function()
     local hasStore = type(store) == "table" and next(store) ~= nil
     local hasTrainer = type(trainer) == "table" and next(trainer) ~= nil
     if not hasStore and not hasTrainer then
-        local copy = CopyChains(ActiveChains())
-        return next(copy) and copy or nil
+        local shipped = ActiveChains()
+        if M._catalogCache and M._catalogSrc == nil and M._catalogTrainer == nil
+           and M._catalogShipped == shipped then
+            return M._catalogCache
+        end
+        local copy = CopyChains(shipped)
+        M._catalogCache = next(copy) and copy or nil
+        M._catalogSrc = nil
+        M._catalogTrainer = nil
+        M._catalogShipped = shipped
+        M._catalogStamp = 0
+        return M._catalogCache
     end
     -- Rows are added to the same trainer table on each visit, so identity
     -- alone would keep a stale cache: the row count is part of the stamp.
     local stamp = hasStore and 1 or 0
     if hasTrainer then for _ in pairs(trainer) do stamp = stamp + 2 end end
+    local shipped = ActiveChains()
     if M._catalogCache and M._catalogSrc == store and M._catalogTrainer == trainer
-       and M._catalogStamp == stamp then
+       and M._catalogShipped == shipped and M._catalogStamp == stamp then
         return M._catalogCache
     end
     local out, seenID = CopyChains(ActiveChains())
@@ -773,6 +784,8 @@ function M:Render(content, side)
     end
 
     local lines, readable = ReadSpellbook()
+    local catalog = readable and CatalogByName() or nil
+    local level = readable and tonumber(Try(UnitLevel, "player")) or nil
 
     local y = -8
     local guided = false
@@ -785,8 +798,6 @@ function M:Render(content, side)
 
     local SP = TA.SpellPlaybook
     if SP and type(SP.Render) == "function" and readable then
-        local catalog = CatalogByName()
-        local level = tonumber(Try(UnitLevel, "player"))
         local due = (catalog and level) and DueAndCoverage(lines, catalog, level) or {}
         y = SP.Render(content, y, L, lines, due, { level = level, canShowDraft = draftApplies })
         if draftApplies and SP.showResearchDraft then
@@ -825,8 +836,6 @@ function M:Render(content, side)
     if not readable then
         y = RenderUnreadable(content, y)
     else
-        local catalog = CatalogByName()
-        local level = tonumber(Try(UnitLevel, "player"))
         y = RenderTraining(content, y, lines, catalog, level)
         y = L:Divider(content, y)
         local check
@@ -876,6 +885,9 @@ end
 --- Fixed gold bar. The list sets the three slots. In combat the first slot
 --- is Assisted Combat when that spell id is not secret.
 function M:Init()
+    if event == "SPELLS_CHANGED" or event == "TRAINER_SHOW" then
+        M._catalogCache = nil
+    end
     SyncGuide()
     if self._bar or type(CreateFrame) ~= "function" or not UIParent then return end
     local bar = CreateFrame("Frame", "TAForeverRotationBar", UIParent, "BackdropTemplate")
@@ -991,6 +1003,9 @@ function M:OnEvent(event, spellID)
     -- and the old icon bar would come back beside the guide still on screen.
     if event == "SPELL_DATA_LOAD_RESULT" then
         if not (spellID and M._loadAsked and M._loadAsked[spellID]) then return end
+    end
+    if event == "SPELLS_CHANGED" or event == "TRAINER_SHOW" then
+        M._catalogCache = nil
     end
     SyncGuide()
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
