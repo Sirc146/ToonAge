@@ -62,7 +62,7 @@ function M:Render(content, side)
     local maxSkill = level * 5
     local y = -8
 
-    y = L:SectionHeader(content, y, "WEAPON SKILL",
+    y = L:SectionHeader(content, y, "Weapon Skill",
         string.format("Maximum at level %d is %d. Every point below that adds miss "
             .. "chance AND target dodge — it costs you twice.", level, maxSkill))
 
@@ -77,7 +77,7 @@ function M:Render(content, side)
     -- ── Equipped weapons first: this always works, with no side effects, even
     --    when the skill-list scan comes back empty.
     if eq and (eq.main or eq.off) then
-        y = L:SectionHeader(content, y, "IN YOUR HANDS")
+        y = L:SectionHeader(content, y, "In Your Hands")
 
         local function EquippedRow(yy, slotName, info, subType)
             if not info then return yy end
@@ -133,7 +133,7 @@ function M:Render(content, side)
         provenance[#provenance + 1] = "skill headers were expanded to read this list and put back as they were"
     end
 
-    y = L:SectionHeader(content, y, "ALL WEAPON SKILLS",
+    y = L:SectionHeader(content, y, "All Weapon Skills",
         #provenance > 0 and (table.concat(provenance, "; ")) or nil)
 
     local raceToken = U.GetPlayerRace()
@@ -184,7 +184,7 @@ function M:Render(content, side)
     -- ── Advice ────────────────────────────────────────────────────────
     y = L:Spacer(y, 6)
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "LEVELLING A WEAPON SKILL")
+    y = L:SectionHeader(content, y, "Leveling a Weapon Skill")
 
     y = L:Bullet(content, y,
         "Skill only ticks up when you land a hit on something that still gives you "
@@ -196,18 +196,22 @@ function M:Render(content, side)
         "A new weapon type starts at 1 and has to be levelled from scratch. Picking up "
         .. "an upgrade in a weapon class you have never used is a real, temporary DPS loss.")
     y = L:Bullet(content, y,
-        "Racial bonuses stack on top of the cap, so a Human with swords or an Orc with "
-        .. "axes reaches a lower effective hit requirement than anyone else can.")
+        "In TBC 2.4.3, racial weapon traits (Human Swords/Maces, Orc Axes) grant +5 Expertise "
+        .. "(-1.25% boss dodge) rather than raising weapon skill above the cap.")
 
     local m = TA.Data.RaceMechanics[raceToken]
-    if m and m.weaponSkill then
+    if m and (m.expertise or m.rangedCrit or m.weaponSkill) then
         y = L:Spacer(y, 4)
+        local map = m.expertise or m.rangedCrit or m.weaponSkill
         local names = {}
-        for skillName in pairs(m.weaponSkill) do names[#names + 1] = skillName end
+        for skillName in pairs(map) do names[#names + 1] = skillName end
         table.sort(names)
+        local effect = m.expertise and "grants +5 Expertise (-1.25% boss dodge)."
+            or (m.rangedCrit and "grants +1% ranged critical strike chance."
+                or "lowers the hit percentage you need to reach.")
         y = L:Paragraph(content, y, string.format(
-            "|cFF4AFF7AYour race favours:|r %s (%s). Using one of these lowers the hit "
-            .. "percentage you need to reach.", table.concat(names, ", "), m.source),
+            "|cFF4AFF7AYour race favours:|r %s (%s). Using one of these %s",
+            table.concat(names, ", "), m.source, effect),
             { color = L.C_SUCCESS })
     end
 

@@ -146,7 +146,7 @@ local function RenderContextPicker(content, y, activeKey)
     -- picker is shown greyed rather than hidden, so it is obvious WHY the caps
     -- moved when the mode was switched.
     if TA.db and TA.db.pvpMode then
-        y = L:SectionHeader(content, y, "TARGET — |cFFFF6E6EPVP|r",
+        y = L:SectionHeader(content, y, "Target — |cFFFF6E6EPvP|r",
             "Pinned to same-level: an enemy player is your level. There is no +3 target "
             .. "in an arena, so the raid figures do not apply here at all.")
         y = L:ButtonRow(content, y, {
@@ -155,22 +155,35 @@ local function RenderContextPicker(content, y, activeKey)
         return L:Spacer(y, 6)
     end
 
-    y = L:SectionHeader(content, y, "TARGET",
+    y = L:SectionHeader(content, y, "Target",
         "Every cap below is relative to what you are fighting. This is not a preference — "
         .. "the hit cap against a same-level mob and against a raid boss are different numbers.")
 
-    -- NOTE: the "3 * 6" gap and "/ 4" width below hardcode S.CONTEXTS (Core/TBCStats.lua)
-    -- having exactly 4 entries. Adding or removing a context there without updating this
-    -- math will overlap or gap the row of buttons instead of erroring.
     local w = L:Width(content)
-    local btnW = math.floor((w - 3 * 6) / 4)
-    local row = CreateFrame("Frame", nil, content)
+    local count = #S.CONTEXTS
+    local btnW = math.floor((w - math.max(count - 1, 0) * 6) / math.max(count, 1))
+    local row = L:Acquire("tbc_cap_ctx_row", content, function()
+        local r = CreateFrame("Frame", nil, content)
+        r._btns = {}
+        return r
+    end)
     row:SetSize(w, 24)
     row:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD, math.floor(y))
 
+    for idx, b in ipairs(row._btns) do b:Hide() end
     for i, ctx in ipairs(S.CONTEXTS) do
-        local btn = CreateFrame("Button", nil, row)
+        local btn = row._btns[i]
+        if not btn then
+            btn = CreateFrame("Button", nil, row)
+            local lbl = btn:CreateFontString(nil, "OVERLAY")
+            lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+            lbl:SetPoint("CENTER")
+            btn._lbl = lbl
+            row._btns[i] = btn
+        end
+        btn:Show()
         btn:SetSize(btnW, 22)
+        btn:ClearAllPoints()
         btn:SetPoint("TOPLEFT", row, "TOPLEFT", math.floor((i - 1) * (btnW + 6)), 0)
 
         local active = (ctx.key == activeKey)
@@ -182,9 +195,7 @@ local function RenderContextPicker(content, y, activeKey)
             end
         end
 
-        local lbl = btn:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-        lbl:SetPoint("CENTER")
+        local lbl = btn._lbl
         lbl:SetText(ctx.label)
         if active then
             lbl:SetTextColor(1, 0.82, 0, 1)
@@ -234,7 +245,7 @@ local function RenderResilience(content, y, res)
     if not res then return y end
 
     y = L:Spacer(y, 4)
-    y = L:SectionHeader(content, y, "RESILIENCE",
+    y = L:SectionHeader(content, y, "Resilience",
         "No cap and no breakpoint — pure mitigation, shown as what it currently "
         .. "buys you rather than as progress toward a number.")
 
@@ -283,7 +294,7 @@ function M:Render(content, side)
     end
 
     if data.noCaps then
-        y = L:SectionHeader(content, y, "NO OFFENSIVE CAPS APPLY",
+        y = L:SectionHeader(content, y, "No Offensive Caps Apply",
             "You are playing a healing role.")
         y = L:Paragraph(content, y,
             "Healing spells cannot miss, so spell hit is worth exactly nothing to you — "
@@ -377,8 +388,8 @@ function M:Render(content, side)
         if exp.capped then
             note = "Dodge is fully removed. Parry only matters if you are in front of the target."
         else
-            local rating, source = TA.TBCStats:PercentToRating("EXPERTISE",
-                (exp.cap - exp.current) * 0.25)
+            local perPoint, source = TA.TBCStats:GetExpertiseRatingPerPoint()
+            local rating = perPoint and ((exp.cap - exp.current) * perPoint) or nil
             if rating then
                 note = string.format("Need %d more expertise (%s%s rating)",
                     exp.needed, U.Rating(rating), source == "derived" and "" or " approx.")
@@ -464,7 +475,7 @@ function M:Render(content, side)
 
     -- ── Provenance ────────────────────────────────────────────────────
     y = L:Divider(content, y)
-    y = L:SectionHeader(content, y, "WHERE THESE NUMBERS COME FROM")
+    y = L:SectionHeader(content, y, "Where These Numbers Come From")
 
     y = L:Bullet(content, y, string.format("Weapon skill %d — %s.", data.weaponSkill, data.skillLabel),
         { color = data.skillMeasured and L.C_SECONDARY or L.C_WARNING })
@@ -623,9 +634,10 @@ M.SlashCommands = {
         local want = (args or ""):upper()
         if want == "AUTO" then want = "auto" end
         if valid[want] then
+            local prev = U.InferRole()
             TA.charDB.roleOverride = want
             TA:Printf(TA.LOG.OUTPUT, nil, "Role set to |cFFFFD100%s|r (was inferred as %s).",
-                want, U.InferRole())
+                want, prev)
             if TA.UI and TA.UI:IsVisible() then TA.UI:Refresh() end
         else
             TA:Printf(TA.LOG.OUTPUT, nil,

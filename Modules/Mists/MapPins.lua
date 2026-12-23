@@ -287,19 +287,11 @@ function MapPins:Init()
         end)
 
         -- Also hook OnShow for cases where Show() isn't called directly
-        if WorldMapFrame:GetScript("OnShow") then
-            WorldMapFrame:HookScript("OnShow", function()
-                C_Timer.After(0.1, function()
-                    MapPins:Refresh()
-                end)
+        WorldMapFrame:HookScript("OnShow", function()
+            C_Timer.After(0.1, function()
+                MapPins:Refresh()
             end)
-        else
-            WorldMapFrame:SetScript("OnShow", function()
-                C_Timer.After(0.1, function()
-                    MapPins:Refresh()
-                end)
-            end)
-        end
+        end)
 
         -- Hook OnHide to clean up
         WorldMapFrame:HookScript("OnHide", function()

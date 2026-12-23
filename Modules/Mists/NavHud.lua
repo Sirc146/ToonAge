@@ -279,11 +279,10 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
         if not step then break end
 
         repeat  -- continue wrapper
-            if not step.coord then break end
             if step.type == "text" then break end
             if step.noArrow then break end
 
-            -- Get effective coord via Arrow module or direct step coord
+            -- Get effective coord via Arrow module (resolves QuestPOI even when step.coord is nil)
             local coordMap, cx, cy = 0, 0, 0
             if Arrow and Arrow.GetEffectiveCoord then
                 coordMap, cx, cy = Arrow.GetEffectiveCoord(step)
@@ -304,7 +303,7 @@ function NavHud:UpdatePins(playerX, playerY, bearing, currentMap)
             local dy = cy - playerY
             local dist = math.sqrt(dx * dx + dy * dy)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
 
             local maxNorm = 0.15
             local normDist = math.min(dist / maxNorm, 1.0)

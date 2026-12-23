@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 120001
+## Interface: 120107, 120105, 120100, 120001
 ## Title: |cFFFFD100ToonAge|r
 ## Notes: All-in-one leveling, gear, rotation, and endgame companion.
 ## Author: Sirc
@@ -187,6 +187,7 @@ Modules\Character\Talents.lua
 Modules\Character\TalentsPvP.lua
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
+Modules\Character\BagTriage.lua
 Modules\Character\ProfessionGear.lua
 Modules\Character\ProfessionOverload.lua
 Modules\Character\Professions.lua
@@ -224,6 +225,7 @@ Modules\Progression\Weekly.lua
 Modules\Progression\WorldQuests.lua
 Modules\Progression\Delves.lua
 Modules\Progression\FactionTracker.lua
+Modules\Progression\CalendarEvents.lua
 Modules\Progression\DungeonGuide.lua
 Modules\Progression\DungeonTalents.lua
 Modules\Progression\AltTracker.lua

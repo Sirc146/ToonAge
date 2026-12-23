@@ -135,8 +135,10 @@ end
 --- @param objectiveIdx number|nil — specific objective index
 --- @return table|nil — { map, x, y, source } or nil
 function CR:Resolve(questID, step, objectiveIdx)
-    -- Check cache first
-    local cacheKey = tostring(questID or 0) .. ":" .. tostring(objectiveIdx or 0)
+    -- Include step type + text signature in cacheKey so pickup/objective/turnin
+    -- steps for the same quest (or nil questID steps) never collide.
+    local stepTag = step and (tostring(step.type or "") .. ":" .. tostring(step.text or ""):sub(1, 24)) or ""
+    local cacheKey = tostring(questID or 0) .. ":" .. tostring(objectiveIdx or 0) .. ":" .. stepTag
     local cached = self.cache[cacheKey]
     if cached and (GetTime() - cached.time) < CACHE_TTL then
         return cached

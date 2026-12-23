@@ -56,7 +56,7 @@ end
 
 local function GetGearSummary()
     local _, equipped = GetAverageItemLevel()
-    local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 80
+    local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 90
 
     -- Determine gear milestone
     local milestone = "Leveling"
@@ -64,16 +64,17 @@ local function GetGearSummary()
     local playerLvl = UnitLevel("player") or 1
 
     if playerLvl >= maxLevel then
-        if equipped >= 610 then
+        -- Midnight (12.x) post-squish item-level tiers (~240..334)
+        if equipped >= 310 then
             milestone = "Mythic Raid Ready"
             nextGoal  = "Push M+ keys and raid"
-        elseif equipped >= 590 then
+        elseif equipped >= 290 then
             milestone = "Heroic Raid Ready"
             nextGoal  = "Normal raid or M+ for upgrades"
-        elseif equipped >= 580 then
+        elseif equipped >= 270 then
             milestone = "M+ / Delves Ready"
             nextGoal  = "Run Delves Tier 8+ and M0 dungeons"
-        elseif equipped >= 560 then
+        elseif equipped >= 250 then
             milestone = "Gearing Up"
             nextGoal  = "World quests, LFR, and Delves for ilvl"
         else
@@ -339,23 +340,25 @@ function AQS:PopulatePanel()
                 if QT and QT.ShowToast then QT:ShowToast("Can't change talents in combat") end
                 return
             end
-            -- Try direct import via C_ClassTalents (Dragonflight+)
-            if C_ClassTalents and C_ClassTalents.ImportLoadout then
+            -- Try direct import via C_ClassTalents (Dragonflight+ / Midnight)
+            -- Note: C_ClassTalents.ImportLoadout takes (configID, importString, name);
+            -- if unavailable or unsuccessful, fall back to the safe copy window.
+            local imported = false
+            if C_ClassTalents and C_ClassTalents.ImportLoadout and C_ClassTalents.GetActiveConfigID then
                 local configID = C_ClassTalents.GetActiveConfigID()
                 if configID then
-                    local ok, err = pcall(C_ClassTalents.ImportLoadout, capturedString)
-                    if ok then
-                        impLbl:SetText((ToonAge.Utils.Glyph("check") .. " Loaded!"))
-                        impLbl:SetTextColor(0.29, 1.00, 0.48, 1)
-                        C_Timer.After(2, function() impLbl:SetText((ToonAge.Utils.Glyph("bolt") .. " Load This Build")) end)
-                    else
-                        -- Fallback: copy to clipboard
-                        AQS:CopyStringToClipboard(capturedString)
+                    local ok, res = pcall(C_ClassTalents.ImportLoadout, configID, capturedString, buildName or "ToonAge")
+                    if ok and res ~= false then
+                        imported = true
                     end
-                else
-                    AQS:CopyStringToClipboard(capturedString)
                 end
+            end
+            if imported then
+                impLbl:SetText((ToonAge.Utils.Glyph("check") .. " Loaded!"))
+                impLbl:SetTextColor(0.29, 1.00, 0.48, 1)
+                C_Timer.After(2, function() impLbl:SetText((ToonAge.Utils.Glyph("bolt") .. " Load This Build")) end)
             else
+                -- Fallback: open copy dialog
                 AQS:CopyStringToClipboard(capturedString)
             end
         end)
@@ -399,7 +402,7 @@ function AQS:PopulatePanel()
     local shown = 0
     for _, entry in ipairs(priorities) do
         if shown >= MAX_ROTATION_ICONS then break end
-        if not entry.isCD and not entry.isMajorCD then  -- skip cooldowns, show core rotation
+        if not (entry.isCd or entry.isCD) and not (entry.isMajorCd or entry.isMajorCD) then  -- skip cooldowns, show core rotation
             shown = shown + 1
 
             local iconFrame = CreateFrame("Frame", nil, f)
@@ -468,7 +471,7 @@ function AQS:PopulatePanel()
     local nameCount = 0
     for _, entry in ipairs(priorities) do
         if nameCount >= MAX_ROTATION_ICONS then break end
-        if not entry.isCD and not entry.isMajorCD then
+        if not (entry.isCd or entry.isCD) and not (entry.isMajorCd or entry.isMajorCD) then
             nameCount = nameCount + 1
             names[#names + 1] = entry.name or "?"
         end
@@ -555,7 +558,12 @@ function AQS:PopulatePanel()
     if spec.level >= gear.maxLevel then
         local Weekly = TA:GetModule("Weekly")
         if Weekly and C_WeeklyRewards and C_WeeklyRewards.GetActivities then
-            local vaultTypes = { {1, "Dungeons"}, {2, "Raid"}, {3, "Delves"} }
+            local e = Enum and Enum.WeeklyRewardChestThresholdType
+            local vaultTypes = {
+                { (e and (e.Activities or e.MythicPlus)) or 1, "Dungeons" },
+                { (e and e.Raid) or 3, "Raid" },
+                { (e and e.World) or 6, "Delves" },
+            }
             local vaultDone = 0
             local vaultNeeded = nil
             for _, vt in ipairs(vaultTypes) do
@@ -632,7 +640,8 @@ function AQS:PopulatePanel()
                     lowestIlvl = 0
                     break
                 else
-                    local ilvl = GetDetailedItemLevelInfo and GetDetailedItemLevelInfo(link) or 0
+                    local getIlvl = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+                    local ilvl = (getIlvl and getIlvl(link)) or 0
                     if ilvl < lowestIlvl then
                         lowestIlvl = ilvl
                         lowestSlot = slotID
@@ -719,6 +728,11 @@ function AQS:CopyStringToClipboard(str)
     local Talents = TA:GetModule("Talents")
     if Talents and Talents.OpenSafeCopyFrame then
         Talents:OpenSafeCopyFrame("Talent Build", str)
+        return
+    end
+    -- Use ToonAge's central copy window if available
+    if TA and TA.ShowCopyWindow then
+        TA:ShowCopyWindow("Talent Build Import", str)
         return
     end
     -- Fallback: print to chat

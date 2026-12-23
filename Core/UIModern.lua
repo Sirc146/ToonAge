@@ -29,13 +29,14 @@ M.SIZE_BODY    = 10
 M.SIZE_CAPTION = 9
 M.SIZE_TINY    = 8
 
--- Color palette — neutral tones replace the gold/amber legacy look
-M.CLR_TEXT_PRIMARY   = { 0.92, 0.90, 0.87, 1.00 }  -- warm white
-M.CLR_TEXT_SECONDARY = { 0.62, 0.59, 0.55, 1.00 }  -- muted gray
-M.CLR_TEXT_ACCENT    = { 0.40, 0.75, 1.00, 1.00 }  -- cool blue accent
-M.CLR_TEXT_SUCCESS   = { 0.30, 0.92, 0.40, 1.00 }  -- green
-M.CLR_TEXT_WARNING   = { 1.00, 0.65, 0.20, 1.00 }  -- orange
-M.CLR_TEXT_DANGER    = { 1.00, 0.35, 0.30, 1.00 }  -- red
+-- Color palette — live-synced references to TA.Theme.active where available
+local _T = TA.Theme and TA.Theme.active
+M.CLR_TEXT_PRIMARY   = (_T and _T.text_primary)   or { 0.92, 0.90, 0.87, 1.00 }  -- warm white
+M.CLR_TEXT_SECONDARY = (_T and _T.text_secondary) or { 0.62, 0.59, 0.55, 1.00 }  -- muted gray
+M.CLR_TEXT_ACCENT    = (_T and _T.text_accent)    or { 0.40, 0.75, 1.00, 1.00 }  -- cool blue accent
+M.CLR_TEXT_SUCCESS   = (_T and _T.text_success)   or { 0.30, 0.92, 0.40, 1.00 }  -- green
+M.CLR_TEXT_WARNING   = (_T and _T.text_warning)   or { 1.00, 0.65, 0.20, 1.00 }  -- orange
+M.CLR_TEXT_DANGER    = (_T and _T.text_danger)    or { 1.00, 0.35, 0.30, 1.00 }  -- red
 
 -- =============================================================================
 -- SECTION 2 — BACKDROP HELPERS
@@ -116,25 +117,33 @@ function M:ApplyGlassBackdrop(frame, opts)
     if not frame or not frame.SetBackdrop then return end
     opts = opts or {}
 
-    -- ── Layer 1: Solid dark base (visibility shield) ──────────────────
+    local activeTheme = TA.Theme and TA.Theme.active
+    local isModern = activeTheme and activeTheme.name == "modern_azeroth" and type(activeTheme.glass) == "table"
+
+    -- ── Layer 1: Base backdrop ────────────────────────────────────────
     frame:SetBackdrop(self.GLASS_BACKDROP_BASE)
-    local bt = opts.baseTint or { 0.05, 0.05, 0.06, 0.90 }
+    local bt = opts.baseTint or (isModern and activeTheme.glass.shell_fill) or { 0.05, 0.05, 0.06, 0.90 }
     frame:SetBackdropColor(bt[1], bt[2], bt[3], bt[4])
-    -- 100% opaque border for sharp definition
-    local bc = opts.borderColor or { 0.30, 0.30, 0.35, 1.00 }
+    local bc = opts.borderColor or (isModern and (activeTheme.glass.shell_rim or activeTheme.glass.rim)) or { 0.30, 0.30, 0.35, 1.00 }
     frame:SetBackdropBorderColor(bc[1], bc[2], bc[3], bc[4])
 
-    -- ── Layer 2: Frosted glass overlay texture ────────────────────────
-    if not frame._glassFrost then
-        local frost = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-        frost:SetAllPoints(frame)
-        frost:SetFrameLevel(frame:GetFrameLevel() + 1)
-        frame._glassFrost = frost
+    -- ── Layer 2: Frosted glass overlay texture (Classic glass only) ───
+    -- Modern Azeroth uses a clean translucent shell (#0F171F @ 0.78) + top
+    -- specular highlight + solid dark content/sidebar wells (zero glass-on-glass).
+    if isModern or opts.noFrost then
+        if frame._glassFrost then frame._glassFrost:Hide() end
+    else
+        if not frame._glassFrost then
+            local frost = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+            frost:SetAllPoints(frame)
+            frost:SetFrameLevel(frame:GetFrameLevel())
+            frame._glassFrost = frost
+        end
+        frame._glassFrost:SetBackdrop(self.GLASS_BACKDROP_FROST)
+        local ft = opts.frostTint or { 0.08, 0.08, 0.10, 0.60 }
+        frame._glassFrost:SetBackdropColor(ft[1], ft[2], ft[3], ft[4])
+        frame._glassFrost:Show()
     end
-    frame._glassFrost:SetBackdrop(self.GLASS_BACKDROP_FROST)
-    local ft = opts.frostTint or { 0.08, 0.08, 0.10, 0.60 }
-    frame._glassFrost:SetBackdropColor(ft[1], ft[2], ft[3], ft[4])
-    frame._glassFrost:Show()
 
     -- ── Layer 3: Drop shadow (perceived elevation) ────────────────────
     if not opts.noShadow then
@@ -146,8 +155,10 @@ function M:ApplyGlassBackdrop(frame, opts)
             frame._glassShadow = shadow
         end
         frame._glassShadow:SetBackdrop(self.GLASS_SHADOW_BACKDROP)
-        frame._glassShadow:SetBackdropBorderColor(0, 0, 0, 0.70)
+        frame._glassShadow:SetBackdropBorderColor(0, 0, 0, isModern and 0.65 or 0.70)
         frame._glassShadow:Show()
+    elseif frame._glassShadow then
+        frame._glassShadow:Hide()
     end
 end
 
@@ -259,7 +270,8 @@ end
 function M:AnimateWidth(frame, targetWidth, duration, onFinish)
     duration = duration or 0.25
     local startWidth = frame:GetWidth()
-    if math.abs(startWidth - targetWidth) < 1 then
+    if (TA.Theme and TA.Theme.IsReducedMotion and TA.Theme:IsReducedMotion())
+        or math.abs(startWidth - targetWidth) < 1 then
         frame:SetWidth(targetWidth)
         if onFinish then onFinish() end
         return
@@ -297,7 +309,8 @@ end
 function M:AnimateHeight(frame, targetHeight, duration, onFinish)
     duration = duration or 0.20
     local startHeight = frame:GetHeight()
-    if math.abs(startHeight - targetHeight) < 1 then
+    if (TA.Theme and TA.Theme.IsReducedMotion and TA.Theme:IsReducedMotion())
+        or math.abs(startHeight - targetHeight) < 1 then
         frame:SetHeight(targetHeight)
         if onFinish then onFinish() end
         return
@@ -332,6 +345,11 @@ end
 --- @param onFinish function|nil
 function M:AnimateAlpha(frame, targetAlpha, duration, onFinish)
     duration = duration or 0.15
+    if TA.Theme and TA.Theme.IsReducedMotion and TA.Theme:IsReducedMotion() then
+        frame:SetAlpha(targetAlpha)
+        if onFinish then onFinish() end
+        return
+    end
     local startAlpha = frame:GetAlpha()
 
     if frame._alphaAnimTicker then
@@ -605,10 +623,9 @@ function M:InitDrawer()
     drawerChild:SetSize(self.DRAWER_WIDTH - 28, 400)
     drawerScroll:SetScrollChild(drawerChild)
 
-    -- ── Toggle button (sits on the border) ────────────────────────────
+    -- ── Toggle button (sits outside the right edge — never overlaps drawer content) ──
     local toggle = CreateFrame("Button", nil, mainFrame, "BackdropTemplate")
     toggle:SetSize(18, 48)
-    toggle:SetPoint("RIGHT", mainFrame, "RIGHT", 18, 0)
     toggle:SetFrameStrata("HIGH")
     toggle:SetFrameLevel(mainFrame:GetFrameLevel() + 10)
     self:ApplyBackdrop(toggle, "header")
@@ -624,26 +641,31 @@ function M:InitDrawer()
     local isOpen = true
 
     local function UpdateToggleArrow()
-        if isOpen then
-            toggleArrow:SetText(ToonAge.Utils.Glyph("arrow"))
-        else
+        toggle:ClearAllPoints()
+        if isOpen and drawer:IsShown() then
+            toggle:SetPoint("LEFT", drawer, "RIGHT", 0, 0)
             toggleArrow:SetText(ToonAge.Utils.Glyph("arrowLeft"))
+        else
+            toggle:SetPoint("LEFT", mainFrame, "RIGHT", 0, 0)
+            toggleArrow:SetText(ToonAge.Utils.Glyph("arrow"))
         end
     end
 
     local function SetDrawerOpen(open)
         isOpen = open
-        UpdateToggleArrow()
         if open then
             drawer:Show()
             drawer:SetAlpha(0)
+            UpdateToggleArrow()
             self:AnimateWidth(drawer, self.DRAWER_WIDTH, self.DRAWER_ANIM_DUR)
             self:AnimateAlpha(drawer, 1.0, self.DRAWER_ANIM_DUR)
         else
             self:AnimateWidth(drawer, self.DRAWER_MIN_W, self.DRAWER_ANIM_DUR, function()
                 drawer:Hide()
+                UpdateToggleArrow()
             end)
             self:AnimateAlpha(drawer, 0, self.DRAWER_ANIM_DUR * 0.8)
+            UpdateToggleArrow()
         end
 
         -- Persist state
@@ -655,22 +677,32 @@ function M:InitDrawer()
     toggle:SetScript("OnClick", function()
         SetDrawerOpen(not isOpen)
     end)
-    toggle:SetScript("OnEnter", function()
+    toggle:SetScript("OnEnter", function(btn)
         toggleArrow:SetTextColor(unpack(M.CLR_TEXT_ACCENT))
+        if GameTooltip and GameTooltip.SetOwner then
+            GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+            GameTooltip:SetText(isOpen and "Collapse Guide Tracker" or "Expand Guide Tracker", 1, 0.82, 0)
+            GameTooltip:Show()
+        end
     end)
     toggle:SetScript("OnLeave", function()
         toggleArrow:SetTextColor(unpack(M.CLR_TEXT_SECONDARY))
+        if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
     end)
+
+    -- Keep edge handle synced whenever the drawer is shown/hidden externally
+    drawer:HookScript("OnShow", function() UpdateToggleArrow() end)
+    drawer:HookScript("OnHide", function() UpdateToggleArrow() end)
 
     -- Restore state from DB
     local savedOpen = TA.db and TA.db.drawerOpen
     if savedOpen == nil then savedOpen = true end
     isOpen = savedOpen
-    UpdateToggleArrow()
     if not isOpen then
         drawer:SetWidth(self.DRAWER_MIN_W)
         drawer:Hide()
     end
+    UpdateToggleArrow()
 
     -- Hide drawer when main frame hides
     mainFrame:HookScript("OnHide", function()
@@ -732,13 +764,56 @@ function M:GetDrawerContent()
     return self.drawerChild
 end
 
---- Rebuild the drawer scroll child (same pattern as content/sidebar rebuild).
+--- Rebuild the drawer scroll child (pooled so redraws leak 0 frames).
 function M:RebuildDrawerChild()
     if not self.drawerScroll then return nil end
+    self._drawerChildPool = self._drawerChildPool or {}
     local old = self.drawerScroll:GetScrollChild()
-    if old then old:Hide(); old:SetParent(nil) end
-    local child = CreateFrame("Frame", nil, self.drawerScroll)
-    child:SetSize(self.DRAWER_WIDTH - 28, 1)
+    if old then
+        if TA.Layout and TA.Layout.ReleasePane then
+            pcall(TA.Layout.ReleasePane, TA.Layout, old)
+        end
+        old:Hide()
+        for _, region in ipairs({ old:GetRegions() }) do
+            region:Hide()
+            if region.SetText then region:SetText("") end
+        end
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+        local heldSecure = false
+        for _, c in ipairs({ old:GetChildren() }) do
+            if c._laSecure and inCombat then
+                heldSecure = true
+            else
+                c:Hide()
+                c:SetParent(nil)
+            end
+        end
+        if not heldSecure then
+            old:SetParent(nil)
+            self._drawerChildPool[#self._drawerChildPool + 1] = old
+        end
+    end
+    local child = table.remove(self._drawerChildPool)
+    if child then
+        child:SetParent(self.drawerScroll)
+        child:SetSize(self.DRAWER_WIDTH - 28, 1)
+        child:Show()
+        for _, region in ipairs({ child:GetRegions() }) do
+            region:Hide()
+            if region.SetText then region:SetText("") end
+        end
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+        for _, c in ipairs({ child:GetChildren() }) do
+            if not (c._laSecure and inCombat) then
+                c:Hide()
+                c:SetParent(nil)
+            end
+        end
+    else
+        child = CreateFrame("Frame", nil, self.drawerScroll)
+        child:SetSize(self.DRAWER_WIDTH - 28, 1)
+    end
+    child._laPane = true
     self.drawerScroll:SetScrollChild(child)
     self.drawerScroll:SetVerticalScroll(0)
     self.drawerChild = child

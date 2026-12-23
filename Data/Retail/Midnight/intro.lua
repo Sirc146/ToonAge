@@ -31,7 +31,7 @@ TA.GuideData = TA.GuideData or {}
 TA.GuideData["midnight_intro"] = {
     id = "midnight_intro", title = "Midnight: Intro (Stormwind/Orgrimmar -> Quel'Thalas)", expansion = "midnight",
     zone = 2537, minLevel = 80, maxLevel = 90,
-    nextGuide = "midnight_eversong_campaign",
+    nextGuide = "midnight_eversong_full",
     steps = {
         { type = "accept", questID = 91281, text = "Midnight",
           coord = { map = 85, x = 0.530, y = 0.775 } },  -- giver coord: ATT
@@ -48,7 +48,7 @@ TA.GuideData["midnight_intro"] = {
         { type = "turnin", questID = 91281, text = "Turn in: Midnight", faction = "Alliance",
           coord = nil },  -- no coord: APR step has none
         { type = "accept", questID = 88719, text = "A Voice from the Light", faction = "Alliance",
-          coord = { map = 85, x = 0.530, y = 0.775 } },  -- giver coord: ATT
+          coord = nil },  -- Alliance starts in Stormwind (live waypoint resolved by Blizzard API)
         { type = "quest",  questID = 88719, text = "A Voice from the Light (objective 1)", faction = "Alliance", useItem = 239151,
           coord = nil },  -- no coord: APR step has none
         { type = "quest",  questID = 88719, text = "A Voice from the Light (objective 2)", useItem = 239151,

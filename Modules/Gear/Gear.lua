@@ -44,8 +44,8 @@ local CORE_GRID_SLOTS = {
     { slotID = 3,  name = "Shoulder",  isEnchantable = true },
     { slotID = 15, name = "Back" },
     { slotID = 5,  name = "Chest",     isEnchantable = true },
-    { slotID = 4,  name = "Shirt" },
-    { slotID = 19, name = "Tabard" },
+    { slotID = 4,  name = "Shirt",     isCosmetic = true },
+    { slotID = 19, name = "Tabard",    isCosmetic = true },
     { slotID = 9,  name = "Wrist" },
     { slotID = 10, name = "Hands" },
     { slotID = 6,  name = "Waist" },
@@ -372,7 +372,9 @@ local PlayerProfessionsCache = {}
 local function RebuildProfessionsCache()
     wipe(PlayerProfessionsCache)
     local p1, p2, arch, fish, cook, fa = GetProfessions()
-    for _, idx in ipairs({ p1, p2, arch, fish, cook, fa }) do
+    local profs = { p1, p2, arch, fish, cook, fa }
+    for i = 1, 6 do
+        local idx = profs[i]
         if idx then
             local name = GetProfessionInfo(idx)
             if name then PlayerProfessionsCache[name:upper()] = true end
@@ -446,6 +448,98 @@ local function AuditItemEnchants(itemLink, isEnchantable)
     return true, "|cFF888780Enchanted|r"
 end
 
+-- ── Socket & Jewelcrafting audit (empty sockets + BoP / farmed gem sourcing) ──
+local SOCKET_KEYS = {
+    { key = "EMPTY_SOCKET_META",      label = "Meta" },
+    { key = "EMPTY_SOCKET_PRISMATIC", label = "Prismatic" },
+    { key = "EMPTY_SOCKET_RED",       label = "Red" },
+    { key = "EMPTY_SOCKET_YELLOW",    label = "Yellow" },
+    { key = "EMPTY_SOCKET_BLUE",      label = "Blue" },
+}
+
+local GEM_STAT_LABELS = {
+    { key = "CRIT",    label = "Critical Strike" },
+    { key = "HASTE",   label = "Haste" },
+    { key = "MASTERY", label = "Mastery" },
+    { key = "VERS",    label = "Versatility" },
+}
+
+local function BestGemStatForSpec(specID)
+    if not (SW and type(SW.GetWeights) == "function") then return nil end
+    local ok, w = pcall(SW.GetWeights, SW, specID)
+    if not ok or type(w) ~= "table" then return nil end
+    local bestLabel, bestVal = nil, 0
+    for _, s in ipairs(GEM_STAT_LABELS) do
+        local v = tonumber(w[s.key]) or 0
+        if v > bestVal then
+            bestVal = v
+            bestLabel = s.label
+        end
+    end
+    return bestLabel
+end
+
+local function AuditItemSockets(itemLink, specID, opts)
+    opts = opts or {}
+    if not itemLink then
+        return { total = 0, filled = 0, empty = 0, types = {}, hasJC = false }
+    end
+    local statsFn = opts.getStats or (TA.Compat and TA.Compat.GetItemStats)
+    local raw = nil
+    if type(statsFn) == "function" then
+        local ok, tbl = pcall(statsFn, itemLink)
+        if ok and type(tbl) == "table" then raw = tbl end
+    end
+    local total = 0
+    local types = {}
+    if type(raw) == "table" then
+        for _, sk in ipairs(SOCKET_KEYS) do
+            local n = tonumber(raw[sk.key]) or 0
+            if n > 0 then
+                total = total + n
+                types[#types + 1] = (n > 1) and (tostring(n) .. "x " .. sk.label) or sk.label
+            end
+        end
+    end
+    local filled = 0
+    local gemFn = opts.getGem or (C_Item and C_Item.GetItemGem) or GetItemGem
+    if total > 0 and type(gemFn) == "function" then
+        for i = 1, total do
+            local okG, gName = pcall(gemFn, itemLink, i)
+            if okG and type(gName) == "string" and gName ~= "" then
+                filled = filled + 1
+            end
+        end
+    end
+    local empty = math.max(0, total - filled)
+    local hasJC = (opts.hasJC ~= nil) and (opts.hasJC == true)
+        or (PlayerProfessionsCache["JEWELCRAFTING"] == true)
+    local topStat = opts.topStat or BestGemStatForSpec(specID)
+    local advice = nil
+    local howToGet = nil
+    if empty > 0 then
+        advice = topStat and ("Prioritize " .. topStat .. " gem(s) for your spec.")
+            or "Match your spec's top stat priority."
+        if hasJC then
+            howToGet = "You have Jewelcrafting: cut/socket your own gems (including BoP JC-only gems that cannot be bought on AH)."
+        else
+            howToGet = "Tradeable gems: Auction House or Jewelcrafting Crafting Orders. BoP/unique gems cannot be bought -- farm via Reputation vendors, Dungeon/Heroic badges, or PvP vendors."
+        end
+    end
+    return {
+        total = total,
+        filled = filled,
+        empty = empty,
+        types = types,
+        hasJC = hasJC,
+        topStat = topStat,
+        advice = advice,
+        howToGet = howToGet,
+    }
+end
+
+Gear.AuditItemSockets = AuditItemSockets
+
 -- Debounced re-render for the bag-change events, which can fire many times
 -- in a single loot/vendor action — each full render rescans every bag slot
 -- against all 18 grid slots, so batching avoids repeating that scan per event.
@@ -461,6 +555,19 @@ local function ScheduleBagRender()
     end)
 end
 
+local function RefreshGearTab(self)
+    if not (TA.UI and TA.UI.activeTab == "gear") then return end
+    if TA.QueueUIRefresh then
+        TA:QueueUIRefresh()
+    else
+        if TA.Layout and TA.Layout.ReleasePane then
+            TA.Layout:ReleasePane(TA.UI.contentChild)
+            TA.Layout:ReleasePane(TA.UI.sideChild)
+        end
+        self:Render(TA.UI.contentChild, TA.UI.sideChild)
+    end
+end
+
 -- ── Events ────────────────────────────────────────────────────────────
 function Gear:OnEvent(event, ...)
     if event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE" or event == "UNIT_INVENTORY_CHANGED" or event == "GET_ITEM_INFO_RECEIVED" then
@@ -469,12 +576,14 @@ function Gear:OnEvent(event, ...)
     elseif event == "PLAYER_TARGET_CHANGED" then
         if self.viewMode == "target" then
             if UnitIsPlayer("target") and CanInspect("target") then NotifyInspect("target") end
-            if TA.UI and TA.UI.activeTab == "gear" then self:Render(TA.UI.contentChild, TA.UI.sideChild) end
+            RefreshGearTab(self)
         end
     elseif event == "INSPECT_READY" then
         local guid = ...
-        if self.viewMode == "target" and UnitGUID("target") == guid then
-            if TA.UI and TA.UI.activeTab == "gear" then self:Render(TA.UI.contentChild, TA.UI.sideChild) end
+        local tGuid = UnitGUID("target")
+        local secret = U.IsSecret and (U.IsSecret(guid) or U.IsSecret(tGuid))
+        if self.viewMode == "target" and not secret and tGuid and tGuid == guid then
+            RefreshGearTab(self)
         end
     elseif event == "SKILL_LINES_CHANGED" then
         RebuildProfessionsCache()
@@ -497,9 +606,9 @@ end
 
 -- ── Render ────────────────────────────────────────────────────────────
 function Gear:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.frames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.frames = {}
-    for _, f in ipairs(self.sideFrames) do f:Hide(); f:SetParent(nil) end
+    for _, f in ipairs(self.sideFrames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.sideFrames = {}
 
     -- Place a hint in the sidebar so the dynamic resizing logic doesn't
@@ -511,6 +620,7 @@ function Gear:Render(content, sidebar)
     hint:SetPoint("TOP", sidebar, "TOP", 0, -20)
     hint:SetWidth(sidebar:GetWidth() - 12)
     hint:SetJustifyH("CENTER")
+    table.insert(self.sideFrames, hint)
 
     -- ── GearSets UI ───────────────────────────────────────────────────
     local sideY = -60
@@ -530,6 +640,7 @@ function Gear:Render(content, sidebar)
     gsLine:SetPoint("TOPLEFT",  sidebar, "TOPLEFT",  4, sideY)
     gsLine:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
     gsLine:SetColorTexture(0.30, 0.30, 0.35, 0.4)
+    table.insert(self.sideFrames, gsLine)
     sideY = sideY - 8
     table.insert(self.sideFrames, gsLine)
 
@@ -655,13 +766,12 @@ function Gear:Render(content, sidebar)
     sidebar:SetHeight(math.abs(sideY) + 10)
 
     -- Auto-detect PvP mode: if the player is in a PvP instance (arena/BG)
-    -- or has War Mode enabled, default to PvP scoring so PvP gear surfaces
-    -- correctly. Manual toggle always overrides this auto-detection.
+    -- or has War Mode enabled, default to PvP scoring unless manually toggled.
     local inInstance, instanceType = IsInInstance()
     local isPvPContext = (instanceType == "pvp" or instanceType == "arena")
                       or (C_PvP and C_PvP.IsWarModeDesired and C_PvP.IsWarModeDesired())
-    if isPvPContext then
-        if TA.charDB then TA.charDB.pvxMode = "pvp" end
+    if isPvPContext and TA.charDB and not TA.charDB.pvxModeManual then
+        TA.charDB.pvxMode = "pvp"
     end
 
     local pvxMode      = (TA.charDB and TA.charDB.pvxMode)      or "pve"
@@ -669,75 +779,132 @@ function Gear:Render(content, sidebar)
     local padL, y     = 20, -10
     local w           = content:GetWidth() - 40
 
-    -- Header
+    -- Header (keep title crisp on one line so buttons never collide with it)
     local hdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     hdr:SetFont(STANDARD_TEXT_FONT, 14, "")
-    hdr:SetText((self.viewMode == "player" and "GEAR ADVISOR: BAG SCANNER"
-                                           or  "GEAR ADVISOR: TARGET SCOUTER")
-                .. " |cFF888780(Weights: " .. weightSource:upper() .. ")|r")
+    hdr:SetText(self.viewMode == "player" and "GEAR ADVISOR" or "TARGET SCOUTER")
     hdr:SetTextColor(1, 0.82, 0, 1)
     hdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    hdr:SetJustifyH("LEFT")
+    hdr:SetWordWrap(false)
     table.insert(self.frames, hdr)
 
+    local L = TA.Layout
+    local function MakeHeaderBtn(label, bw, active)
+        local b = (L and L.Acquire)
+            and L:Acquire("retail_gear_hdr_btn", content, function()
+                local btn = CreateFrame("Button", nil, content, "BackdropTemplate")
+                local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                fs:SetAllPoints(btn)
+                fs:SetJustifyH("CENTER")
+                btn._fs = fs
+                return btn
+            end)
+            or CreateFrame("Button", nil, content, "BackdropTemplate")
+        b:SetSize(bw, 22)
+        if TA._ApplyBackdrop then
+            if active then
+                TA._ApplyBackdrop(b, 0.14, 0.12, 0.04, 0.96, 1.00, 0.82, 0.00, 0.78)
+            else
+                TA._ApplyBackdrop(b, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
+            end
+        end
+        local fs = b._fs
+        if fs then
+            fs:SetText(label)
+            fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1)
+        end
+        b:SetScript("OnEnter", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.14, 0.16, 0.20, 0.98, 1.00, 0.82, 0.00, 0.88)
+            end
+            if fs then fs:SetTextColor(1, 0.92, 0.55, 1) end
+        end)
+        b:SetScript("OnLeave", function(s)
+            if TA._ApplyBackdrop then
+                if active then
+                    TA._ApplyBackdrop(s, 0.14, 0.12, 0.04, 0.96, 1.00, 0.82, 0.00, 0.78)
+                else
+                    TA._ApplyBackdrop(s, 0.07, 0.09, 0.12, 0.96, 0.34, 0.32, 0.28, 0.90)
+                end
+            end
+            if fs then fs:SetTextColor(active and 1.00 or 0.86, active and 0.84 or 0.84, active and 0.22 or 0.80, 1) end
+        end)
+        return b
+    end
+
     -- View Mode toggle
-    local viewBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    viewBtn:SetSize(110, 22)
+    local viewBtn = MakeHeaderBtn(self.viewMode == "player" and "Scan Target" or "View Player", 96, self.viewMode == "target")
     viewBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y + 4)
-    viewBtn:SetText(self.viewMode == "player" and "Scan Target" or "View Player")
     viewBtn:SetScript("OnClick", function()
         self.viewMode = self.viewMode == "player" and "target" or "player"
         if self.viewMode == "target" and UnitIsPlayer("target") and CanInspect("target") then
             NotifyInspect("target")
         end
-        self:Render(content, sidebar)
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, viewBtn)
 
     -- PvP toggle
-    local pvpBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    pvpBtn:SetSize(90, 22)
+    local pvpBtn = MakeHeaderBtn(pvxMode == "pvp" and "PvP: ON" or "PvP: OFF", 78, pvxMode == "pvp")
     pvpBtn:SetPoint("TOPRIGHT", viewBtn, "TOPLEFT", -4, 0)
-    pvpBtn:SetText(pvxMode == "pvp" and "PvP: ON" or "PvP: OFF")
     pvpBtn:SetScript("OnClick", function()
         local next = (pvxMode == "pve") and "pvp" or "pve"
-        if TA.charDB then TA.charDB.pvxMode = next end
-        self:Render(content, sidebar)
+        if TA.charDB then
+            TA.charDB.pvxMode = next
+            TA.charDB.pvxModeManual = true
+        end
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, pvpBtn)
 
     -- Weight source cycling
-    local srcBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    srcBtn:SetSize(110, 22)
+    local srcBtn = MakeHeaderBtn("Src: " .. weightSource, 92, false)
     srcBtn:SetPoint("TOPRIGHT", pvpBtn, "TOPLEFT", -4, 0)
-    srcBtn:SetText("Src: " .. weightSource)
     srcBtn:SetScript("OnClick", function()
         local next = weightSource == "built-in" and "pawn"
                   or weightSource == "pawn"     and "custom"
                   or "built-in"
         if TA.charDB then TA.charDB.weightSource = next end
-        self:Render(content, sidebar)
+        RefreshGearTab(self)
     end)
     table.insert(self.frames, srcBtn)
 
-    -- Constrain the header to stop before the button row (anchored to
-    -- srcBtn, the left-most button) so long weight-source labels don't
-    -- run underneath the buttons; wrap instead of overflowing.
-    hdr:SetPoint("RIGHT", srcBtn, "LEFT", -10, 0)
-    hdr:SetWordWrap(true)
+    hdr:SetPoint("RIGHT", srcBtn, "LEFT", -8, 0)
 
-    y = y - 30
+    y = y - 24
     local disc = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     disc:SetFont(STANDARD_TEXT_FONT, 10, "")
-    disc:SetText("|cFFAAAAAAPvP gear shows world ilvl + PvP ilvl (green) when available. Click any slot to see score details.|r")
+    disc:SetText("|cFFAAAAAAWeights: " .. weightSource:upper() .. " · PvP gear shows world + PvP ilvl (green). Click any slot for score details.|r")
     disc:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
     table.insert(self.frames, disc)
     y = y - 20
 
+    local heirlooms = TA:GetModule("Heirlooms")
     if self.viewMode ~= "target" then
-        local heirlooms = TA:GetModule("Heirlooms")
-        if heirlooms and heirlooms.Draw then
-            y = heirlooms:Draw(content, y, w) or y
+        local pLvl = (type(UnitLevel) == "function" and UnitLevel("player")) or 1
+        local skipEmptyMaxHeirlooms = (TA.IsRetail or TA.flavor == "retail")
+            and pLvl >= 80
+            and heirlooms and heirlooms._scanned
+            and (#(heirlooms._suggestions or {}) == 0)
+        if heirlooms and heirlooms.Draw and not skipEmptyMaxHeirlooms then
+            if (TA.IsRetail or TA.flavor == "retail") and pLvl >= 80 and not heirlooms._scanned and heirlooms.Scan then
+                pcall(heirlooms.Scan, heirlooms)
+            end
+            if not ((TA.IsRetail or TA.flavor == "retail") and pLvl >= 80 and #(heirlooms._suggestions or {}) == 0) then
+                y = heirlooms:Draw(content, y, w) or y
+            else
+                if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+                if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
+            end
+        elseif heirlooms then
+            if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+            if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
         end
+    elseif heirlooms then
+        if heirlooms.ReleaseSecureButtons then heirlooms:ReleaseSecureButtons() end
+        if heirlooms.ReleaseDrawn then heirlooms:ReleaseDrawn() end
     end
 
     if self.viewMode == "target" then
@@ -872,6 +1039,8 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
             local r, g, b = TA.Compat.GetItemQualityColor(quality or 1)
             nameF:SetText(U.Truncate(itemName or "Loading...", 24))
             if r and g and b then nameF:SetTextColor(r, g, b, 1) end
+        elseif slotDef.isCosmetic then
+            nameF:SetText("|cFF666666Cosmetic Slot|r")
         else
             nameF:SetText("|cFFFF4444Empty Slot|r")
         end
@@ -884,6 +1053,7 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
         statusF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -34)
         statusF:SetPoint("RIGHT", row, "RIGHT", -54, 0)
+        statusF:SetJustifyH("LEFT")
 
         local M = TA.Modern  -- may be nil if UIModern not loaded
 
@@ -927,6 +1097,9 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
             statusF:SetText("|cFFFF9A1AEquip a Main Hand weapon first|r")
             row:SetBackdropBorderColor(1.0, 0.60, 0.10, 0.5)
             if M then M:ApplyStatusStrip(row, "warning") end
+        elseif slotDef.isCosmetic then
+            -- Shirt and Tabard are purely cosmetic; never flag them as missing gear.
+            statusF:SetText("|cFF666666Optional (Cosmetic)|r")
         else
             statusF:SetText("|cFFFF4444Missing Item|r")
             row:SetBackdropBorderColor(1.0, 0.27, 0.27, 0.6)
@@ -1133,6 +1306,7 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         cName:SetPoint("TOPLEFT", curBox, "TOPLEFT", 8, -20)
         cx = cx + 122
     end
+    y = y - 44
     -- ── Dungeon Gear Suggestions ─────────────────────────────────────────────
     local DG = TA:GetModule("DungeonGear")
     if DG and DG.GetFormattedSuggestions then
@@ -1173,9 +1347,13 @@ end
 
 -- ── Target Grid ───────────────────────────────────────────────────────
 function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
-    local tName  = UnitName("target")
-    local _, tClass = UnitClass("target")
-    local tLevel = UnitLevel("target")
+    local headerRowY = y
+    local rawName  = UnitName("target")
+    local _, rawClass = UnitClass("target")
+    local rawLevel = UnitLevel("target")
+    local tName  = (rawName ~= nil and not (U.IsSecret and U.IsSecret(rawName))) and tostring(rawName) or "Target"
+    local tClass = (rawClass ~= nil and not (U.IsSecret and U.IsSecret(rawClass))) and tostring(rawClass) or "UNKNOWN"
+    local tLevel = (U.SafeNum and U.SafeNum(rawLevel)) or tonumber(rawLevel) or 0
 
     local statText = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     statText:SetFont(STANDARD_TEXT_FONT, 12, "")
@@ -1254,10 +1432,10 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
     end
 
     local ilvlBox = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ilvlBox:SetFont(STANDARD_TEXT_FONT, 14, "")
+    ilvlBox:SetFont(STANDARD_TEXT_FONT, 13, "")
     ilvlBox:SetText("True Average iLvl: " .. (count > 0 and math.floor(totalIlvl / count) or 0))
     ilvlBox:SetTextColor(0.64, 0.21, 0.93, 1)
-    ilvlBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, -10)
+    ilvlBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, headerRowY)
     table.insert(self.frames, ilvlBox)
 
     content:SetHeight(math.abs(y) + 20)
@@ -1282,13 +1460,33 @@ function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, up
     end
 
     local function SButton(label, onClick)
-        local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        btn:SetSize(w - 6, 22)
+        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        btn:SetSize(w - 6, 24)
         btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
-        btn:SetText(label)
+        if TA._ApplyBackdrop then
+            TA._ApplyBackdrop(btn, 0.08, 0.14, 0.10, 0.96, 0.24, 0.62, 0.30, 0.88)
+        end
+        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetText(label)
+        fs:SetTextColor(0.86, 0.96, 0.86, 1)
+        fs:SetAllPoints(btn)
+        fs:SetJustifyH("CENTER")
+        btn:SetScript("OnEnter", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.12, 0.22, 0.14, 0.98, 1.00, 0.82, 0.00, 0.90)
+            end
+            fs:SetTextColor(1, 0.92, 0.55, 1)
+        end)
+        btn:SetScript("OnLeave", function(s)
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(s, 0.08, 0.14, 0.10, 0.96, 0.24, 0.62, 0.30, 0.88)
+            end
+            fs:SetTextColor(0.86, 0.96, 0.86, 1)
+        end)
         btn:SetScript("OnClick", onClick)
         table.insert(self.sideFrames, btn)
-        y = y - 28
+        y = y - 30
     end
 
     if isTarget then
@@ -1335,14 +1533,30 @@ function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, up
         SLabel("[OK] Slot is optimized.", 10, 0.5, 0.5, 0.5)
     end
 
-    -- Enchant sidebar audit
+    -- Enchant & Socket sidebar audit (connects Gear <-> Professions)
     if curLink then
         y = y - 4
         local isOk, auditStr = AuditItemEnchants(curLink, IsEnchantableSlot(slotID, curLink))
         SLabel(auditStr ~= "" and auditStr or "|cFF555555[OK] No enchant slot|r", 9)
-        if not isOk and auditStr:find("Needs") then
+        local activeSpecID = (U.GetPlayerSpec and U.GetPlayerSpec()) or nil
+        local sock = AuditItemSockets(curLink, activeSpecID)
+        if sock.total > 0 then
+            if sock.empty > 0 then
+                local typeStr = (#sock.types > 0) and (" (" .. table.concat(sock.types, ", ") .. ")") or ""
+                SLabel("|cFFFFAA33[!] " .. sock.empty .. "/" .. sock.total .. " empty socket(s)" .. typeStr .. "|r", 9)
+                if sock.advice then SLabel(sock.advice, 9, 0.85, 0.90, 0.95) end
+                if sock.howToGet then SLabel(sock.howToGet, 9, 0.65, 0.68, 0.72) end
+            else
+                SLabel("|cFF888780[OK] Sockets filled (" .. sock.filled .. "/" .. sock.total .. ")|r", 9)
+            end
+        end
+        if (not isOk and auditStr:find("Needs")) or (sock.empty > 0) then
             SButton("Open Professions", function()
-                pcall(ToggleSpellBook, BOOKTYPE_PROFESSION)
+                if TA.UI and TA.UI.SetTab then
+                    TA.UI:SetTab("professions")
+                else
+                    pcall(ToggleSpellBook, BOOKTYPE_PROFESSION)
+                end
             end)
         end
     end
@@ -1518,10 +1732,14 @@ local origInit = Gear.Init
 function Gear:Init()
     origInit(self)
 
-    -- Hook the primary GameTooltip
+    -- Hook the primary GameTooltip (stand down when TooltipScorer is active to avoid duplicate lines)
+    local function ShouldInject()
+        return not (TA.GetModule and TA:GetModule("TooltipScorer"))
+    end
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
         -- Retail 10.0.2+ tooltip data system
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+            if not ShouldInject() then return end
             if tooltip == GameTooltip or tooltip == ItemRefTooltip then
                 local _, itemLink = tooltip:GetItem()
                 if itemLink then
@@ -1532,24 +1750,29 @@ function Gear:Init()
     else
         -- Legacy hook path
         hooksecurefunc(GameTooltip, "SetBagItem", function(tt, bag, slot)
+            if not ShouldInject() then return end
             local itemLink = C_Container and C_Container.GetContainerItemLink(bag, slot)
                           or GetContainerItemLink(bag, slot)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetInventoryItem", function(tt, unit, slot)
+            if not ShouldInject() then return end
             local itemLink = GetInventoryItemLink(unit, slot)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetHyperlink", function(tt, link)
+            if not ShouldInject() then return end
             if link and link:match("^item:") then
                 InjectTooltipScore(tt, link)
             end
         end)
         hooksecurefunc(GameTooltip, "SetMerchantItem", function(tt, index)
+            if not ShouldInject() then return end
             local itemLink = GetMerchantItemLink(index)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)
         hooksecurefunc(GameTooltip, "SetQuestItem", function(tt, type, index)
+            if not ShouldInject() then return end
             local itemLink = GetQuestItemLink(type, index)
             if itemLink then InjectTooltipScore(tt, itemLink) end
         end)

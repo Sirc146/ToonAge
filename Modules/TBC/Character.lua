@@ -68,14 +68,15 @@ local function Show(value, formatter)
     return (formatter or U.Rating)(value)
 end
 
--- The seven TBC magic schools, in the order UnitResistance indexes them.
+-- Magic schools: UnitResistance uses 1..6 (Holy..Arcane), while
+-- GetSpellBonusDamage / GetSpellCritChance use 2..7 (1 is Physical).
 local SCHOOLS = {
-    { index = 1, key = "Holy",   label = "Holy"   },
-    { index = 2, key = "Fire",   label = "Fire"   },
-    { index = 3, key = "Nature", label = "Nature" },
-    { index = 4, key = "Frost",  label = "Frost"  },
-    { index = 5, key = "Shadow", label = "Shadow" },
-    { index = 6, key = "Arcane", label = "Arcane" },
+    { index = 1, spellIdx = 2, key = "Holy",   label = "Holy"   },
+    { index = 2, spellIdx = 3, key = "Fire",   label = "Fire"   },
+    { index = 3, spellIdx = 4, key = "Nature", label = "Nature" },
+    { index = 4, spellIdx = 5, key = "Frost",  label = "Frost"  },
+    { index = 5, spellIdx = 6, key = "Shadow", label = "Shadow" },
+    { index = 6, spellIdx = 7, key = "Arcane", label = "Arcane" },
 }
 
 -- ─── RENDER ──────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ local function RenderHeadline(content, y)
     local role = U.InferRole()
     local caps = TA:GetModule("StatCaps")
 
-    y = L:SectionHeader(content, y, "YOUR TOON RIGHT NOW")
+    y = L:SectionHeader(content, y, "Your Toon Right Now")
 
     -- The single most actionable line the addon can produce: the nearest
     -- uncapped cap, or confirmation that there isn't one.
@@ -139,22 +140,38 @@ local function RenderHeadline(content, y)
 end
 
 local function RenderAttributes(content, y)
-    y = L:SectionHeader(content, y, "ATTRIBUTES")
+    y = L:SectionHeader(content, y, "Attributes")
 
+    local rows = {}
+    local maxStat = 1
     for _, key in ipairs(STAT_ORDER) do
         local effective, base, buff, ok = ReadStat(key)
-        local note
-        if ok and buff ~= 0 then
-            note = string.format("%d base %s %d from buffs and gear",
-                base, buff >= 0 and "+" or "-", math.abs(buff))
+        if ok and effective > maxStat then maxStat = effective end
+        rows[#rows + 1] = { key = key, effective = effective, base = base, buff = buff, ok = ok }
+    end
+
+    for _, r in ipairs(rows) do
+        if r.ok then
+            local tip
+            if r.buff ~= 0 then
+                tip = { string.format("%d base %s %d from buffs and gear",
+                    r.base, r.buff >= 0 and "+" or "-", math.abs(r.buff)) }
+            end
+            y = L:StatBar(content, y, {
+                label = STAT_NAMES[r.key],
+                value = r.effective,
+                base = math.min(r.base, r.effective),
+                scale = maxStat,
+                displayText = U.Rating(r.effective),
+                tooltip = tip,
+            })
+        else
+            y = L:DataRow(content, y, {
+                label  = STAT_NAMES[r.key],
+                value  = "|cFF806E60n/a|r",
+                status = "neutral",
+            })
         end
-        y = L:DataRow(content, y, {
-            label  = STAT_NAMES[key],
-            value  = ok and U.Rating(effective) or "|cFF806E60n/a|r",
-            bold   = true,
-            status = "neutral",
-            note   = note,
-        })
     end
 
     local hp   = Try(UnitHealthMax, "player")
@@ -169,7 +186,7 @@ local function RenderAttributes(content, y)
 end
 
 local function RenderOffense(content, y, role)
-    y = L:SectionHeader(content, y, "OFFENSE")
+    y = L:SectionHeader(content, y, "Offense")
 
     -- ── Melee / ranged ────────────────────────────────────────────────
     if role ~= "CASTER" and role ~= "HEALER" then
@@ -219,7 +236,7 @@ local function RenderOffense(content, y, role)
             local best, bestSchool = -1, nil
             local lines = {}
             for _, school in ipairs(SCHOOLS) do
-                local v = Try(GetSpellBonusDamage, school.index)
+                local v = Try(GetSpellBonusDamage, school.spellIdx)
                 if v then
                     lines[#lines + 1] = { label = school.label, value = v }
                     if v > best then best, bestSchool = v, school.label end
@@ -255,7 +272,7 @@ local function RenderOffense(content, y, role)
         -- show a Fire mage their Holy crit; take the highest instead and name it.
         local bestCrit, bestCritSchool
         for _, school in ipairs(SCHOOLS) do
-            local v = Try(GetSpellCritChance, school.index)
+            local v = Try(GetSpellCritChance, school.spellIdx)
             if v and (not bestCrit or v > bestCrit) then
                 bestCrit, bestCritSchool = v, school.label
             end
@@ -289,7 +306,7 @@ local function RenderOffense(content, y, role)
 end
 
 local function RenderDefense(content, y, role)
-    y = L:SectionHeader(content, y, "DEFENSE")
+    y = L:SectionHeader(content, y, "Defense")
 
     local armorBase, effArmor
     if UnitArmor then
@@ -327,8 +344,8 @@ local function RenderDefense(content, y, role)
     local resistRows = {}
     if UnitResistance then
         for _, school in ipairs(SCHOOLS) do
-            local ok, base = pcall(UnitResistance, "player", school.index)
-            local value = ok and U.SafeNum(base) or 0
+            local ok, base, total = pcall(UnitResistance, "player", school.index)
+            local value = ok and U.SafeNum(total or base) or 0
             if value > 0 then
                 resistRows[#resistRows + 1] = { label = school.label, value = value }
             end
@@ -352,7 +369,7 @@ end
 local function RenderTalents(content, y)
     local specName, points, trees, total = U.GetTalentSummary()
 
-    y = L:SectionHeader(content, y, "TALENTS",
+    y = L:SectionHeader(content, y, "Talents",
         string.format("%d points spent. TBC gives 61 by level 70, and a respec costs gold "
             .. "that climbs each time — this is a commitment, not a loadout.", total or 0))
 

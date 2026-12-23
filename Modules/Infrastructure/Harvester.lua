@@ -1346,13 +1346,18 @@ local CORE_PROBES = {
             P.Call(L, "C_Map.GetWorldPosFromMapPos(" .. tostring(mapID) .. ", playerPos)", worldPos, mapID, pos)
         end
 
-        local create = Caps and Caps.Fn("CreateFrame")
-        local tex
-        if create then
-            local okF, frame = pcall(create, "Frame")
-            if okF and type(frame) == "table" and type(frame.CreateTexture) == "function" then
-                local okT, made = pcall(frame.CreateTexture, frame)
-                if okT then tex = made end
+        local tex = Hv._probeTex
+        if not tex then
+            local create = Caps and Caps.Fn("CreateFrame")
+            if create then
+                local okF, frame = pcall(create, "Frame")
+                if okF and type(frame) == "table" and type(frame.CreateTexture) == "function" then
+                    local okT, made = pcall(frame.CreateTexture, frame)
+                    if okT then
+                        tex = made
+                        Hv._probeTex = made
+                    end
+                end
             end
         end
         if type(tex) ~= "table" or type(tex.SetRotation) ~= "function" then
@@ -1720,23 +1725,28 @@ function H:Render(content, side)
         end
         for _, e in ipairs(Hv:Exports()) do
             local section = e.section
-            if CAPTURE_KIND[section] then
-                row[#row + 1] = {
-                    label = e.label,
-                    tooltip = { e.label, "Copies this character's latest scan. Shift-click to copy every character." },
-                    onClick = function()
-                        local scope = "character"
-                        if shifted() or H:View() == "all" then scope = "all" end
-                        H:Export(section, 1, scope)
-                    end,
-                }
-                row[#row + 1] = {
-                    label = "All characters",
-                    tooltip = { "All characters", "Copies this scan for every character saved on this account." },
-                    onClick = function() H:Export(section, 1, "all") end,
-                }
-                local note = Hv:ForeignNote(section, s)
-                if note then notes[#notes + 1] = e.label .. ": " .. note end
+        local labelStr = tostring(e.label or section)
+        if CAPTURE_KIND[section] then
+            row[#row + 1] = {
+                label = labelStr,
+                tooltip = { labelStr, "Copies this character's latest scan. Shift-click to copy every character." },
+                onClick = function()
+                    local scope = "character"
+                    if shifted() or H:View() == "all" then scope = "all" end
+                    H:Export(section, 1, scope)
+                    if L and L.RefreshUI then L:RefreshUI() end
+                end,
+            }
+            row[#row + 1] = {
+                label = labelStr .. " — All characters",
+                tooltip = { labelStr .. " — All characters", "Copies this scan for every character saved on this account." },
+                onClick = function()
+                    H:Export(section, 1, "all")
+                    if L and L.RefreshUI then L:RefreshUI() end
+                end,
+            }
+            local note = Hv:ForeignNote(section, s)
+            if note then notes[#notes + 1] = labelStr .. ": " .. note end
             elseif CLASS_EXPORT[section] then
                 row[#row + 1] = {
                     label = e.label,
@@ -1765,9 +1775,13 @@ function H:Render(content, side)
     if (self._pages or 1) > 1 then
         y = L:ButtonRow(content, y, {
             { label = "< Prev", onClick = function()
-                H:Export(H._section, math.max(1, (H._page or 1) - 1), H._scope) end },
+                H:Export(H._section, math.max(1, (H._page or 1) - 1), H._scope)
+                if TA.Layout and TA.Layout.RefreshUI then TA.Layout:RefreshUI() end
+            end },
             { label = "Next >", onClick = function()
-                H:Export(H._section, math.min(H._pages or 1, (H._page or 1) + 1), H._scope) end },
+                H:Export(H._section, math.min(H._pages or 1, (H._page or 1) + 1), H._scope)
+                if TA.Layout and TA.Layout.RefreshUI then TA.Layout:RefreshUI() end
+            end },
         }, { label = ("Page %d of %d:"):format(self._page or 1, self._pages or 1) })
     end
 

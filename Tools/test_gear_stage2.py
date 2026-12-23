@@ -164,6 +164,9 @@ def main():
         path = ROOT / rel
         if not path.is_file():
             continue
+        # AddonBridge is the read-only load-status detector (no code/data/API used).
+        if rel == "Modules/Infrastructure/AddonBridge.lua":
+            continue
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if any(name in line for name in FORBIDDEN):
                 ok = line.strip().startswith("--") and "All Rights Reserved" in line

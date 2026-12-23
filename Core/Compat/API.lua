@@ -1139,7 +1139,8 @@ end
 function C.PlayerFaction()
     if TA.HasAPI and not TA:HasAPI("UnitFactionGroup") then return nil end
     if type(UnitFactionGroup) ~= "function" then return nil end
-    local ok, _, token = pcall(function() return UnitFactionGroup("player") end)
+    -- UnitFactionGroup returns (englishFaction, localizedFaction); check #1.
+    local ok, token = pcall(UnitFactionGroup, "player")
     if not ok or type(token) ~= "string" then return nil end
     if token ~= "Horde" and token ~= "Alliance" then return nil end
     return token
@@ -1664,6 +1665,146 @@ function C.OnTaxi()
     local ok, v = pcall(function() return UnitOnTaxi("player") end)
     if not ok or v == nil then return nil end
     return v == true or v == 1
+end
+
+--- Blizzard's sanctioned Assisted Combat next-spell suggestion (12.x / Forever).
+--- Returns raw spellID (caller checks issecretvalue/canaccessvalue) or nil.
+function C.AssistedNextSpell()
+    if TA.HasAPI and not TA:HasAPI("C_AssistedCombat.GetNextCastSpell") then return nil end
+    if not (C_AssistedCombat and type(C_AssistedCombat.GetNextCastSpell) == "function") then return nil end
+    local ok, id = pcall(C_AssistedCombat.GetNextCastSpell)
+    if not ok then return nil end
+    return id
+end
+
+--- Live dungeon-map encounter positions (name + 0..1 mapX/mapY) from the client.
+--- Tries C_EncounterJournal.GetEncountersOnMap, then EJ_GetMapEncounter, then
+--- C_AreaPoiInfo.GetAreaPOIForMap. Always returns a plain array (possibly empty).
+function C.DungeonMapEncounters(mapID)
+    local out = {}
+    if type(mapID) ~= "number" or mapID <= 0 then return out end
+    local seen = {}
+    local function push(name, x, y, encounterID)
+        if type(name) ~= "string" or name == "" then return end
+        if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then return end
+        if math.abs(x) > 1 then x = x / 100 end
+        if math.abs(y) > 1 then y = y / 100 end
+        if x < 0 or x > 1 or y < 0 or y > 1 then return end
+        local key = string.lower(name)
+        if seen[key] then return end
+        seen[key] = true
+        out[#out + 1] = { name = name, x = x, y = y, encounterID = encounterID }
+    end
+
+    if C_EncounterJournal and type(C_EncounterJournal.GetEncountersOnMap) == "function" then
+        local ok, list = pcall(C_EncounterJournal.GetEncountersOnMap, mapID)
+        if ok and type(list) == "table" then
+            for _, info in ipairs(list) do
+                if type(info) == "table" and info.encounterID ~= nil then
+                    local nm = info.name
+                    if (type(nm) ~= "string" or nm == "") and type(EJ_GetEncounterInfo) == "function" then
+                        local okN, en = pcall(EJ_GetEncounterInfo, info.encounterID)
+                        if okN and type(en) == "string" then nm = en end
+                    end
+                    push(nm, tonumber(info.mapX), tonumber(info.mapY), info.encounterID)
+                end
+            end
+        end
+    end
+
+    if #out == 0 and type(EJ_GetMapEncounter) == "function" then
+        for i = 1, 20 do
+            local ok, x, y, _, nm, _, eid = pcall(EJ_GetMapEncounter, mapID, i)
+            if not ok or not nm then break end
+            push(nm, tonumber(x), tonumber(y), eid)
+        end
+    end
+
+    if C_AreaPoiInfo and type(C_AreaPoiInfo.GetAreaPOIForMap) == "function"
+        and type(C_AreaPoiInfo.GetAreaPOIInfo) == "function" then
+        local ok, ids = pcall(C_AreaPoiInfo.GetAreaPOIForMap, mapID)
+        if ok and type(ids) == "table" then
+            for _, pid in ipairs(ids) do
+                local okI, info = pcall(C_AreaPoiInfo.GetAreaPOIInfo, mapID, pid)
+                if okI and type(info) == "table" and type(info.position) == "table" then
+                    push(info.name, tonumber(info.position.x), tonumber(info.position.y), pid)
+                end
+            end
+        end
+    end
+
+    return out
+end
+
+--- WoW Forever PvP Rank Points progression (tracked under Major Faction 2800).
+--- Returns { rank = 0..14, earned = num, threshold = num, maxLevel = num|nil } or nil.
+function C.ForeverPvPRank()
+    if not C_MajorFactions then return nil end
+    local data = nil
+    if type(C_MajorFactions.GetMajorFactionData) == "function" then
+        local ok, d = pcall(C_MajorFactions.GetMajorFactionData, 2800)
+        if ok and type(d) == "table" and not SecretValue(d.renownLevel) then
+            data = d
+        end
+    end
+    if not data and type(C_MajorFactions.GetMajorFactionProgressionInfo) == "function" then
+        local ok, d = pcall(C_MajorFactions.GetMajorFactionProgressionInfo, 2800)
+        if ok and type(d) == "table" and not SecretValue(d.renownLevel) then
+            data = d
+        end
+    end
+    if not data then return nil end
+    local rank = tonumber(data.renownLevel)
+    local earned = tonumber(data.renownReputationEarned)
+    local threshold = tonumber(data.renownLevelThreshold)
+    if rank == nil and earned == nil then return nil end
+    return {
+        rank = rank or 0,
+        earned = earned or 0,
+        threshold = (threshold and threshold > 0) and threshold or nil,
+    }
+end
+
+--- Live spendable Honor currency via C_CurrencyInfo (Forever caps at 25,000).
+--- Scans currency list for "Honor" first, then probes standard Honor IDs.
+--- Returns { quantity = num, maxQuantity = num, name = str } or nil.
+function C.HonorCurrency()
+    if not C_CurrencyInfo then return nil end
+    if type(C_CurrencyInfo.GetCurrencyListSize) == "function"
+        and type(C_CurrencyInfo.GetCurrencyListInfo) == "function" then
+        local okN, n = pcall(C_CurrencyInfo.GetCurrencyListSize)
+        if okN and type(n) == "number" and n > 0 then
+            for i = 1, math.min(n, 200) do
+                local okI, info = pcall(C_CurrencyInfo.GetCurrencyListInfo, i)
+                if okI and type(info) == "table" and not info.isHeader
+                    and not SecretValue(info.name) and type(info.name) == "string"
+                    and string.lower(info.name) == "honor"
+                    and not SecretValue(info.quantity) and type(info.quantity) == "number" then
+                    return {
+                        name = info.name,
+                        quantity = info.quantity,
+                        maxQuantity = (not SecretValue(info.maxQuantity) and type(info.maxQuantity) == "number") and info.maxQuantity or 0,
+                    }
+                end
+            end
+        end
+    end
+    if type(C_CurrencyInfo.GetCurrencyInfo) == "function" then
+        for _, cid in ipairs({ 1792, 1901, 1580 }) do
+            local okI, info = pcall(C_CurrencyInfo.GetCurrencyInfo, cid)
+            if okI and type(info) == "table"
+                and not SecretValue(info.name) and type(info.name) == "string"
+                and string.lower(info.name) == "honor"
+                and not SecretValue(info.quantity) and type(info.quantity) == "number" then
+                return {
+                    name = info.name,
+                    quantity = info.quantity,
+                    maxQuantity = (not SecretValue(info.maxQuantity) and type(info.maxQuantity) == "number") and info.maxQuantity or 0,
+                }
+            end
+        end
+    end
+    return nil
 end
 
 return C

@@ -104,6 +104,58 @@ B.CATALOG = {
         globals = { "TomTom" },
         unverifiedGlobals = { "TomTom" },
     },
+    {
+        id = "craftbuddy", label = "CraftBuddy", kind = "crafting",
+        folders = { "CraftBuddy" },
+        globals = { "CraftBuddy" },
+        unverifiedGlobals = { "CraftBuddy" },
+    },
+    {
+        id = "classcodex", label = "ClassCodex", kind = "talents",
+        folders = { "ClassCodex" },
+        globals = { "ClassCodex" },
+        unverifiedGlobals = { "ClassCodex" },
+    },
+    {
+        id = "polestar", label = "Polestar", kind = "gear_score",
+        folders = { "Polestar" },
+        globals = { "Polestar" },
+        unverifiedGlobals = { "Polestar" },
+    },
+    {
+        id = "foreverlevelingbis", label = "ForeverLevelingBiS", kind = "gear_score",
+        folders = { "ForeverLevelingBiS" },
+        globals = { "ForeverLevelingBiS" },
+        unverifiedGlobals = { "ForeverLevelingBiS" },
+    },
+    {
+        id = "pawn", label = "Pawn", kind = "gear_score",
+        folders = { "Pawn" },
+        globals = { "Pawn" },
+        unverifiedFolders = { "Pawn" },
+        unverifiedGlobals = { "Pawn" },
+    },
+    {
+        id = "pawndynamic", label = "PawnDynamic", kind = "gear_score",
+        folders = { "PawnDynamic" },
+        globals = { "PawnDynamic" },
+        unverifiedFolders = { "PawnDynamic" },
+        unverifiedGlobals = { "PawnDynamic" },
+    },
+    {
+        id = "glassgear", label = "GlassGear", kind = "gear_score",
+        folders = { "GlassGear" },
+        globals = { "GlassGear" },
+        unverifiedFolders = { "GlassGear" },
+        unverifiedGlobals = { "GlassGear" },
+    },
+    {
+        id = "gearsetimprover", label = "GearSetImprover", kind = "gear_score",
+        folders = { "GearSetImprover" },
+        globals = { "GearSetImprover" },
+        unverifiedFolders = { "GearSetImprover" },
+        unverifiedGlobals = { "GearSetImprover" },
+    },
 }
 
 function B:Reskins()
@@ -237,6 +289,17 @@ function B:IsStandalone()
     return true
 end
 
+--- True when any external gear-scoring addon (kind == "gear_score") is loaded.
+--- Used by the Gear Evaluation Engine to suppress duplicate tooltip % lines.
+function B:HasGearScorer()
+    for _, row in ipairs(self:Detect()) do
+        if row.kind == "gear_score" and row.loaded then
+            return true, row.label, row.id
+        end
+    end
+    return false, nil, nil
+end
+
 function B:HostOwnsTooltip()
     return self:IsLoaded("elvui") or self:IsLoaded("melloui")
 end
@@ -281,48 +344,125 @@ function B:DrawReport(content, y, width, frames)
     frames = frames or {}
     y = y or 0
     width = width or 200
-    local function keep(obj)
-        if obj then frames[#frames + 1] = obj end
+    content._abRegions = content._abRegions or { FS = {}, Tex = {} }
+    local function Acquire(kind, layer)
+        local list = content._abRegions[kind]
+        local r = table.remove(list)
+        if r then
+            if r.ClearAllPoints then r:ClearAllPoints() end
+            if r.Show then r:Show() end
+        else
+            if kind == "FS" then
+                r = content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+            elseif content.CreateTexture then
+                r = content:CreateTexture(nil, layer or "ARTWORK")
+            end
+        end
+        if r then
+            r._releasePool = list
+            frames[#frames + 1] = r
+        end
+        return r
     end
-    local hdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local isModern = TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
+    local accent = isModern and TA.Theme.active.accent and TA.Theme.active.accent.primary
+    local hdr = Acquire("FS", "OVERLAY")
     if hdr then
         if hdr.SetFont and STANDARD_TEXT_FONT then
             pcall(hdr.SetFont, hdr, STANDARD_TEXT_FONT, 10, "OUTLINE")
         end
         if hdr.SetText then hdr:SetText("OTHER ADDONS") end
-        if hdr.SetTextColor then hdr:SetTextColor(0.55, 0.40, 0.08, 1) end
-        if hdr.SetPoint then hdr:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
-        keep(hdr)
-    end
-    if content.CreateTexture then
-        local line = content:CreateTexture(nil, "ARTWORK")
-        if line then
-            if line.SetHeight then line:SetHeight(1) end
-            if line.SetPoint then
-                line:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - 14)
-                line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y - 14)
+        if hdr.SetTextColor then
+            if isModern and type(accent) == "table" then
+                hdr:SetTextColor(accent[1], accent[2], accent[3], 1)
+            else
+                hdr:SetTextColor(0.55, 0.40, 0.08, 1)
             end
-            if line.SetColorTexture then line:SetColorTexture(0.40, 0.32, 0.08, 0.5) end
-            keep(line)
+        end
+        if hdr.SetPoint then hdr:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+    end
+    local line = Acquire("Tex", "ARTWORK")
+    if line then
+        if line.SetHeight then line:SetHeight(1) end
+        if line.SetPoint then
+            line:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y - 14)
+            line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y - 14)
+        end
+        if line.SetColorTexture then
+            if isModern then line:SetColorTexture(1, 1, 1, 0.10) else line:SetColorTexture(0.40, 0.32, 0.08, 0.5) end
         end
     end
     y = y - 22
+    local devMode = (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true)
+    local rowW = math.max(120, width - 28)
+
+    if not devMode then
+        -- Clean player-facing 2-column rows: addon name left, Loaded/Not loaded right.
+        -- Hides verbose "UNVERIFIED folder/global/saved" probe notes unless Developer Tools is on.
+        local ok, rows = pcall(self.Detect, self)
+        if not ok or type(rows) ~= "table" then return y end
+        for i = 1, #rows do
+            local row = rows[i]
+            if type(row) == "table" then
+                local lbl = Acquire("FS", "OVERLAY")
+                if lbl then
+                    if lbl.SetFont and STANDARD_TEXT_FONT then
+                        pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
+                    end
+                    if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+                    if lbl.SetWidth then lbl:SetWidth(rowW - 76) end
+                    if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
+                    if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+                    if lbl.SetText then lbl:SetText(tostring(row.label or "")) end
+                    if lbl.SetTextColor then
+                        if row.loaded then
+                            lbl:SetTextColor(0.90, 0.92, 0.95, 1)
+                        else
+                            lbl:SetTextColor(0.55, 0.58, 0.64, 1)
+                        end
+                    end
+                end
+
+                local val = Acquire("FS", "OVERLAY")
+                if val then
+                    if val.SetFont and STANDARD_TEXT_FONT then
+                        pcall(val.SetFont, val, STANDARD_TEXT_FONT, 10, "")
+                    end
+                    if val.SetPoint then val:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y) end
+                    if val.SetWidth then val:SetWidth(74) end
+                    if val.SetJustifyH then val:SetJustifyH("RIGHT") end
+                    if val.SetText then
+                        val:SetText(row.loaded and "|cFF46C86ALoaded|r" or "|cFF6E7682Not loaded|r")
+                    end
+                end
+                y = y - 18
+            end
+        end
+        return y - 8
+    end
+
+    -- Developer Tools view: full probe diagnostics with real wrapped height (zero overlap).
     local ok, lines = pcall(self.ReportLines, self)
     if not ok or type(lines) ~= "table" then return y end
     for i = 1, #lines do
-        local lbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local text = tostring(lines[i] or "")
+        local lbl = Acquire("FS", "OVERLAY")
+        local stepH = 16
         if lbl then
             if lbl.SetFont and STANDARD_TEXT_FONT then
                 pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
             end
-            if lbl.SetText then lbl:SetText(lines[i]) end
             if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
-            if lbl.SetWidth then lbl:SetWidth(width - 28) end
+            if lbl.SetWidth then lbl:SetWidth(rowW) end
             if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
             if lbl.SetWordWrap then lbl:SetWordWrap(true) end
-            keep(lbl)
+            if lbl.SetText then lbl:SetText(text) end
+            if lbl.SetTextColor then lbl:SetTextColor(0.78, 0.80, 0.84, 1) end
+            local h = (lbl.GetStringHeight and lbl:GetStringHeight()) or 0
+            local estLines = math.max(1, math.ceil(#text / math.max(20, math.floor(rowW / 5.5))))
+            stepH = math.max(16, math.ceil(math.max(h, estLines * 13)) + 5)
         end
-        y = y - 16
+        y = y - stepH
     end
     return y - 8
 end
@@ -335,7 +475,8 @@ function B:GuideDeferEnabled(key)
 end
 
 function B:ToggleGuideDefer(key)
-    if not (TA.charDB and TA.charDB.tracker) then return false end
+    if not TA.charDB then return false end
+    TA.charDB.tracker = TA.charDB.tracker or {}
     local on = not (TA.charDB.tracker[key] == false)
     TA.charDB.tracker[key] = not on
     return true
