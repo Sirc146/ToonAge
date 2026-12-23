@@ -342,6 +342,7 @@ local PROFILES = {
             -- suggestions from the stored Forever guide orders. The guides
             -- are not merged into one score.
             ForeverGear      = true,
+            HonestGearEngine = true,
             -- Talents: a readout of the three Vanilla trees and the points in
             -- each. Guards the classic talent globals heavily and says so
             -- plainly when the client will not answer them.

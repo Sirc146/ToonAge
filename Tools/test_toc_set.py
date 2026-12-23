@@ -91,6 +91,8 @@ FOREVER_MODULES = [
     "Modules/Forever/Now.lua",
     "Modules/Forever/Character.lua",
     "Modules/Forever/Gear.lua",
+    # Honest Gear Evaluation Engine (Phase 1, Track B1).
+    "Modules/Gear/HonestGearEngine.lua",
     # Gear Stage 1: the per-spec priority table. Not a tab.
     "Modules/Forever/StatPriority.lua",
     # Gear Stage 2: tooltip suggestions and upgrade arrows. Not a tab.

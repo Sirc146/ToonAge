@@ -1158,6 +1158,59 @@ local function RenderTotals(content, y, totals, contrib)
     return y
 end
 
+local function RenderWeightProfile(content, y)
+    local HG = TA.HonestGear
+    if not HG then return y end
+    y = L:SectionHeader(content, y, "Custom Stat Weights (Pawn:v1:)",
+        "User-supplied weights only. Zero baked-in BiS. Flagged [Stale] after 30d or build change.")
+    local profile = HG.GetActiveProfile and HG:GetActiveProfile() or nil
+    if profile then
+        local stale, reason = HG.IsProfileStale(profile)
+        local br = (profile.bracket == "endgame") and "Endgame" or "Leveling"
+        local badge = stale and "[Stale]" or br
+        local detail = string.format("%s · %s · build %s%s",
+            tostring(profile.source or "User import"),
+            tostring(profile.date or "?"),
+            tostring(profile.build or "?"),
+            stale and (" · " .. tostring(reason)) or "")
+        y = L:DataRow(content, y, tostring(profile.name or "Custom Weights"), badge, {
+            color = stale and L.C_WARNING or L.C_SUCCESS,
+            sub   = detail,
+        })
+    else
+        y = L:Paragraph(content, y,
+            "No custom weights imported for this spec. Paste a Pawn:v1: string to evaluate bag upgrades, pair-slot swaps, and alt BoEs.",
+            { color = L.C_DIM })
+    end
+    local sup, scorer = false, nil
+    if HG.ShouldSuppressTooltipPercent then
+        local okS, s, lbl = pcall(HG.ShouldSuppressTooltipPercent, HG)
+        if okS and s then sup, scorer = true, lbl end
+    end
+    y = L:Paragraph(content, y,
+        sup and ("Tooltip % deferred to " .. tostring(scorer) .. " (stat deltas, caps, set-bonus, and Unique warnings stay active).")
+            or "Tooltip % standalone mode: labeled estimate from your weights.",
+        { color = L.C_DIM })
+    if L.ButtonRow then
+        y = L:ButtonRow(content, y, {
+            {
+                label = "Import Pawn String",
+                onClick = function()
+                    if HG.OpenImportDialog then HG:OpenImportDialog() end
+                end,
+            },
+            {
+                label = "Clear Weights",
+                onClick = function()
+                    if HG.ClearProfile then HG:ClearProfile() end
+                    if TA.QueueUIRefresh then TA:QueueUIRefresh("HONEST_GEAR_WEIGHTS") end
+                end,
+            },
+        })
+    end
+    return y
+end
+
 local function RenderFooter(content, y)
     y = L:SectionHeader(content, y, "Scoring")
     y = L:Paragraph(content, y,
@@ -1208,6 +1261,8 @@ function M:Render(content, side)
     y = RenderSlots(content, y, rows)
     y = L:Divider(content, y)
     y = RenderStatPriority(content, y)
+    y = L:Divider(content, y)
+    y = RenderWeightProfile(content, y)
     y = L:Divider(content, y)
     y = RenderTotals(content, y, totals, contrib)
     y = L:Divider(content, y)

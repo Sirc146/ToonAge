@@ -381,10 +381,40 @@ function M:AppendSuggestions(tooltip, link)
     local kind = type(tooltip)
     if kind ~= "table" and kind ~= "userdata" then return end
     if type(tooltip.AddLine) ~= "function" then return end
-    for _, row in ipairs(self:Suggestions(link)) do
-        tooltip:AddLine(row.text, row.r, row.g, row.b, true)
-        if row.cap then
-            tooltip:AddLine(row.cap, GREY[1], GREY[2], GREY[3], true)
+    local HG = TA.HonestGear
+    local suppressed = false
+    if HG and type(HG.ShouldSuppressTooltipPercent) == "function" then
+        local okS, s = pcall(HG.ShouldSuppressTooltipPercent, HG)
+        if okS and s then suppressed = true end
+    end
+    local hasUserWeights = false
+    if HG and type(HG.GetActiveProfile) == "function" then
+        local okP, prof = pcall(HG.GetActiveProfile, HG)
+        if okP and type(prof) == "table" then hasUserWeights = true end
+    end
+    if hasUserWeights and type(HG.BuildTooltipLines) == "function" then
+        local okL, lines = pcall(HG.BuildTooltipLines, HG, link)
+        if okL and type(lines) == "table" then
+            for _, ln in ipairs(lines) do
+                tooltip:AddLine(ln.text, ln.r, ln.g, ln.b, true)
+            end
+        end
+    else
+        if not suppressed then
+            for _, row in ipairs(self:Suggestions(link)) do
+                tooltip:AddLine(row.text, row.r, row.g, row.b, true)
+                if row.cap then
+                    tooltip:AddLine(row.cap, GREY[1], GREY[2], GREY[3], true)
+                end
+            end
+        end
+        if HG and type(HG.BuildGuardrailLines) == "function" then
+            local okG, glines = pcall(HG.BuildGuardrailLines, HG, link)
+            if okG and type(glines) == "table" then
+                for _, ln in ipairs(glines) do
+                    tooltip:AddLine(ln.text, ln.r, ln.g, ln.b, true)
+                end
+            end
         end
     end
     local bis = self:BisLine(link)

@@ -450,6 +450,17 @@ function M:BuildItems()
         end
     end
 
+    -- Honest Gear Engine (user weights, stale alert, bag upgrades, alt BoEs, durability/Legacy prep)
+    local HG = TA.HonestGear or (TA.GetModule and TA:GetModule("HonestGearEngine"))
+    if HG and type(HG.BuildNowItems) == "function" then
+        local okH, gearItems = pcall(HG.BuildNowItems, HG)
+        if okH and type(gearItems) == "table" then
+            for _, gi in ipairs(gearItems) do
+                items[#items + 1] = gi
+            end
+        end
+    end
+
     table.sort(items, function(a, b)
         if a.priority ~= b.priority then return a.priority < b.priority end
         return tostring(a.category) < tostring(b.category)

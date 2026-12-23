@@ -209,6 +209,8 @@ Modules\Forever\Character.lua
 Modules\Forever\Gear.lua
 # Per-spec stat priority lookup for the Gear tab. Data lives in Data/Forever.
 Modules\Forever\StatPriority.lua
+# Honest Gear Evaluation Engine (user Pawn:v1: weights, pair-slot, caps, sets, alt BoEs).
+Modules\Gear\HonestGearEngine.lua
 # Tooltip suggestions and bag/loot/quest arrows from those orders. Not a module.
 Modules\Forever\GearAdvice.lua
 # Talent intelligence helpers: spell filters, unlock levels, sandbox planner, casts/gear callouts.
