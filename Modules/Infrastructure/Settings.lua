@@ -51,6 +51,13 @@ local function AcquireRegion(parent, kind, layer)
     local r = table.remove(list)
     if r then
         r:ClearAllPoints()
+        if kind == "FS" then
+            if r.SetWidth then r:SetWidth(0) end
+            if r.SetHeight then r:SetHeight(0) end
+            if r.SetWordWrap then r:SetWordWrap(false) end
+            if r.SetJustifyH then r:SetJustifyH("LEFT") end
+            if r.SetJustifyV then r:SetJustifyV("TOP") end
+        end
         r:Show()
     else
         if kind == "FS" then
@@ -1222,7 +1229,7 @@ function Settings:Render(content, sidebar)
     table.insert(self.frames, note)
     y = y - noteH - 10
 
-    content:SetHeight(math.abs(y) + 20)
+    content:SetHeight(math.abs(y) + 32)
 
     -- ── Sidebar: quick actions ────────────────────────────────────────
     self:RenderSidebar(sidebar)

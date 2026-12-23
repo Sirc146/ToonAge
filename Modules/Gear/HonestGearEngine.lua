@@ -1386,6 +1386,23 @@ end
 
 -- ── Singleton Pawn Import Dialog (Zero Frame Churn) ──────────────────────────
 
+local function ApplyImportTheme(f)
+    if not (f and f.SetBackdropColor and f.SetBackdropBorderColor) then return end
+    local skin = (TA.db and TA.db.themeSkin)
+        or (TA.Theme and TA.Theme.active and TA.Theme.active.name)
+        or "modern_azeroth"
+    if skin == "classic" then
+        f:SetBackdropColor(0.05, 0.05, 0.06, 0.96)
+        f:SetBackdropBorderColor(0.85, 0.65, 0.13, 0.85)
+    else
+        local t = TA.Theme and TA.Theme.active
+        local fill = (t and t.glass and t.glass.sheet_fill) or { 0.063, 0.094, 0.133, 0.94 }
+        local rim  = (t and t.glass and (t.glass.sheet_rim or t.glass.rim)) or { 1, 1, 1, 0.18 }
+        f:SetBackdropColor(fill[1], fill[2], fill[3], math.max(fill[4] or 0.94, 0.94))
+        f:SetBackdropBorderColor(rim[1], rim[2], rim[3], rim[4])
+    end
+end
+
 function M:OpenImportDialog()
     if InCombat() then
         if type(TA.Raw) == "function" and TA.LOG then
@@ -1394,6 +1411,7 @@ function M:OpenImportDialog()
         return nil
     end
     if self._importFrame then
+        ApplyImportTheme(self._importFrame)
         self._importFrame:Show()
         return self._importFrame
     end
@@ -1414,8 +1432,7 @@ function M:OpenImportDialog()
             edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1,
         })
-        f:SetBackdropColor(0.06, 0.07, 0.09, 0.96)
-        f:SetBackdropBorderColor(0.32, 0.36, 0.44, 0.95)
+        ApplyImportTheme(f)
     end
     if type(UISpecialFrames) == "table" then
         UISpecialFrames[#UISpecialFrames + 1] = "ToonAgePawnImportFrame"

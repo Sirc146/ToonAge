@@ -497,6 +497,44 @@ def test_9_and_10_security_alt_boe_legacy_now():
           """), True)
 
 
+def test_11_ui_consistency_regression():
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(r"""
+        CREATED = 0
+        SHOWN_TITLE = nil
+        SHOWN_COUNT = 0
+        function CreateFrame()
+            CREATED = CREATED + 1
+            error("CreateFrame must NOT run when ToonAge.ShowCopyWindow exists")
+        end
+        function GetTime() return 100 end
+        function geterrorhandler() return function() end end
+        function seterrorhandler() end
+        function date() return "2026-12-23 04:10:00" end
+        ToonAge = {
+            modules = {},
+            db = { errorLog = {} },
+            LOG = { OUTPUT = 0 },
+        }
+        function ToonAge:RegisterModule(n, m) self.modules[n] = m end
+        function ToonAge:ShowCopyWindow(title, text)
+            SHOWN_TITLE = title
+            SHOWN_COUNT = SHOWN_COUNT + 1
+        end
+    """)
+    lua.execute(read("Modules/Infrastructure/ErrorLog.lua"))
+    lua.execute("ToonAge.ErrorLog:ShowCopyFrame()")
+    check("11a: ErrorLog delegates to unified ShowCopyWindow with 0 legacy frames created",
+          lua.eval('CREATED == 0 and SHOWN_COUNT == 1 and SHOWN_TITLE == "ToonAge Error Log"'), True)
+
+    st = read("Modules/Infrastructure/Settings.lua")
+    check("11b: Settings AcquireRegion resets SetWidth(0), SetHeight(0), and SetJustifyV('TOP') on reused FS",
+          "if r.SetWidth then r:SetWidth(0) end" in st
+          and "if r.SetHeight then r:SetHeight(0) end" in st
+          and 'if r.SetJustifyV then r:SetJustifyV("TOP") end' in st,
+          True)
+
+
 def main():
     test_1_pawn_parser_and_store()
     test_2_staleness()
@@ -504,6 +542,7 @@ def main():
     test_4_and_5_pair_slots_and_unique()
     test_6_7_8_unscoreable_caps_sets()
     test_9_and_10_security_alt_boe_legacy_now()
+    test_11_ui_consistency_regression()
     passed = sum(1 for ok, *_ in _results if ok)
     total = len(_results)
     if passed == total:

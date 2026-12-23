@@ -86,6 +86,17 @@ end
 -- ── Copy frame (scrollable edit box for copying log text) ─────────────────────
 
 function EL:ShowCopyFrame()
+    -- Route to unified Modern Azeroth Copy Window BEFORE creating the legacy
+    -- fallback frame (CreateFrame starts visible in WoW, which caused TWO
+    -- differently-styled Error Log boxes to open at once on every version).
+    local text = self:FormatLog()
+    if TA.ShowCopyWindow then
+        if self.copyFrame and self.copyFrame.Hide then
+            self.copyFrame:Hide()
+        end
+        TA:ShowCopyWindow("ToonAge Error Log", text)
+        return
+    end
     if not self.copyFrame then
         local f = CreateFrame("Frame", "TAErrorLogCopyFrame", UIParent, "BackdropTemplate")
         f:SetSize(600, 400)
@@ -168,12 +179,6 @@ function EL:ShowCopyFrame()
         self.copyFrame = f
     end
 
-    -- Route to unified Modern Azeroth Copy Window when available
-    local text = self:FormatLog()
-    if TA.ShowCopyWindow then
-        TA:ShowCopyWindow("ToonAge Error Log", text)
-        return
-    end
     self.copyFrame.editBox:SetText(text)
     self.copyFrame.countLbl:SetText(self:GetCount() .. " errors")
     self.copyFrame:Show()
