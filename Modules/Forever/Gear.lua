@@ -1161,7 +1161,7 @@ end
 local function RenderWeightProfile(content, y)
     local HG = TA.HonestGear
     if not HG then return y end
-    y = L:SectionHeader(content, y, "Custom Stat Weights (Pawn:v1:)",
+    y = L:SectionHeader(content, y, "Custom Stat Weights",
         "User-supplied weights only. Zero baked-in BiS. Flagged [Stale] after 30d or build change.")
     local profile = HG.GetActiveProfile and HG:GetActiveProfile() or nil
     if profile then
@@ -1179,7 +1179,7 @@ local function RenderWeightProfile(content, y)
         })
     else
         y = L:Paragraph(content, y,
-            "No custom weights imported for this spec. Paste a Pawn:v1: string to evaluate bag upgrades, pair-slot swaps, and alt BoEs.",
+            "No custom weights imported for this spec. Import stat weights to evaluate bag upgrades, pair-slot swaps, and alt BoEs.",
             { color = L.C_DIM })
     end
     local sup, scorer = false, nil
@@ -1188,13 +1188,13 @@ local function RenderWeightProfile(content, y)
         if okS and s then sup, scorer = true, lbl end
     end
     y = L:Paragraph(content, y,
-        sup and ("Tooltip % deferred to " .. tostring(scorer) .. " (stat deltas, caps, set-bonus, and Unique warnings stay active).")
-            or "Tooltip % standalone mode: labeled estimate from your weights.",
+        sup and ("Sharing tooltip % with " .. tostring(scorer) .. " (stat deltas, caps, set-bonus, and Unique warnings stay active).")
+            or "Standalone mode: tooltips show labeled estimates from your weights.",
         { color = L.C_DIM })
     if L.ButtonRow then
         y = L:ButtonRow(content, y, {
             {
-                label = "Import Pawn String",
+                label = "Import Weights",
                 onClick = function()
                     if HG.OpenImportDialog then HG:OpenImportDialog() end
                 end,
