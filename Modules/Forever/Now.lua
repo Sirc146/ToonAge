@@ -483,6 +483,83 @@ local function StatusColor(status)
     return L.C_PRIMARY
 end
 
+--- True only for a truly fresh install (never on existing or recovered saves)
+--- until the player explicitly dismisses the inline card.
+function M:ShouldShowFirstRunCard()
+    if type(TA.db) ~= "table" or TA.db._recovered ~= nil then
+        return false
+    end
+    local frc = TA.db.firstRunCard
+    return type(frc) == "table" and frc.fresh == true and frc.dismissed ~= true
+end
+
+--- Persist dismissal of the inline first-run card and refresh the UI.
+function M:DismissFirstRunCard()
+    if type(TA.db) ~= "table" then return false end
+    TA.db.firstRunCard = (type(TA.db.firstRunCard) == "table") and TA.db.firstRunCard or {}
+    TA.db.firstRunCard.dismissed = true
+    TA.db.firstRunCard.dismissedAt = (type(time) == "function") and time() or 0
+    self:InvalidateCache("first_run_dismissed")
+    if L and type(L.RefreshUI) == "function" then
+        L:RefreshUI()
+    elseif TA.UI and type(TA.UI.Refresh) == "function" then
+        TA.UI:Refresh()
+    end
+    return true
+end
+
+--- Return the exact 3 quick-start actions shown on the first-run card.
+function M:GetFirstRunActions()
+    return {
+        {
+            id = "harvest",
+            label = "Scan Character",
+            gold = true,
+            tooltip = {
+                "Scan Character",
+                "Capture your live spellbook, talents, skills, and professions into Harvest so every tab stays factual.",
+            },
+            onClick = function()
+                if TA.Harvester and type(TA.Harvester.StartScan) == "function" then
+                    TA.Harvester:StartScan()
+                else
+                    OpenTab("harvest")
+                end
+            end,
+        },
+        {
+            id = "route",
+            label = "1-60 Route",
+            tooltip = {
+                "1-60 Leveling Route",
+                "Open the recommended low-travel leveling zone route for your race and level.",
+            },
+            onClick = function()
+                local level = PlainNum(Try(UnitLevel, "player"))
+                local LH = TA.LevelingHelper or (TA.GetModule and TA:GetModule("ForeverLevelingHelper"))
+                if LH and type(LH.ShowRoute) == "function" and (not level or level < 60) then
+                    LH:ShowRoute()
+                else
+                    OpenTab("character")
+                end
+            end,
+        },
+        {
+            id = "settings",
+            label = "Settings",
+            tooltip = {
+                "ToonAge Settings",
+                "Adjust appearance, tooltips, bag triage, and quest helpers.",
+            },
+            onClick = function()
+                if type(TA.ToggleOptionsPanel) == "function" then
+                    TA:ToggleOptionsPanel()
+                end
+            end,
+        },
+    }
+end
+
 function M:Render(content, side)
     L = L or TA.Layout
     if not L then
@@ -497,6 +574,28 @@ function M:Render(content, side)
 
     local y = -8
     y = L:SectionHeader(content, y, "Now", "Fact-based briefing from live client reads")
+
+    if self:ShouldShowFirstRunCard() then
+        y = L:DataRow(content, y, {
+            label = "Welcome to ToonAge",
+            value = "First run",
+            status = L.C_ACCENT,
+            bold = true,
+            note = "ToonAge reads your live character data directly -- no invented weights or auto-spend. Pick a quick start or dismiss anytime.",
+        })
+        local actions = self:GetFirstRunActions()
+        local btns = {}
+        for _, act in ipairs(actions) do
+            btns[#btns + 1] = act
+        end
+        btns[#btns + 1] = {
+            label = "Dismiss",
+            tooltip = { "Dismiss welcome card", "Hide this card permanently for this account." },
+            onClick = function() self:DismissFirstRunCard() end,
+        }
+        y = L:ButtonRow(content, y, btns)
+        y = L:Divider(content, y)
+    end
 
     -- Inline "Since last login" delta strip (replaces the old modal popup)
     local SC = TA.GetModule and TA:GetModule("ForeverSessionCheck")
