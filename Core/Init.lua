@@ -509,6 +509,7 @@ function TA:InitDB()
     --    still tell "user never set this" from "default just filled it in".
     if fresh then
         db.schemaVersion = DB_SCHEMA_VERSION
+        db.firstRunCard = { fresh = true, dismissed = false }
     else
         local _, err = RunMigrations(db, ACCOUNT_MIGRATIONS, DB_SCHEMA_VERSION, "account")
         if err then self._migrationError = err end
