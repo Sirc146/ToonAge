@@ -389,19 +389,75 @@ def test_rotation_cache_and_invalidation():
         check(f"Spells caches before {ev}", lua.eval("CACHED_LEN"), 1)
         check(f"Spells invalidates immediately on {ev}", lua.eval("FRESH_LEN"), 0)
 
-    # SPELL_DATA_LOAD_RESULT: unrelated ignored, requested invalidates
+    # SPELL_DATA_LOAD_RESULT: unrelated ignored, pending invalidates once and becomes done
     lua.execute(r"""
         BARS = { [1] = { kind = "spell", id = 133 } }
         FR:OnEvent("SPELLS_CHANGED")
         local _ = FR:GetSpellSnapshot()
-        FR._loadAsked = { [145] = true }
+        FR._loadAsked = { [145] = "pending" }
         FR:OnEvent("SPELL_DATA_LOAD_RESULT", 99999)
         UNREL_DIRTY = FR._spellDirty
         FR:OnEvent("SPELL_DATA_LOAD_RESULT", 145)
         REQ_DIRTY = FR._spellDirty
+        REQ_STATE = FR._loadAsked[145]
+        -- Re-fire same ID after done: must be ignored
+        local _ = FR:GetSpellSnapshot()
+        FR:OnEvent("SPELL_DATA_LOAD_RESULT", 145)
+        SECOND_DIRTY = FR._spellDirty
     """)
     check("Spells ignores unrelated SPELL_DATA_LOAD_RESULT", lua.eval("UNREL_DIRTY"), False)
     check("Spells invalidates on requested SPELL_DATA_LOAD_RESULT", lua.eval("REQ_DIRTY"), True)
+    check("Spells transitions load state to done (never nil)", lua.eval("REQ_STATE"), "done")
+    check("Spells ignores repeated SPELL_DATA_LOAD_RESULT after done", lua.eval("SECOND_DIRTY"), False)
+
+    # Synchronous SPELL_DATA_LOAD_RESULT loop regression (unranked spell with empty subtext)
+    lua_loop = make_rotation_lua()
+    lua_loop.execute(r"""
+        LOAD_REQ_COUNT = 0
+        LOAD_REQ_BY_ID = {}
+        SPELLS = {
+            { name = "Passive Trait", spellID = 999, subName = "" },
+        }
+        BARS = {}
+        ToonAge.MageLevel12 = { RefreshGate = function() end }
+        C_Spell.GetSpellSubtext = function() return "" end
+        C_Spell.RequestLoadSpellData = function(id)
+            LOAD_REQ_COUNT = LOAD_REQ_COUNT + 1
+            LOAD_REQ_BY_ID[id] = (LOAD_REQ_BY_ID[id] or 0) + 1
+            if LOAD_REQ_COUNT > 5 then error("infinite SPELL_DATA_LOAD_RESULT loop detected") end
+            -- Mirror WoW firing SPELL_DATA_LOAD_RESULT synchronously for cached unranked spells
+            FR:OnEvent("SPELL_DATA_LOAD_RESULT", id)
+        end
+        FR = ToonAge.modules.ForeverRotation
+        -- Init + background events must NOT eagerly scan action bars or request spell loads
+        COUNTS.actionInfo = 0
+        FR:Init()
+        FR:OnEvent("ACTIONBAR_SLOT_CHANGED")
+        FR:OnEvent("SPELLS_CHANGED")
+        BG_ACTION_CALLS = COUNTS.actionInfo
+        BG_LOAD_REQS = LOAD_REQ_COUNT
+        -- Explicit render requests load AT MOST ONCE even when subtext stays ""
+        local _ = FR:GetSpellSnapshot()
+        RENDER_LOAD_REQS = LOAD_REQ_COUNT
+        STATE_999 = FR._loadAsked and FR._loadAsked[999]
+        -- Re-render after event must STILL never re-request 999
+        FR:OnEvent("SPELLS_CHANGED")
+        local _ = FR:GetSpellSnapshot()
+        AFTER_SECOND_LOAD_REQS = LOAD_REQ_COUNT
+        -- Second SPELL_DATA_LOAD_RESULT(999) must stay ignored
+        FR:OnEvent("SPELL_DATA_LOAD_RESULT", 999)
+        LOOP_SECOND_DIRTY = FR._spellDirty
+    """)
+    check("Spells Init/background events trigger 0 GetActionInfo calls", lua_loop.eval("BG_ACTION_CALLS"), 0)
+    check("Spells Init/background events trigger 0 RequestLoadSpellData calls", lua_loop.eval("BG_LOAD_REQS"), 0)
+    check("Spells synchronous empty-subtext load requests exactly once (no loop)",
+          lua_loop.eval("RENDER_LOAD_REQS"), 1)
+    check("Spells marks empty-subtext spell done after synchronous callback",
+          lua_loop.eval("STATE_999"), "done")
+    check("Spells never re-requests empty-subtext spell on subsequent SPELLS_CHANGED",
+          lua_loop.eval("AFTER_SECOND_LOAD_REQS"), 1)
+    check("Spells ignores repeat SPELL_DATA_LOAD_RESULT for done empty-subtext spell",
+          lua_loop.eval("LOOP_SECOND_DIRTY"), False)
 
 
 def make_honest_lua():

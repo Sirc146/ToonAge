@@ -62,20 +62,22 @@ M._RankNumber = RankNumber
 --- Subtext for display. Spellbook subName first, then GetSpellSubtext.
 --- Empty means the client has not loaded the text yet: ask once, and redraw
 --- when SPELL_DATA_LOAD_RESULT fires. Never a source of rank order.
-local function DisplaySubtext(subName, spellID)
+local function DisplaySubtext(subName, spellID, skipLoadRequest)
     if type(subName) == "string" and subName ~= "" then return subName end
     local sub
     if spellID and C_Spell and C_Spell.GetSpellSubtext then
         sub = Try(C_Spell.GetSpellSubtext, spellID)
     end
     if type(sub) == "string" and sub ~= "" then
-        if spellID and M._loadAsked then M._loadAsked[spellID] = nil end
+        if spellID and M._loadAsked then M._loadAsked[spellID] = "done" end
         return sub
     end
-    if spellID and C_Spell and C_Spell.RequestLoadSpellData then
+    if not skipLoadRequest and spellID and C_Spell and C_Spell.RequestLoadSpellData then
         M._loadAsked = M._loadAsked or {}
-        if not M._loadAsked[spellID] then
-            M._loadAsked[spellID] = true
+        if M._loadAsked[spellID] == nil then
+            -- Mark pending BEFORE calling RequestLoadSpellData to block
+            -- synchronous re-entrant SPELL_DATA_LOAD_RESULT loops.
+            M._loadAsked[spellID] = "pending"
             Try(C_Spell.RequestLoadSpellData, spellID)
         end
     end
@@ -122,7 +124,7 @@ M._LearnedLevel = LearnedLevel
 --- Read the spellbook into ordered line groups.
 --- @return table lines  { { name=, spells={ {name=, rank=}, ... } }, ... }
 --- @return boolean readable
-local function ReadSpellbook()
+local function ReadSpellbook(skipLoadRequest)
     local lines = {}
 
     -- Modern path — the shape DataHarvester uses and that resolves on Forever.
@@ -147,7 +149,7 @@ local function ReadSpellbook()
                             group.spells[#group.spells + 1] = {
                                 name    = tostring(item.name),
                                 spellID = item.spellID,
-                                rank    = DisplaySubtext(item.subName, item.spellID),
+                                rank    = DisplaySubtext(item.subName, item.spellID, skipLoadRequest),
                                 learned = LearnedLevel(item.spellID),
                             }
                         end
@@ -171,7 +173,7 @@ local function ReadSpellbook()
                 group.spells[#group.spells + 1] = {
                     name    = tostring(name),
                     spellID = spellID,
-                    rank    = DisplaySubtext(rank, spellID),
+                    rank    = DisplaySubtext(rank, spellID, skipLoadRequest),
                     learned = LearnedLevel(spellID),
                 }
             end
@@ -983,12 +985,16 @@ end
 local function SyncGuide()
     local Guide = TA.MageLevel12
     if not (Guide and Guide.RefreshGate) then return end
-    local ok, snap = pcall(M.GetSpellSnapshot, M)
     local lines, readable
-    if ok and type(snap) == "table" then
-        lines, readable = snap.lines, snap.readable
+    if M._spellCache and not M._spellDirty then
+        lines, readable = M._spellCache.lines, M._spellCache.readable
     else
-        lines, readable = nil, false
+        local ok, l, r = pcall(ReadSpellbook, true)
+        if ok then
+            lines, readable = l, r
+        else
+            lines, readable = nil, false
+        end
     end
     Guide.RefreshGate(lines, readable and "read" or "unreadable")
 end
@@ -1105,16 +1111,25 @@ function M:PaintBar()
     end
 end
 
+local SYNC_GUIDE_EVENTS = {
+    SPELLS_CHANGED              = true,
+    LEARNED_SPELL_IN_SKILL_LINE = true,
+    LEARNED_SPELL_IN_TAB        = true,
+    PLAYER_LEVEL_UP             = true,
+}
+
 function M:OnEvent(event, spellID)
-    -- An unrelated spell-data load must not touch the guide gate. Refreshing
-    -- first, then returning, would drop or replace that gate without a redraw
-    -- and the old icon bar would come back beside the guide still on screen.
+    -- An unrelated spell-data load must not touch the guide gate. Only a
+    -- spellID we explicitly requested ("pending") invalidates once, and moves
+    -- permanently to "done" so unranked spells with empty subtext never loop.
     if event == "SPELL_DATA_LOAD_RESULT" then
-        if not (spellID and M._loadAsked and M._loadAsked[spellID]) then return end
-        M._loadAsked[spellID] = nil
+        if not (spellID and M._loadAsked and M._loadAsked[spellID] == "pending") then return end
+        M._loadAsked[spellID] = "done"
     end
     self:InvalidateCache(event)
-    SyncGuide()
+    if SYNC_GUIDE_EVENTS[event] then
+        SyncGuide()
+    end
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
