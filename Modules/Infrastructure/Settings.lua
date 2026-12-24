@@ -706,26 +706,49 @@ function Settings:Render(content, sidebar)
         y = y - 8
     end
 
+    local function BridgeLoaded(id)
+        local AB = TA.AddonBridge
+        if AB and type(AB.IsLoaded) == "function" then
+            local ok, loaded = pcall(AB.IsLoaded, AB, id)
+            if ok and loaded then return true end
+        end
+        if id == "zygor" and U and type(U.ZygorLoaded) == "function" then
+            local ok, loaded = pcall(U.ZygorLoaded)
+            if ok and loaded then return true end
+        end
+        return false
+    end
+
     -- Quest automation: the protected-action features. Absent from builds that removed them.
     local hasGuideDefer = Has("AutoQuest", "AutoEquip", "QuestTracker", "Arrow")
     local guideHosts = Has("AutoQuest", "AutoEquip", "QuestTracker", "VendorAssist")
+    local zygorOn  = BridgeLoaded("zygor")
+    local mittenOn = BridgeLoaded("mittenquest")
+    local melloOn  = BridgeLoaded("melloquest")
     if guideHosts then
         y = MakeSection(content, y, w, "QUEST AUTOMATION")
 
         if hasGuideDefer then
-            y = MakeToggleRow(content, y, w, "Let Zygor handle questing, arrow and auto-equip when it's loaded", function()
-                local t = TA.charDB and TA.charDB.tracker
-                return not (t and t.deferToZygor == false)
-            end, function()
-                if TA.charDB then
-                    TA.charDB.tracker = TA.charDB.tracker or {}
-                    local on = TA.charDB.tracker.deferToZygor ~= false
-                    TA.charDB.tracker.deferToZygor = not on
-                end
-            end)
-
-            y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
-            y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+            -- Silent coexistence: show each deferral toggle ONLY when that addon
+            -- is actually loaded. Saved off values stay intact in SavedVariables.
+            if zygorOn then
+                y = MakeToggleRow(content, y, w, "Let Zygor handle questing, arrow and auto-equip when it's loaded", function()
+                    local t = TA.charDB and TA.charDB.tracker
+                    return not (t and t.deferToZygor == false)
+                end, function()
+                    if TA.charDB then
+                        TA.charDB.tracker = TA.charDB.tracker or {}
+                        local on = TA.charDB.tracker.deferToZygor ~= false
+                        TA.charDB.tracker.deferToZygor = not on
+                    end
+                end)
+            end
+            if mittenOn then
+                y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
+            end
+            if melloOn then
+                y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+            end
         end
 
         -- Direct opt-in automation switches (always start OFF; Shift pauses).
@@ -1150,11 +1173,17 @@ function Settings:Render(content, sidebar)
         y = y - 30
     end
 
-    if not guideHosts and hasGuideDefer then
+    if not guideHosts and hasGuideDefer and (zygorOn or mittenOn or melloOn) then
         y = MakeSection(content, y, w, "GUIDE ADDONS")
-        y = GuideToggle(y, "deferToZygor", "Let Zygor handle questing, arrow and auto-equip when it's loaded")
-        y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
-        y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+        if zygorOn then
+            y = GuideToggle(y, "deferToZygor", "Let Zygor handle questing, arrow and auto-equip when it's loaded")
+        end
+        if mittenOn then
+            y = GuideToggle(y, "deferToMittenQuest", "Let MittenQuest handle questing, arrow and auto-equip when it's loaded")
+        end
+        if melloOn then
+            y = GuideToggle(y, "deferToMelloQuestList", "Let MelloUI Quest List handle questing, arrow and auto-equip when it's loaded")
+        end
         y = y - 8
     end
 

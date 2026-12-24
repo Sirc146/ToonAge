@@ -367,11 +367,12 @@ function B:DrawReport(content, y, width, frames)
     local isModern = TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
     local accent = isModern and TA.Theme.active.accent and TA.Theme.active.accent.primary
     local hdr = Acquire("FS", "OVERLAY")
+    local devMode = (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true)
     if hdr then
         if hdr.SetFont and STANDARD_TEXT_FONT then
             pcall(hdr.SetFont, hdr, STANDARD_TEXT_FONT, 10, "OUTLINE")
         end
-        if hdr.SetText then hdr:SetText("OTHER ADDONS") end
+        if hdr.SetText then hdr:SetText(devMode and "OTHER ADDONS (DEV)" or "DETECTED ADDONS") end
         if hdr.SetTextColor then
             if isModern and type(accent) == "table" then
                 hdr:SetTextColor(accent[1], accent[2], accent[3], 1)
@@ -393,50 +394,61 @@ function B:DrawReport(content, y, width, frames)
         end
     end
     y = y - 22
-    local devMode = (TA.IsDevMode and TA:IsDevMode()) or (TA.debug == true)
     local rowW = math.max(120, width - 28)
 
     if not devMode then
-        -- Clean player-facing 2-column rows: addon name left, Loaded/Not loaded right.
-        -- Hides verbose "UNVERIFIED folder/global/saved" probe notes unless Developer Tools is on.
+        -- Silent coexistence: player view shows ONLY actually loaded non-Blizzard
+        -- addons (never advertises unloaded addons). Full catalog stays in Dev Mode.
         local ok, rows = pcall(self.Detect, self)
         if not ok or type(rows) ~= "table" then return y end
+        local loaded = {}
         for i = 1, #rows do
             local row = rows[i]
-            if type(row) == "table" then
-                local lbl = Acquire("FS", "OVERLAY")
-                if lbl then
-                    if lbl.SetFont and STANDARD_TEXT_FONT then
-                        pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
-                    end
-                    if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
-                    if lbl.SetWidth then lbl:SetWidth(rowW - 76) end
-                    if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
-                    if lbl.SetWordWrap then lbl:SetWordWrap(false) end
-                    if lbl.SetText then lbl:SetText(tostring(row.label or "")) end
-                    if lbl.SetTextColor then
-                        if row.loaded then
-                            lbl:SetTextColor(0.90, 0.92, 0.95, 1)
-                        else
-                            lbl:SetTextColor(0.55, 0.58, 0.64, 1)
-                        end
-                    end
-                end
-
-                local val = Acquire("FS", "OVERLAY")
-                if val then
-                    if val.SetFont and STANDARD_TEXT_FONT then
-                        pcall(val.SetFont, val, STANDARD_TEXT_FONT, 10, "")
-                    end
-                    if val.SetPoint then val:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y) end
-                    if val.SetWidth then val:SetWidth(74) end
-                    if val.SetJustifyH then val:SetJustifyH("RIGHT") end
-                    if val.SetText then
-                        val:SetText(row.loaded and "|cFF46C86ALoaded|r" or "|cFF6E7682Not loaded|r")
-                    end
-                end
-                y = y - 18
+            if type(row) == "table" and row.loaded and row.id ~= "blizzard" then
+                loaded[#loaded + 1] = row
             end
+        end
+        if #loaded == 0 then
+            local empty = Acquire("FS", "OVERLAY")
+            if empty then
+                if empty.SetFont and STANDARD_TEXT_FONT then
+                    pcall(empty.SetFont, empty, STANDARD_TEXT_FONT, 10, "")
+                end
+                if empty.SetPoint then empty:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+                if empty.SetWidth then empty:SetWidth(rowW) end
+                if empty.SetJustifyH then empty:SetJustifyH("LEFT") end
+                if empty.SetWordWrap then empty:SetWordWrap(false) end
+                if empty.SetText then empty:SetText("Running standalone") end
+                if empty.SetTextColor then empty:SetTextColor(0.62, 0.65, 0.70, 1) end
+            end
+            return y - 26
+        end
+        for i = 1, #loaded do
+            local row = loaded[i]
+            local lbl = Acquire("FS", "OVERLAY")
+            if lbl then
+                if lbl.SetFont and STANDARD_TEXT_FONT then
+                    pcall(lbl.SetFont, lbl, STANDARD_TEXT_FONT, 10, "")
+                end
+                if lbl.SetPoint then lbl:SetPoint("TOPLEFT", content, "TOPLEFT", 14, y) end
+                if lbl.SetWidth then lbl:SetWidth(rowW - 76) end
+                if lbl.SetJustifyH then lbl:SetJustifyH("LEFT") end
+                if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+                if lbl.SetText then lbl:SetText(tostring(row.label or "")) end
+                if lbl.SetTextColor then lbl:SetTextColor(0.90, 0.92, 0.95, 1) end
+            end
+
+            local val = Acquire("FS", "OVERLAY")
+            if val then
+                if val.SetFont and STANDARD_TEXT_FONT then
+                    pcall(val.SetFont, val, STANDARD_TEXT_FONT, 10, "")
+                end
+                if val.SetPoint then val:SetPoint("TOPRIGHT", content, "TOPRIGHT", -14, y) end
+                if val.SetWidth then val:SetWidth(74) end
+                if val.SetJustifyH then val:SetJustifyH("RIGHT") end
+                if val.SetText then val:SetText("|cFF46C86ALoaded|r") end
+            end
+            y = y - 18
         end
         return y - 8
     end

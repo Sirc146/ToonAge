@@ -1304,7 +1304,7 @@ function M:BuildNowItems(opts)
                 status      = "warning",
                 title       = "Gear weights marked [Stale]",
                 value       = "[Stale]",
-                detail      = string.format("%s (%s) -- %s. Re-import updated Pawn weights in Gear.",
+                detail      = string.format("%s (%s) -- %s. Re-import updated weights in Gear.",
                     profile.name or "Custom", profile.source or "user import", reason or "outdated"),
                 actionLabel = "Open Gear",
                 actionTab   = "gear",
@@ -1440,7 +1440,7 @@ function M:OpenImportDialog()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -14)
-    title:SetText("Import Pawn:v1: Stat Weights")
+    title:SetText("Import Custom Stat Weights")
 
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", -6, -6)
@@ -1485,7 +1485,7 @@ function M:OpenImportDialog()
     status:SetPoint("BOTTOMLEFT", 16, 46)
     status:SetPoint("BOTTOMRIGHT", -16, 46)
     status:SetJustifyH("LEFT")
-    status:SetText("Paste a Pawn:v1: string above and click Import.")
+    status:SetText("Paste a standard Pawn:v1: weight string below and click Import.")
 
     local importBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     importBtn:SetSize(120, 24)
@@ -1586,7 +1586,7 @@ M.SlashCommands = {
                 tostring(profile.date), tostring(profile.source),
                 stale and (" [Stale: " .. reason .. "]") or "")
         else
-            lines[#lines + 1] = "Profile: none (use /ta weights import to paste a Pawn:v1: string)"
+            lines[#lines + 1] = "Profile: none (use /ta weights import to add custom weights)"
         end
         lines[#lines + 1] = sup
             and ("Tooltip %: suppressed (deferring to " .. tostring(scorer) .. ")")
