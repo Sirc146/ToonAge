@@ -156,8 +156,25 @@ local function LevelSkillCap()
     return level * 5
 end
 
+M._skillsDirty = true
+M._skillsCache = nil
+
+function M:InvalidateCache(reason)
+    self._skillsDirty = true
+    self._skillsCache = nil
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
 --- Every skill line as { name, rank, max, mod, id, cat, header }.
 local function ReadSkillLines()
+    local level = Num(Try(UnitLevel, "player"))
+    local cached = M._skillsCache
+    if not M._skillsDirty and cached and cached.level == level then
+        return cached.lines
+    end
     local out = {}
     if C_SkillInfo and C_SkillInfo.GetNumSkillLines and C_SkillInfo.GetSkillLineInfo then
         local n = Num(Try(C_SkillInfo.GetNumSkillLines)) or 0
@@ -173,7 +190,11 @@ local function ReadSkillLines()
                 }
             end
         end
-        if #out > 0 then return out end
+        if #out > 0 then
+            M._skillsCache = { level = level, lines = out }
+            M._skillsDirty = false
+            return out
+        end
     end
     if type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
         local n = Num(Try(GetNumSkillLines)) or 0
@@ -187,6 +208,10 @@ local function ReadSkillLines()
                     mod = Num(mod) or 0, cat = cat, header = isHeader and true or false }
             end
         end
+    end
+    if #out > 0 then
+        M._skillsCache = { level = level, lines = out }
+        M._skillsDirty = false
     end
     return out
 end
@@ -920,16 +945,23 @@ function M:Render(content, side)
 end
 
 function M:OnEvent(event)
+    if event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP"
+        or event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED"
+        or event == "PLAYER_ENTERING_WORLD" then
+        self:InvalidateCache(event)
+    end
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
 M.Events = {
     "PLAYER_LEVEL_UP",
     "PLAYER_EQUIPMENT_CHANGED",
+    "UNIT_INVENTORY_CHANGED",
     "UNIT_STATS",
     "UNIT_RESISTANCES",
     "SKILL_LINES_CHANGED",
     "PLAYER_XP_UPDATE",
+    "PLAYER_ENTERING_WORLD",
 }
 
 return M

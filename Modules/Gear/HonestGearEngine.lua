@@ -401,6 +401,21 @@ function M:GetActiveProfile(opts)
     return self:GetProfile(self:CurrentFlavor(), id.classToken, id.specKey)
 end
 
+M._nowDirty = true
+M._nowCache = nil
+M._altBoeCache = nil
+
+function M:InvalidateCache(reason)
+    self._nowDirty = true
+    self._nowCache = nil
+    self._bagCache = nil
+    self._altBoeCache = nil
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
 function M:SaveProfile(profile, flavor, classToken, specKey)
     if type(profile) ~= "table" then return false, "Invalid profile" end
     local id = self:CurrentPlayerIdentity()
@@ -412,7 +427,7 @@ function M:SaveProfile(profile, flavor, classToken, specKey)
     store.profiles[flavor] = store.profiles[flavor] or {}
     store.profiles[flavor][classToken] = store.profiles[flavor][classToken] or {}
     store.profiles[flavor][classToken][key] = profile
-    self._bagCache = nil
+    self:InvalidateCache("WEIGHTS_CHANGED")
     return true, flavor .. ":" .. classToken .. ":" .. key
 end
 
@@ -428,7 +443,7 @@ function M:ClearProfile(flavor, classToken, specKey)
     if type(byClass) ~= "table" then return false end
     local existed = byClass[key] ~= nil
     byClass[key] = nil
-    self._bagCache = nil
+    self:InvalidateCache("WEIGHTS_CHANGED")
     return existed
 end
 
@@ -1164,10 +1179,18 @@ function M:SaveAltSnapshot()
 end
 
 function M:ScanBagAltBoEs(opts)
-    local matches = {}
-    local store = self:EnsureStore()
+    local useCache = (opts == nil) and not InCombat()
     local id = (opts and opts.playerIdentity) or self:CurrentPlayerIdentity()
     local flavor = (opts and opts.flavor) or self:CurrentFlavor()
+    if useCache and not self._nowDirty and self._altBoeCache
+        and self._altBoeCache.level == id.level
+        and self._altBoeCache.specKey == id.specKey
+        and self._altBoeCache.flavor == flavor then
+        return self._altBoeCache.matches
+    end
+
+    local matches = {}
+    local store = self:EnsureStore()
     local roster = (opts and opts.altRoster) or store.altRoster or {}
 
     local bagItems = {}
@@ -1187,54 +1210,65 @@ function M:ScanBagAltBoEs(opts)
     end
 
     for _, link in ipairs(bagItems) do
-        local flags = ReadItemFlags(link, opts)
+        -- Check equip location BEFORE scanning tooltip flags so non-equippable
+        -- food/cloth/reagents never trigger C_TooltipInfo.GetHyperlink.
         local meta = ReadItemMeta(link, opts)
-        if meta and meta.equipLoc and EQUIP_SLOTS[meta.equipLoc]
-            and flags.isBoE and not flags.isSoulbound then
-            local stats = ReadItemStats(link, opts)
-            local slots = EQUIP_SLOTS[meta.equipLoc]
-            for charKey, alt in pairs(roster) do
-                if type(alt) == "table"
-                    and charKey ~= id.charKey
-                    and alt.flavor == flavor
-                    and (flavor == "retail" or (alt.realm == id.realm and alt.faction == id.faction and alt.faction ~= nil))
-                    and (meta.reqLevel or 0) <= ((alt.level or 1) + 5)
-                    and ClassCanUseItem(meta, alt.classToken, math.max(alt.level or 1, meta.reqLevel or 1), flavor) then
-                    local altProfile = self:GetProfile(flavor, alt.classToken, alt.specKey)
-                    if altProfile and stats then
-                        local stale = M.IsProfileStale(altProfile, opts and opts.nowTime, opts and opts.currentBuild)
-                        local score = M.ScoreStats(stats, altProfile.weights)
-                        if score > 0 then
-                            matches[#matches + 1] = {
-                                link       = link,
-                                itemName   = meta.name or "BoE Item",
-                                altName    = alt.name or charKey,
-                                altClass   = alt.classToken,
-                                ilvlOnly   = false,
-                                stale      = stale,
-                                label      = string.format("%s (%s)%s", alt.name or charKey, alt.classToken, stale and " [Stale]" or ""),
-                            }
-                        end
-                    else
-                        local bestAltIlvl
-                        for _, s in ipairs(slots) do
-                            local il = (type(alt.slotIlvls) == "table" and tonumber(alt.slotIlvls[s])) or 0
-                            if not bestAltIlvl or il < bestAltIlvl then bestAltIlvl = il end
-                        end
-                        if (meta.ilvl or 0) > (bestAltIlvl or 0) then
-                            matches[#matches + 1] = {
-                                link     = link,
-                                itemName = meta.name or "BoE Item",
-                                altName  = alt.name or charKey,
-                                altClass = alt.classToken,
-                                ilvlOnly = true,
-                                label    = string.format("%s (%s): ilvl only -- no alt weights", alt.name or charKey, alt.classToken),
-                            }
+        if meta and meta.equipLoc and EQUIP_SLOTS[meta.equipLoc] then
+            local flags = ReadItemFlags(link, opts)
+            if flags.isBoE and not flags.isSoulbound then
+                local stats = ReadItemStats(link, opts)
+                local slots = EQUIP_SLOTS[meta.equipLoc]
+                for charKey, alt in pairs(roster) do
+                    if type(alt) == "table"
+                        and charKey ~= id.charKey
+                        and alt.flavor == flavor
+                        and (flavor == "retail" or (alt.realm == id.realm and alt.faction == id.faction and alt.faction ~= nil))
+                        and (meta.reqLevel or 0) <= ((alt.level or 1) + 5)
+                        and ClassCanUseItem(meta, alt.classToken, math.max(alt.level or 1, meta.reqLevel or 1), flavor) then
+                        local altProfile = self:GetProfile(flavor, alt.classToken, alt.specKey)
+                        if altProfile and stats then
+                            local stale = M.IsProfileStale(altProfile, opts and opts.nowTime, opts and opts.currentBuild)
+                            local score = M.ScoreStats(stats, altProfile.weights)
+                            if score > 0 then
+                                matches[#matches + 1] = {
+                                    link       = link,
+                                    itemName   = meta.name or "BoE Item",
+                                    altName    = alt.name or charKey,
+                                    altClass   = alt.classToken,
+                                    ilvlOnly   = false,
+                                    stale      = stale,
+                                    label      = string.format("%s (%s)%s", alt.name or charKey, alt.classToken, stale and " [Stale]" or ""),
+                                }
+                            end
+                        else
+                            local bestAltIlvl
+                            for _, s in ipairs(slots) do
+                                local il = (type(alt.slotIlvls) == "table" and tonumber(alt.slotIlvls[s])) or 0
+                                if not bestAltIlvl or il < bestAltIlvl then bestAltIlvl = il end
+                            end
+                            if (meta.ilvl or 0) > (bestAltIlvl or 0) then
+                                matches[#matches + 1] = {
+                                    link     = link,
+                                    itemName = meta.name or "BoE Item",
+                                    altName  = alt.name or charKey,
+                                    altClass = alt.classToken,
+                                    ilvlOnly = true,
+                                    label    = string.format("%s (%s): ilvl only -- no alt weights", alt.name or charKey, alt.classToken),
+                                }
+                            end
                         end
                     end
                 end
             end
         end
+    end
+    if useCache then
+        self._altBoeCache = {
+            level   = id.level,
+            specKey = id.specKey,
+            flavor  = flavor,
+            matches = matches,
+        }
     end
     return matches
 end
@@ -1292,8 +1326,16 @@ end
 -- ── Now Tab Cards ────────────────────────────────────────────────────────────
 
 function M:BuildNowItems(opts)
-    local items = {}
+    local useCache = (opts == nil) and not InCombat()
     local profile = self:GetActiveProfile(opts)
+    local curId = useCache and self:CurrentPlayerIdentity() or nil
+    if useCache and not self._nowDirty and self._nowCache
+        and self._nowCache.level == curId.level
+        and self._nowCache.profile == profile then
+        return self._nowCache.items
+    end
+
+    local items = {}
 
     if profile then
         local stale, reason = M.IsProfileStale(profile, opts and opts.nowTime, opts and opts.currentBuild)
@@ -1381,6 +1423,14 @@ function M:BuildNowItems(opts)
         }
     end
 
+    if useCache then
+        self._nowCache = {
+            level   = curId.level,
+            profile = profile,
+            items   = items,
+        }
+        self._nowDirty = false
+    end
     return items
 end
 
@@ -1533,7 +1583,6 @@ local function ScheduleRefresh(event)
     M._refreshPending = true
     local function Run()
         M._refreshPending = nil
-        M._bagCache = nil
         if event == "PLAYER_LOGIN" or event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_LEVEL_UP" then
             pcall(M.SaveAltSnapshot, M)
         end
@@ -1546,19 +1595,34 @@ local function ScheduleRefresh(event)
 end
 
 function M:OnEvent(event)
+    -- Synchronously mark dirty so reads never see stale data during debounce.
+    self:InvalidateCache(event)
     if event == "PLAYER_REGEN_ENABLED" then
         ScheduleRefresh(event)
         return
     end
     if InCombat() then return end
+    if event == "BAG_UPDATE" then return end
     ScheduleRefresh(event)
 end
 
 M.Events = {
     "PLAYER_LOGIN",
+    "PLAYER_ENTERING_WORLD",
     "PLAYER_EQUIPMENT_CHANGED",
+    "UNIT_INVENTORY_CHANGED",
     "BAG_UPDATE_DELAYED",
+    "BAG_UPDATE",
     "PLAYER_LEVEL_UP",
+    "PLAYER_TALENT_UPDATE",
+    "TRAIT_CONFIG_UPDATED",
+    "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
+    "CHARACTER_POINTS_CHANGED",
+    "SOCKET_INFO_UPDATE",
+    "UPDATE_INVENTORY_DURABILITY",
+    "GET_ITEM_INFO_RECEIVED",
+    "ITEM_DATA_LOAD_RESULT",
     "PLAYER_REGEN_ENABLED",
 }
 

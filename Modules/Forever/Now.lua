@@ -122,10 +122,17 @@ function M:BuildItems()
             local side = (TA.Compat and TA.Compat.PlayerFaction and Try(TA.Compat.PlayerFaction))
                 or (type(UnitFactionGroup) == "function" and Try(UnitFactionGroup, "player")) or nil
             local knownByName = {}
-            local M = TA.GetModule and TA:GetModule("ForeverMageSuggest") or nil
-            if M and type(M.ScanLiveSpellbook) == "function" then
-                local okS, byName = pcall(M.ScanLiveSpellbook)
-                if okS and type(byName) == "table" then knownByName = byName end
+            if R and type(R.GetSpellSnapshot) == "function" then
+                local okS, snap = pcall(R.GetSpellSnapshot, R)
+                if okS and type(snap) == "table" and type(snap.knownByName) == "table" then
+                    knownByName = snap.knownByName
+                end
+            else
+                local MS = TA.GetModule and TA:GetModule("ForeverMageSuggest") or nil
+                if MS and type(MS.ScanLiveSpellbook) == "function" then
+                    local okS, byName = pcall(MS.ScanLiveSpellbook)
+                    if okS and type(byName) == "table" then knownByName = byName end
+                end
             end
             local portals = SP.GetMagePortals(level, side, knownByName)
             local verifiedDue = {}
@@ -569,7 +576,18 @@ function M:Render(content, side)
     L:Finish(content, y)
 end
 
+M._itemsDirty = true
+
+function M:InvalidateCache(reason)
+    self._itemsDirty = true
+    self._lastInvalidateReason = reason
+end
+
 function M:OnEvent(event)
+    self:InvalidateCache(event)
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+        return
+    end
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
@@ -577,9 +595,24 @@ M.Events = {
     "PLAYER_LEVEL_UP",
     "PLAYER_TALENT_UPDATE",
     "TRAIT_CONFIG_UPDATED",
+    "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
     "CHARACTER_POINTS_CHANGED",
     "SPELLS_CHANGED",
+    "LEARNED_SPELL_IN_SKILL_LINE",
     "SKILL_LINES_CHANGED",
+    "BAG_UPDATE_DELAYED",
+    "PLAYER_EQUIPMENT_CHANGED",
+    "UNIT_INVENTORY_CHANGED",
+    "SOCKET_INFO_UPDATE",
+    "UPDATE_INVENTORY_DURABILITY",
+    "GET_ITEM_INFO_RECEIVED",
+    "ITEM_DATA_LOAD_RESULT",
+    "PLAYER_UPDATE_RESTING",
+    "UPDATE_EXHAUSTION",
+    "ZONE_CHANGED_NEW_AREA",
+    "QUEST_TURNED_IN",
+    "PLAYER_ENTERING_WORLD",
 }
 
 return M

@@ -160,9 +160,12 @@ def test_record_name():
 
 def test_wired():
     src = read("Modules/Forever/Gear.lua")
+    snap_start = src.index("BuildEnchantSnapshot = function")
+    snap_body = src[snap_start:src.index("\nend", snap_start)]
     start = src.index("RenderEnchants = function")
     body = src[start:src.index("\nend", start)]
-    check("Enchants & crafting builds the list through CraftRows", "M.CraftRows(" in body, True)
+    check("Enchants & crafting builds the list through CraftRows",
+          "M.CraftRows(" in snap_body and "BuildEnchantSnapshot" in body, True)
     items = read("Data/Forever/Items.lua")
     check("Heavy Linen Gloves is a single shipped item row", items.count('[4307]'), 1)
     check("Barbaric Linen Vest is not a duplicate shipped row", items.count("Barbaric Linen Vest") <= 1, True)
