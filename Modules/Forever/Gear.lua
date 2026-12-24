@@ -77,6 +77,7 @@ local QUALITY_HEX = {
 --- name, itemLevel, quality, link for an item link/id, via C_Item then globals.
 local itemInfoCache, itemInfoCount = {}, 0
 local fullInfoCache, fullInfoCount = {}, 0
+local itemStatsCache, itemStatsCount = {}, 0
 
 local function ItemInfo(link)
     if not link then return nil end
@@ -107,12 +108,26 @@ end
 --- Item stat table for a link, via C_Item.GetItemStats then the global.
 local function ItemStats(link)
     if not link then return nil end
-    if C_Item and C_Item.GetItemStats then
-        local t = Try(C_Item.GetItemStats, link)
-        if type(t) == "table" then return t end
+    local hit = itemStatsCache[link]
+    if hit ~= nil then
+        if hit == false then return nil end
+        return hit
     end
-    local t = Try(GetItemStats, link)
-    if type(t) == "table" then return t end
+    local t
+    if C_Item and C_Item.GetItemStats then
+        t = Try(C_Item.GetItemStats, link)
+    end
+    if type(t) ~= "table" then
+        t = Try(GetItemStats, link)
+    end
+    if type(t) == "table" then
+        if itemStatsCount >= 256 then
+            itemStatsCache, itemStatsCount = {}, 0
+        end
+        itemStatsCache[link] = t
+        itemStatsCount = itemStatsCount + 1
+        return t
+    end
     return nil
 end
 
@@ -534,12 +549,14 @@ M.JudgeContext = JudgeContext
 
 local VERDICT_ORDER = { better = 1, trade = 2, unchecked = 3 }
 
+local GetScanSnapshot
+
 --- Equippable bag items that beat what you wear on the client's own numbers.
-local function BagUpgrades()
+local function BagUpgrades(ctxOverride)
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemLink) then
         return nil
     end
-    local ctx = JudgeContext()
+    local ctx = ctxOverride or JudgeContext()
     local out = {}
     for bag = 0, 4 do
         local n = Num(Try(C_Container.GetContainerNumSlots, bag)) or 0
@@ -557,25 +574,29 @@ local function BagUpgrades()
     end)
     return out
 end
-M.BagUpgrades = function() return BagUpgrades() end
+M.BagUpgrades = function()
+    local snap = GetScanSnapshot and GetScanSnapshot() or nil
+    if snap then return snap.bagUpgrades end
+    return BagUpgrades()
+end
 
 local function Colored(name, quality)
     if not name then return "|cFF6E6A62loading...|r" end
     return "|cFF" .. (QUALITY_HEX[quality or 1] or "ffffff") .. name .. "|r"
 end
 
-local function RenderGearCheck(content, y, rows)
-    local level = Num(Try(UnitLevel, "player"))
-    local skills = SkillMap()
+local function RenderGearCheck(content, y, rows, snap)
+    local ctx = snap and snap.ctx
+    local skills = (ctx and ctx.skills) or SkillMap()
     y = L:SectionHeader(content, y, "Gear Check",
         "What your gear says right now. Facts only: item levels, skills and racials the client reports.")
 
     -- Weapons: type, skill against cap, racial specialization.
-    local specs = WeaponSpecs()
+    local specs = (snap and snap.specs) or WeaponSpecs()
     local anyWeapon = false
     for _, hand in ipairs({ { 16, "Main Hand" }, { 17, "Off Hand" }, { 18, "Ranged" } }) do
-        local link = Try(GetInventoryItemLink, "player", hand[1])
-        local info = link and FullInfo(link)
+        local eq = ctx and ctx.equipped and ctx.equipped[hand[1]]
+        local info = eq and eq.info or (not ctx and FullInfo(Try(GetInventoryItemLink, "player", hand[1])) or nil)
         if info and info.classID == WEAPON_CLASS then
             anyWeapon = true
             local sk = skills[WEAPON_SKILL[info.subclassID or -1] or -1]
@@ -603,7 +624,8 @@ local function RenderGearCheck(content, y, rows)
     for _, sp in ipairs(specs) do
         local using = false
         for _, slot in ipairs({ 16, 17, 18 }) do
-            local info = FullInfo(Try(GetInventoryItemLink, "player", slot))
+            local eq = ctx and ctx.equipped and ctx.equipped[slot]
+            local info = eq and eq.info or (not ctx and FullInfo(Try(GetInventoryItemLink, "player", slot)) or nil)
             if info and info.classID == WEAPON_CLASS and sp.subclasses[info.subclassID or -1] then using = true end
         end
         if not using then
@@ -633,7 +655,7 @@ local function RenderGearCheck(content, y, rows)
     end
 
     -- Bag items, judged on the client's own numbers (see Judge).
-    local ups = BagUpgrades()
+    local ups = (snap and snap.bagUpgrades) or (not snap and BagUpgrades(ctx) or nil)
     if ups and #ups > 0 then
         local HEAD = {
             better    = { "Better on every number the client reports:", L.C_SUCCESS, "good" },
@@ -889,10 +911,12 @@ local function PlayerClassAndSpec()
 end
 
 --- Layout status for one item-stat key, or nil when this spec has no tone.
-local function StatToneStatus(key)
+local function StatToneStatus(key, classToken, specName)
     local SP = TA.StatPriority
     if not (SP and SP.ToneForItemKey and SP.BarStatus) then return nil end
-    local classToken, specName = PlayerClassAndSpec()
+    if not (classToken and specName) then
+        classToken, specName = PlayerClassAndSpec()
+    end
     if not (classToken and specName) then return nil end
     return SP:BarStatus(SP:ToneForItemKey(classToken, specName, key))
 end
@@ -978,7 +1002,7 @@ function M.ExplainConflict(entry)
     }
 end
 
-local function RenderStatPriority(content, y)
+local function RenderStatPriority(content, y, snap)
     y = L:SectionHeader(content, y, "Suggested stat priority",
         "Public Forever guides. Not a score. Which list to follow is not decided yet.")
     local SP = TA.StatPriority
@@ -987,6 +1011,7 @@ local function RenderStatPriority(content, y)
         local function pick(nextMode)
             return function()
                 if TA.db then SP:SetView(nextMode) end
+                if M.InvalidateCache then M:InvalidateCache("STAT_PRIORITY_VIEW") end
                 if TA.GearAdvice and TA.GearAdvice.RefreshArrows then
                     pcall(TA.GearAdvice.RefreshArrows, TA.GearAdvice)
                 end
@@ -1007,7 +1032,12 @@ local function RenderStatPriority(content, y)
             },
         }, { label = "Show" })
     end
-    local classToken, specName = PlayerClassAndSpec()
+    local classToken, specName
+    if snap then
+        classToken, specName = snap.classToken, snap.specName
+    else
+        classToken, specName = PlayerClassAndSpec()
+    end
     if not (SP and SP.Get and classToken and specName) then
         y = L:Paragraph(content, y,
             "No spec yet. The tree with the most points spent is the spec. "
@@ -1078,10 +1108,17 @@ local function RenderStatPriority(content, y)
     return y
 end
 
-local function RenderTotals(content, y, totals, contrib)
+local function RenderTotals(content, y, totals, contrib, snap)
     y = L:SectionHeader(content, y, "Combined Stats",
         "Summed from equipped items as the client reports them. Hover a bar to "
         .. "see which slots it came from.")
+
+    local classToken, specName
+    if snap then
+        classToken, specName = snap.classToken, snap.specName
+    else
+        classToken, specName = PlayerClassAndSpec()
+    end
 
     -- Ordered known stats first, then anything the client returned that has no
     -- label here -- surfaced under its raw key so an unknown stat is visible
@@ -1117,7 +1154,7 @@ local function RenderTotals(content, y, totals, contrib)
 
     for _, e in ipairs(ordered) do
         local segs = contrib[e.key]
-        local toneStatus = StatToneStatus(e.key)
+        local toneStatus = StatToneStatus(e.key, classToken, specName)
         if scale and L.StackBar and segs and #segs > 0 then
             y = L:StackBar(content, y, {
                 label = StatLabel(e.key),
@@ -1228,6 +1265,90 @@ end
 -- Defined further down (with the vendor and recipe code it shares helpers
 -- with); declared here so Render, which comes first, can call it.
 local RenderEnchants
+local BuildEnchantSnapshot
+
+M._scanDirty = true
+M._scanCache = nil
+
+local function RecipeStamp()
+    local recipes = TA.charDB and TA.charDB.recipes
+    if type(recipes) ~= "table" then return "0:0" end
+    local n, maxAt = 0, 0
+    for _, rec in pairs(recipes) do
+        n = n + 1
+        local at = type(rec) == "table" and tonumber(rec.at) or 0
+        if at and at > maxAt then maxAt = at end
+    end
+    return tostring(n) .. ":" .. tostring(maxAt)
+end
+
+function M:InvalidateCache(reason)
+    self._scanDirty = true
+    self._scanCache = nil
+    itemStatsCache, itemStatsCount = {}, 0
+    if reason == "GET_ITEM_INFO_RECEIVED" or reason == "ITEM_DATA_LOAD_RESULT" then
+        itemInfoCache, itemInfoCount = {}, 0
+        fullInfoCache, fullInfoCount = {}, 0
+    end
+    if reason == "SOCKET_INFO_UPDATE" then
+        effectCache = {}
+    end
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
+GetScanSnapshot = function()
+    local spView = (TA.StatPriority and TA.StatPriority.View and TA.StatPriority:View()) or nil
+    local recipeStamp = RecipeStamp()
+    local level = Num(Try(UnitLevel, "player"))
+    local classToken, specName = PlayerClassAndSpec()
+    local cached = M._scanCache
+    if not M._scanDirty and cached
+        and cached.spView == spView
+        and cached.recipeStamp == recipeStamp
+        and cached.level == level
+        and cached.classToken == classToken
+        and cached.specName == specName then
+        return cached
+    end
+
+    local rows, totals, contrib, equippedCount, emptyCount, avgIlvl = ScanEquipped()
+    local ctx = JudgeContext()
+    local specs = WeaponSpecs()
+    local bagUpgrades = BagUpgrades(ctx)
+    local hasUnchecked = false
+    for _, u in ipairs(bagUpgrades or {}) do
+        if u.verdict == "unchecked" then
+            hasUnchecked = true
+            break
+        end
+    end
+    local enchantData = BuildEnchantSnapshot and BuildEnchantSnapshot(ctx, classToken, specName) or nil
+
+    local snap = {
+        spView        = spView,
+        recipeStamp   = recipeStamp,
+        level         = level,
+        rows          = rows,
+        totals        = totals,
+        contrib       = contrib,
+        equippedCount = equippedCount,
+        emptyCount    = emptyCount,
+        avgIlvl       = avgIlvl,
+        ctx           = ctx,
+        specs         = specs,
+        bagUpgrades   = bagUpgrades,
+        hasUnchecked  = hasUnchecked,
+        classToken    = classToken,
+        specName      = specName,
+        enchantData   = enchantData,
+    }
+    M._scanCache = snap
+    M._scanDirty = false
+    return snap
+end
 
 function M:Render(content, side)
     L = L or TA.Layout
@@ -1249,22 +1370,24 @@ function M:Render(content, side)
         pcall(FC.RenderSidebarPublic, FC, side)
     end
 
-    local rows, totals, contrib, equippedCount, emptyCount, avgIlvl = ScanEquipped()
+    local snap = GetScanSnapshot()
+    local rows, totals, contrib = snap.rows, snap.totals, snap.contrib
+    local equippedCount, emptyCount, avgIlvl = snap.equippedCount, snap.emptyCount, snap.avgIlvl
 
     local y = -8
-    y = RenderGearCheck(content, y, rows)
+    y = RenderGearCheck(content, y, rows, snap)
     y = L:Divider(content, y)
-    y = RenderEnchants(content, y)
+    y = RenderEnchants(content, y, snap)
     y = L:Divider(content, y)
     y = RenderHeadline(content, y, rows, equippedCount, emptyCount, avgIlvl)
     y = L:Divider(content, y)
     y = RenderSlots(content, y, rows)
     y = L:Divider(content, y)
-    y = RenderStatPriority(content, y)
+    y = RenderStatPriority(content, y, snap)
     y = L:Divider(content, y)
     y = RenderWeightProfile(content, y)
     y = L:Divider(content, y)
-    y = RenderTotals(content, y, totals, contrib)
+    y = RenderTotals(content, y, totals, contrib, snap)
     y = L:Divider(content, y)
     y = RenderFooter(content, y)
     L:Finish(content, y)
@@ -1402,6 +1525,7 @@ function M:RecordRecipes()
     if not (api and #list > 0) then return end
     c.recipes = c.recipes or {}
     c.recipes[prof] = { at = time and time() or nil, api = api, list = list }
+    if M.InvalidateCache then M:InvalidateCache("RECIPES_RECORDED") end
     if TA.QueueUIRefresh then TA:QueueUIRefresh("RECIPES_RECORDED") end
 end
 
@@ -1579,23 +1703,20 @@ function M.GetFactionUpgradeSources(side, limit)
     return out
 end
 
-RenderEnchants = function(content, y)
-    y = L:SectionHeader(content, y, "Enchants & crafting",
-        "What your professions can craft now, plus where to source upgrades and enchants you cannot make.")
-    local mh = Try(GetInventoryItemLink, "player", 16)
-    local mhInfo = mh and FullInfo(mh)
+BuildEnchantSnapshot = function(ctx, classToken, specName)
+    local mh = ctx and ctx.equipped and ctx.equipped[16] and ctx.equipped[16].link or Try(GetInventoryItemLink, "player", 16)
+    local mhInfo = ctx and ctx.equipped and ctx.equipped[16] and ctx.equipped[16].info or (mh and FullInfo(mh))
     local twoHanded = mhInfo and mhInfo.equipLoc == "INVTYPE_2HWEAPON"
-    local ohLink = Try(GetInventoryItemLink, "player", 17)
-    local ohInfo = ohLink and FullInfo(ohLink)
+    local ohLink = ctx and ctx.equipped and ctx.equipped[17] and ctx.equipped[17].link or Try(GetInventoryItemLink, "player", 17)
+    local ohInfo = ctx and ctx.equipped and ctx.equipped[17] and ctx.equipped[17].info or (ohLink and FullInfo(ohLink))
     local hasShield = ohInfo and ohInfo.equipLoc == "INVTYPE_SHIELD"
     local hasHoldable = ohInfo and ohInfo.equipLoc == "INVTYPE_HOLDABLE"
-    local playerLvl = tonumber(Try(UnitLevel, "player")) or 1
+    local playerLvl = (ctx and ctx.level) or tonumber(Try(UnitLevel, "player")) or 1
     local playerSide = type(UnitFactionGroup) == "function" and Try(UnitFactionGroup, "player") or nil
 
-    -- Known enchants, by slot, from every recorded profession.
     local recipes = (TA.charDB and TA.charDB.recipes) or {}
     local bySlot = {}
-    for prof, rec in pairs(recipes) do
+    for _, rec in pairs(recipes) do
         for _, r in ipairs(rec.list or {}) do
             for _, m in ipairs(ENCHANT_NAME_SLOT) do
                 if r.name:sub(1, #m[1]) == m[1] then
@@ -1604,7 +1725,7 @@ RenderEnchants = function(content, y)
                         or (m[3] == "shield" and hasShield)
                         or (m[3] == "holdable" and hasHoldable)
                         or (m[3] == "ring")
-                    if m[1] == "Enchant Weapon" and twoHanded then fits = true end   -- 1H enchants fit 2H too
+                    if m[1] == "Enchant Weapon" and twoHanded then fits = true end
                     if fits then
                         bySlot[m[2]] = bySlot[m[2]] or {}
                         table.insert(bySlot[m[2]], { name = r.name, avail = r.avail, at = rec.at })
@@ -1639,8 +1760,7 @@ RenderEnchants = function(content, y)
         checkSlots[#checkSlots + 1] = 12
     end
     for _, slot in ipairs(checkSlots) do
-        local link = Try(GetInventoryItemLink, "player", slot)
-        -- Slot 17 is enchantable when wearing a shield, a dual-wield weapon (classID 2), or a holdable off-hand.
+        local link = ctx and ctx.equipped and ctx.equipped[slot] and ctx.equipped[slot].link or Try(GetInventoryItemLink, "player", slot)
         local ohWeapon = (slot == 17 and ohInfo and ohInfo.classID == 2) or false
         local relevant = link and (slot ~= 17 or hasShield or ohWeapon or hasHoldable)
         if relevant then
@@ -1651,6 +1771,94 @@ RenderEnchants = function(content, y)
             end
         end
     end
+
+    local useCtx = ctx or JudgeContext()
+    local craft = M.CraftRows(recipes, function(link)
+        return EvaluateLink(link, useCtx)
+    end)
+    local function NetNegative(diff)
+        if not diff or diff == "" then return false end
+        local anyPos = false
+        for n in tostring(diff):gmatch("([%+%-]%d+)") do
+            local v = tonumber(n)
+            if v and v > 0 then anyPos = true end
+        end
+        return not anyPos and tostring(diff):find("%-%d") ~= nil
+    end
+    local shown = {}
+    local betterCount = 0
+    for _, c in ipairs(craft) do
+        if not NetNegative(c.v.diff) then
+            shown[#shown + 1] = c
+            if c.v.verdict == "better" then betterCount = betterCount + 1 end
+        end
+    end
+    table.sort(shown, function(a, b)
+        if (a.v.verdict == "better") ~= (b.v.verdict == "better") then return a.v.verdict == "better" end
+        return a.avail > b.avail
+    end)
+
+    local unread = {}
+    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+    local pSlots = { p1, p2, p3, p4, p5, p6 }
+    for i = 1, 6 do
+        local idx = pSlots[i]
+        local name = idx and Try(GetProfessionInfo, idx)
+        if name and not recipes[name] and not GATHERING_PROFS[name] then
+            unread[#unread + 1] = name
+        end
+    end
+    local oldest
+    for _, rec in pairs(recipes) do if rec.at and (not oldest or rec.at < oldest) then oldest = rec.at end end
+
+    if not classToken then classToken, specName = PlayerClassAndSpec() end
+    local rareQuests = M.GetRareGearQuests(playerLvl, playerSide, classToken)
+    local guide = M.GetEnchantGuide(classToken, specName)
+    local repSources = (betterCount == 0) and M.GetFactionUpgradeSources(playerSide, 2) or {}
+
+    return {
+        twoHanded     = twoHanded,
+        hasShield     = hasShield,
+        hasHoldable   = hasHoldable,
+        playerLvl     = playerLvl,
+        playerSide    = playerSide,
+        bySlot        = bySlot,
+        missing       = missing,
+        missingRows   = missingRows,
+        hasEnchanting = hasEnchanting,
+        shown         = shown,
+        betterCount   = betterCount,
+        unread        = unread,
+        oldest        = oldest,
+        classToken    = classToken,
+        specName      = specName,
+        rareQuests    = rareQuests,
+        guide         = guide,
+        repSources    = repSources,
+    }
+end
+
+RenderEnchants = function(content, y, snap)
+    y = L:SectionHeader(content, y, "Enchants & crafting",
+        "What your professions can craft now, plus where to source upgrades and enchants you cannot make.")
+    local ed = (snap and snap.enchantData) or BuildEnchantSnapshot(snap and snap.ctx, snap and snap.classToken, snap and snap.specName)
+    local ctx = snap and snap.ctx
+    local hasShield = ed.hasShield
+    local hasHoldable = ed.hasHoldable
+    local playerLvl = ed.playerLvl
+    local bySlot = ed.bySlot
+    local missing = ed.missing
+    local missingRows = ed.missingRows
+    local hasEnchanting = ed.hasEnchanting
+    local shown = ed.shown
+    local betterCount = ed.betterCount
+    local unread = ed.unread
+    local oldest = ed.oldest
+    local classToken = ed.classToken
+    local rareQuests = ed.rareQuests
+    local guide = ed.guide
+    local repSources = ed.repSources
+
     if missing == 0 then
         y = L:Paragraph(content, y, "Every enchantable piece you wear is enchanted.", { color = L.C_SUCCESS })
     elseif not hasEnchanting then
@@ -1679,32 +1887,6 @@ RenderEnchants = function(content, y)
         end
     end
 
-    -- Craftable upgrades: every recipe product through the shared verdict.
-    local ctx = JudgeContext()
-    local craft = M.CraftRows(recipes, function(link)
-        return EvaluateLink(link, ctx)
-    end)
-    local function NetNegative(diff)
-        if not diff or diff == "" then return false end
-        local anyPos = false
-        for n in tostring(diff):gmatch("([%+%-]%d+)") do
-            local v = tonumber(n)
-            if v and v > 0 then anyPos = true end
-        end
-        return not anyPos and tostring(diff):find("%-%d") ~= nil
-    end
-    local shown = {}
-    local betterCount = 0
-    for _, c in ipairs(craft) do
-        if not NetNegative(c.v.diff) then
-            shown[#shown + 1] = c
-            if c.v.verdict == "better" then betterCount = betterCount + 1 end
-        end
-    end
-    table.sort(shown, function(a, b)
-        if (a.v.verdict == "better") ~= (b.v.verdict == "better") then return a.v.verdict == "better" end
-        return a.avail > b.avail
-    end)
     for k = 1, math.min(6, #shown) do
         local c = shown[k]
         local note = c.v.diff or ""
@@ -1733,7 +1915,6 @@ RenderEnchants = function(content, y)
             note = craftMsg .. " Train higher recipes on Professions, check Dungeon/Rare quests, Faction Quartermasters, or Auction House / Trade crafters.",
             status = "neutral",
         })
-        local repSources = M.GetFactionUpgradeSources(playerSide, 2)
         for _, src in ipairs(repSources) do
             y = L:DataRow(content, y, {
                 label = "Faction: " .. src.name,
@@ -1762,24 +1943,11 @@ RenderEnchants = function(content, y)
         y = L:ButtonRow(content, y, navBtns)
     end
 
-    -- What crafting windows have not been opened yet (skip gathering professions).
-    local unread = {}
-    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
-    local pSlots = { p1, p2, p3, p4, p5, p6 }
-    for i = 1, 6 do
-        local idx = pSlots[i]
-        local name = idx and Try(GetProfessionInfo, idx)
-        if name and not recipes[name] and not GATHERING_PROFS[name] then
-            unread[#unread + 1] = name
-        end
-    end
     local footer = {}
     if #unread > 0 then
         footer[#footer + 1] = "Open your " .. table.concat(unread, ", ")
             .. " window once so ToonAge can scan your recipes."
     end
-    local oldest
-    for _, rec in pairs(recipes) do if rec.at and (not oldest or rec.at < oldest) then oldest = rec.at end end
     if oldest then
         footer[#footer + 1] = "Material counts are from when each crafting window was last open (oldest " .. Ago(oldest) .. ")."
     end
@@ -1788,8 +1956,6 @@ RenderEnchants = function(content, y)
     end
 
     -- Forever Rare Gear Quests (sourced from Data/Forever/RareGearQuests.lua).
-    local classToken, specName = PlayerClassAndSpec()
-    local rareQuests = M.GetRareGearQuests(playerLvl, playerSide, classToken)
     if #rareQuests > 0 then
         if L.Spacer then y = L:Spacer(y, 6) end
         y = L:SectionHeader(content, y, "Rare Gear Quests (Forever)",
@@ -1815,7 +1981,6 @@ RenderEnchants = function(content, y)
     end
 
     -- Forever Enchant Guide (sourced per-role reference + how/where to obtain).
-    local guide = M.GetEnchantGuide(classToken, specName)
     if guide and guide.role then
         local sub = (playerLvl < 60)
             and ("Endgame (Lv 60) reference for " .. guide.role.label .. " · Save gold while leveling · Ask Enchanter / AH")
@@ -1826,7 +1991,8 @@ RenderEnchants = function(content, y)
             y = L:Paragraph(content, y, guide.meta.summary, { color = L.C_DIM })
         end
         for _, row in ipairs(guide.role.slots or {}) do
-            local link = Try(GetInventoryItemLink, "player", row.slotID)
+            local link = ctx and ctx.equipped and ctx.equipped[row.slotID] and ctx.equipped[row.slotID].link
+                or Try(GetInventoryItemLink, "player", row.slotID)
             local skipOffhand = (row.requireHoldable and link and not hasHoldable)
                 or (row.requireShield and link and not hasShield)
             if not skipOffhand then
@@ -2269,7 +2435,42 @@ HideVendorFlags = function()
     if mf and mf._taNote then mf._taNote:Hide() end
 end
 
+local CACHE_INVALIDATE_EVENTS = {
+    BAG_UPDATE                    = true,
+    BAG_UPDATE_DELAYED            = true,
+    PLAYER_EQUIPMENT_CHANGED      = true,
+    UNIT_INVENTORY_CHANGED        = true,
+    SOCKET_INFO_UPDATE            = true,
+    UPDATE_INVENTORY_ALERTS       = true,
+    PLAYER_TALENT_UPDATE          = true,
+    TRAIT_CONFIG_UPDATED          = true,
+    ACTIVE_TALENT_GROUP_CHANGED   = true,
+    PLAYER_SPECIALIZATION_CHANGED = true,
+    CHARACTER_POINTS_CHANGED      = true,
+    PLAYER_LEVEL_UP               = true,
+    SKILL_LINES_CHANGED           = true,
+    GET_ITEM_INFO_RECEIVED        = true,
+    ITEM_DATA_LOAD_RESULT         = true,
+    QUEST_TURNED_IN               = true,
+    PLAYER_ENTERING_WORLD         = true,
+}
+
 function M:OnEvent(event)
+    if CACHE_INVALIDATE_EVENTS[event] then
+        local hadUnchecked = self._scanCache and self._scanCache.hasUnchecked
+        self:InvalidateCache(event)
+        if event == "BAG_UPDATE" then
+            return
+        end
+        if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+            if _G.MerchantFrame and _G.MerchantFrame:IsShown() then QueueVendor() end
+            if TA.GearAdvice and TA.GearAdvice.OnGearEvent then
+                pcall(TA.GearAdvice.OnGearEvent, TA.GearAdvice, event)
+            end
+            if hadUnchecked and TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
+            return
+        end
+    end
     if TA.GearAdvice and TA.GearAdvice.OnGearEvent then
         pcall(TA.GearAdvice.OnGearEvent, TA.GearAdvice, event)
     end
@@ -2297,9 +2498,6 @@ function M:OnEvent(event)
     elseif event == "MERCHANT_CLOSED" then
         HideVendorFlags()
         return
-    elseif event == "GET_ITEM_INFO_RECEIVED" then
-        if _G.MerchantFrame and _G.MerchantFrame:IsShown() then QueueVendor() end
-        return
     end
     -- Gear or skills changed with the vendor open: the verdicts changed too.
     if _G.MerchantFrame and _G.MerchantFrame:IsShown() then QueueVendor() end
@@ -2313,11 +2511,22 @@ M.Events = {
     -- jumping while you read.
     "PLAYER_EQUIPMENT_CHANGED",
     "UNIT_INVENTORY_CHANGED",
+    "SOCKET_INFO_UPDATE",
+    "UPDATE_INVENTORY_ALERTS",
     -- Bag contents feed the "in your bags" check.
+    "BAG_UPDATE",
     "BAG_UPDATE_DELAYED",
     "SKILL_LINES_CHANGED",
+    "PLAYER_LEVEL_UP",
+    "PLAYER_TALENT_UPDATE",
+    "TRAIT_CONFIG_UPDATED",
+    "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
+    "CHARACTER_POINTS_CHANGED",
+    "QUEST_TURNED_IN",
+    "PLAYER_ENTERING_WORLD",
     -- Vendor flags.
-    "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "GET_ITEM_INFO_RECEIVED",
+    "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
     "PLAYER_MONEY",   -- selling junk can make a flagged item affordable
     -- Suggestion arrows. Missing events are recorded, not thrown.
     "LOOT_OPENED", "LOOT_SLOT_CHANGED", "LOOT_CLOSED",

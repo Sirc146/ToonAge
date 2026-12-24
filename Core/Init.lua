@@ -809,9 +809,9 @@ end
 -- a module that handles the event (a module must name an event to filter on it).
 -- BEGIN GENERATED EVENT_ROUTES (Tools/gen_event_routes.py)
 local EVENT_ROUTES = {
-    BAG_UPDATE = { "Gear", "Heirlooms", "ProfessionGear" },
-    UNIT_INVENTORY_CHANGED = { "Character", "ForeverGear", "Gear", "ProfessionGear" },
-    GET_ITEM_INFO_RECEIVED = { "ForeverGear", "Gear", "Heirlooms", "ProfessionGear" },
+    BAG_UPDATE = { "ForeverGear", "Gear", "Heirlooms", "HonestGearEngine", "ProfessionGear" },
+    UNIT_INVENTORY_CHANGED = { "Character", "ForeverCharacter", "ForeverGear", "ForeverNow", "Gear", "HonestGearEngine", "ProfessionGear" },
+    GET_ITEM_INFO_RECEIVED = { "ForeverGear", "ForeverNow", "Gear", "Heirlooms", "HonestGearEngine", "ProfessionGear" },
     QUEST_LOG_UPDATE = { "CoordHarvester", "ForeverDungeonPins", "NameplateObjectives", "PullPlanner", "QuestContext", "QuestTracker", "TargetMarker" },
     UNIT_AURA = { "CombatState", "ForeverMageSuggest" },
     UNIT_STATS = { "Character", "ForeverCharacter", "ForeverScrolls" },
@@ -824,7 +824,7 @@ local EVENT_ROUTES = {
     SPELL_UPDATE_COOLDOWN = { "ForeverMageSuggest", "ProfessionOverload" },
     PLAYER_TARGET_CHANGED = { "CombatState", "ForeverMageSuggest", "ForeverPvP", "Gear", "QuestContext" },
     UNIT_ATTACK_POWER = {  },
-    BAG_UPDATE_DELAYED = { "AutoEquip", "BagTriage", "DataHarvester", "ForeverGear", "HonestGearEngine" },
+    BAG_UPDATE_DELAYED = { "AutoEquip", "BagTriage", "DataHarvester", "ForeverGear", "ForeverNow", "HonestGearEngine" },
     ZONE_CHANGED = { "CoordResolver", "TravelRouter" },
     UNIT_SPELLCAST_SUCCEEDED = { "CombatRecorder", "CombatState", "ForeverCastLog", "ForeverPins", "ProfessionOverload" },
 }

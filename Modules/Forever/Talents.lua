@@ -1157,6 +1157,24 @@ end
 
 --- Live tree: one record per node, plus the condition map those nodes cite.
 --- Returns nodes, conditions, err, spent, unspent.
+M._gridDirty = true
+M._gridCache = nil
+
+local function GridInCombat()
+    if type(InCombatLockdown) ~= "function" then return false end
+    local ok, locked = pcall(InCombatLockdown)
+    return ok and locked == true
+end
+
+function M:InvalidateCache(reason)
+    self._gridDirty = true
+    self._gridCache = nil
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
 function M.ReadGrid()
     local configID = ActiveConfig()
     if not configID then return nil, nil, "no config" end
@@ -1168,9 +1186,28 @@ function M.ReadGrid()
     if type(treeIDs) ~= "table" or #treeIDs == 0 then
         return nil, nil, "no tree"
     end
+    local treeKey = table.concat(treeIDs, ",")
+    local unspentNow, sawCurrencyNow = 0, false
+    for _, treeID in ipairs(treeIDs) do
+        local cur = TreeCurrency(configID, treeID)
+        if cur then
+            unspentNow = unspentNow + cur
+            sawCurrencyNow = true
+        end
+    end
+    local finalUnspent = sawCurrencyNow and unspentNow or 0
+    local level = Num(Try(UnitLevel, "player"))
+    local cached = M._gridCache
+    if not M._gridDirty and not GridInCombat() and cached
+        and cached.configID == configID
+        and cached.level == level
+        and cached.treeKey == treeKey
+        and cached.unspent == finalUnspent then
+        return cached.nodes, cached.conds, nil, cached.spent, cached.unspent
+    end
 
     local nodes, conds = {}, {}
-    local spent, unspent, sawCurrency = 0, 0, false
+    local spent = 0
 
     local function learnCondition(cid)
         if conds[cid] or not (C_Traits.GetConditionInfo) then return end
@@ -1270,13 +1307,20 @@ function M.ReadGrid()
                 end
             end
         end
-        local cur = TreeCurrency(configID, treeID)
-        if cur then
-            unspent = unspent + cur
-            sawCurrency = true
-        end
     end
-    return nodes, conds, nil, spent, sawCurrency and unspent or 0
+    if #nodes > 0 and not GridInCombat() then
+        M._gridCache = {
+            configID = configID,
+            level    = level,
+            treeKey  = treeKey,
+            nodes    = nodes,
+            conds    = conds,
+            spent    = spent,
+            unspent  = finalUnspent,
+        }
+        M._gridDirty = false
+    end
+    return nodes, conds, nil, spent, finalUnspent
 end
 
 function M.StatusLine()
@@ -2594,6 +2638,7 @@ function M:Render(content, side)
 end
 
 function M:OnEvent(event)
+    self:InvalidateCache(event)
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
@@ -2601,8 +2646,11 @@ M.Events = {
     "PLAYER_LEVEL_UP",
     "PLAYER_TALENT_UPDATE",
     "TRAIT_CONFIG_UPDATED",
+    "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
     "CHARACTER_POINTS_CHANGED",
     "SPELLS_CHANGED",
+    "PLAYER_ENTERING_WORLD",
 }
 
 return M

@@ -388,7 +388,7 @@ function SP.Render(content, y, L, lines, dueList, opts)
         classToken = PlainStr(tok)
     end
     local level = opts.level or PlainNum(Try(UnitLevel, "player")) or 1
-    local knownByName = SP.IndexSpellbook(lines)
+    local knownByName = opts.knownByName or SP.IndexSpellbook(lines)
 
     local dueByName = {}
     for _, d in ipairs(dueList or {}) do
