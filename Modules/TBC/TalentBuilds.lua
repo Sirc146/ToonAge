@@ -36,6 +36,9 @@ local function BuildTreeName(label)
 end
 
 function M:Render(content, side)
+    if TA.ClassicTalents and type(TA.ClassicTalents.Render) == "function" then
+        return TA.ClassicTalents:Render(content, side, { showBuilds = true })
+    end
     L:CharacterSidebar(side)
 
     local class = U.GetPlayerClass()

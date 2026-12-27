@@ -2531,9 +2531,128 @@ function M:Render(content, side)
         }
     end
 
-    -- The header stays on the content frame. Filter bar sits right under it
-    -- when TalentIntel is loaded.
-    y = L:SectionHeader(content, y, M.Header(spent, unspent))
+    -- The header stays on the content frame. When TalentLoadoutPill is loaded
+    -- alongside a pooled Layout, render the matching Modern Azeroth Hero Header
+    -- card, Saved Loadout chips, and HUD Pill toggle; otherwise keep SectionHeader.
+    local PM = TA.TalentLoadoutPill or (TA.GetModule and TA:GetModule("TalentLoadoutPill"))
+    if L.Acquire and PM and type(PM.ShouldShowPill) == "function" then
+        local a = TA.Theme and TA.Theme.active
+        local s = a and a.surface
+        local ac = a and a.accent
+        local font = (a and a.font) or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+        local cardC = (s and s.card) or { 0.071, 0.090, 0.122, 0.96 }
+        local wellC = (s and s.content) or { 0.043, 0.055, 0.071, 0.96 }
+        local bdrC  = (s and s.well_border) or { 0.290, 0.322, 0.361, 0.45 }
+        local accC  = (ac and ac.primary) or { 0.788, 0.643, 0.424, 1.00 }
+        local ctaBg = (ac and ac.cta_bg) or { 0.12, 0.10, 0.06, 0.96 }
+        local ctaBd = (ac and ac.cta_border) or { 0.788, 0.643, 0.424, 1.00 }
+        local txtC  = (a and a.text_primary) or { 0.961, 0.969, 0.980, 1.00 }
+        local subC  = (a and a.text_secondary) or { 0.788, 0.804, 0.824, 1.00 }
+        local okC   = (a and a.text_success) or { 0.275, 0.784, 0.416, 1.00 }
+
+        local function ApplyBD(f, bg, edge)
+            if not f or not f.SetBackdrop then return end
+            f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            if bg then f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1) end
+            if edge then f:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1) end
+        end
+
+        local heroW = math.max((availW or 640), 260)
+        local hero = L:Acquire("forever_talents_hero_card", content, function()
+            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            f._bar = f:CreateTexture(nil, "OVERLAY")
+            f._bar:SetWidth(3)
+            f._bar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+            f._bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
+            f._title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._title:SetFont(font, 12, "OUTLINE")
+            f._title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -7)
+            f._sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._sub:SetFont(font, 9, "")
+            f._sub:SetPoint("TOPLEFT", f._title, "BOTTOMLEFT", 0, -2)
+            f._pillBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+            f._pillBtn:SetSize(104, 22)
+            f._pillBtn:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+            f._pillLbl = f._pillBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._pillLbl:SetFont(font, 9, "OUTLINE")
+            f._pillLbl:SetAllPoints(f._pillBtn)
+            f._pillLbl:SetJustifyH("CENTER")
+            return f
+        end)
+        hero:ClearAllPoints()
+        hero:SetSize(heroW, 42)
+        hero:SetPoint("TOPLEFT", content, "TOPLEFT", L.PAD or 12, y)
+        ApplyBD(hero, cardC, bdrC)
+        hero._bar:SetColorTexture(accC[1], accC[2], accC[3], accC[4] or 1)
+        local clsName = (type(UnitClass) == "function" and Try(UnitClass, "player")) or "Talents"
+        local modeTag = (type(TA.ModeTag) == "function" and TA.ModeTag()) or nil
+        local titleTxt = tostring(clsName):upper() .. " TALENTS"
+        if modeTag then
+            titleTxt = titleTxt .. "  |cFFFFD166" .. modeTag:upper() .. "|r"
+        end
+        hero._title:SetText(titleTxt)
+        hero._title:SetTextColor(txtC[1], txtC[2], txtC[3], 1)
+
+        local loadouts = (type(PM.GetSavedLoadouts) == "function") and PM.GetSavedLoadouts(nil) or {}
+        local activeName = nil
+        for _, lo in ipairs(loadouts) do
+            if lo.isActive then activeName = lo.name; break end
+        end
+        local subTxt = M.Header(spent, unspent)
+        if activeName then subTxt = subTxt .. "  ·  Active: " .. activeName end
+        hero._sub:SetText(subTxt)
+        hero._sub:SetTextColor(subC[1], subC[2], subC[3], 1)
+
+        local pillOn = PM.ShouldShowPill()
+        ApplyBD(hero._pillBtn, pillOn and ctaBg or wellC, pillOn and ctaBd or bdrC)
+        hero._pillLbl:SetText(pillOn and "HUD Pill: ON" or "HUD Pill: OFF")
+        local pCol = pillOn and okC or subC
+        hero._pillLbl:SetTextColor(pCol[1], pCol[2], pCol[3], 1)
+        hero._pillBtn:SetScript("OnClick", function()
+            if type(PM.TogglePill) == "function" then PM:TogglePill() end
+            if TA.QueueUIRefresh then TA:QueueUIRefresh("FOREVER_TALENTS_PILL")
+            elseif TA.UI and type(TA.UI.Refresh) == "function" then TA.UI:Refresh() end
+        end)
+        y = y - 48
+
+        if #loadouts > 0 then
+            local cx = L.PAD or 12
+            local chipW = math.min(136, math.max(88, math.floor((heroW - 18) / 4)))
+            for i = 1, math.min(#loadouts, 4) do
+                local lo = loadouts[i]
+                local chip = L:Acquire("forever_talents_loadout_chip", content, function()
+                    local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+                    b._lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    b._lbl:SetFont(font, 9, "")
+                    b._lbl:SetAllPoints(b)
+                    b._lbl:SetJustifyH("CENTER")
+                    b._lbl:SetWordWrap(false)
+                    return b
+                end)
+                chip:ClearAllPoints()
+                chip:SetSize(chipW, 20)
+                chip:SetPoint("TOPLEFT", content, "TOPLEFT", cx, y)
+                ApplyBD(chip, lo.isActive and ctaBg or cardC, lo.isActive and okC or bdrC)
+                local nm = (U and U.Truncate) and U.Truncate(lo.name, 14) or tostring(lo.name)
+                chip._lbl:SetText(lo.isActive and (nm .. " *") or nm)
+                local lc = lo.isActive and okC or txtC
+                chip._lbl:SetTextColor(lc[1], lc[2], lc[3], 1)
+                local capID, capActive = lo.configID, lo.isActive
+                chip:SetScript("OnClick", function()
+                    if capActive then return end
+                    if type(PM.SwitchSavedLoadout) == "function" then
+                        PM.SwitchSavedLoadout(capID)
+                        if type(PM.UpdatePill) == "function" then PM:UpdatePill() end
+                        if TA.QueueUIRefresh then TA:QueueUIRefresh("FOREVER_LOADOUT_SWITCH") end
+                    end
+                end)
+                cx = cx + chipW + 6
+            end
+            y = y - 26
+        end
+    else
+        y = L:SectionHeader(content, y, M.Header(spent, unspent))
+    end
     if TA.Legacy and type(TA.Legacy.HasPerk) == "function" then
         local okT, hasTalented = pcall(TA.Legacy.HasPerk, TA.Legacy, "Talented")
         if okT and hasTalented then

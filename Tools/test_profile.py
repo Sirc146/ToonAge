@@ -189,9 +189,9 @@ def test_scaffolds_inert():
           era.ModuleInProfile(era, "ProfessionBoard"), True)
     check("vanilla allows ContextAction",
           era.ModuleInProfile(era, "ContextAction"), True)
-    check("vanilla ships all 9 Anniversary-style tabs",
+    check("vanilla ships all 10 Anniversary-style tabs",
           [t.id for t in era.ProfileTabs(era).values()],
-          ["character", "reputations", "caps", "gear", "rotation", "weapons", "racials", "professions", "pets"])
+          ["character", "reputations", "caps", "gear", "talents", "rotation", "weapons", "racials", "professions", "pets"])
     check("vanilla allows RotationBoard",
           era.ModuleInProfile(era, "RotationBoard"), True)
     check("vanilla allows the probe core",

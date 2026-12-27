@@ -137,7 +137,7 @@ end
 
 function M.GetSavedLoadouts(specID)
     local out = {}
-    if not (C_ClassTalents and type(C_ClassTalents.GetConfigIDsBySpecID) == "function") then
+    if not C_ClassTalents and not C_Traits then
         return out
     end
     if not specID then
@@ -146,17 +146,23 @@ function M.GetSavedLoadouts(specID)
             specID = PlainNum(Try(U.GetPlayerSpec))
         end
     end
-    if not specID then return out end
 
     local activeID = nil
-    if type(C_ClassTalents.GetLastSelectedSavedConfigID) == "function" then
+    if specID and C_ClassTalents and type(C_ClassTalents.GetLastSelectedSavedConfigID) == "function" then
         activeID = PlainNum(Try(C_ClassTalents.GetLastSelectedSavedConfigID, specID))
     end
-    if not activeID and type(C_ClassTalents.GetActiveConfigID) == "function" then
+    if not activeID and C_ClassTalents and type(C_ClassTalents.GetActiveConfigID) == "function" then
         activeID = PlainNum(Try(C_ClassTalents.GetActiveConfigID))
     end
 
-    local ids = Try(C_ClassTalents.GetConfigIDsBySpecID, specID)
+    local ids = nil
+    if specID and C_ClassTalents and type(C_ClassTalents.GetConfigIDsBySpecID) == "function" then
+        ids = Try(C_ClassTalents.GetConfigIDsBySpecID, specID)
+    elseif C_Traits and type(C_Traits.GetConfigsByType) == "function" then
+        ids = Try(C_Traits.GetConfigsByType, 1)
+    elseif C_ClassTalents and type(C_ClassTalents.GetConfigIDsBySpecID) == "function" then
+        ids = Try(C_ClassTalents.GetConfigIDsBySpecID)
+    end
     if type(ids) ~= "table" then return out end
 
     for _, rawID in ipairs(ids) do

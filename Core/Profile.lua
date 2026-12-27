@@ -85,6 +85,7 @@ local PROFILES = {
             -- keeps /ta profs and stays listed because its file is on the TOC.
             ProfessionBoard   = true,
             BagTriage         = true,
+            ClassicTalents    = true,
             TalentBuilds      = true,
             Rotation          = true,
             Spells            = true,
@@ -149,6 +150,7 @@ local PROFILES = {
             ErrorLog     = true,   -- shared Modules/Infrastructure/ErrorLog.lua
             DevHelpers   = true,
             Character    = true,
+            ClassicTalents = true,
             PetCare      = true,
             Gear         = true,
             -- Collection API is checked at runtime. MoP predates the heirloom
@@ -199,6 +201,7 @@ local PROFILES = {
             { id = "guide",      label = "Guide",      module = "QuestTracker" },
             { id = "reputations", label = "Reputation", module = "FactionTracker" },
             { id = "gear",       label = "Gear",       module = "Gear"         },
+            { id = "talents",    label = "Talents",    module = "ClassicTalents" },
             { id = "rotation",   label = "Rotation",   module = "RotationBoard" },
             { id = "professions", label = "Professions", module = "ProfessionBoard" },
             -- Hidden for classes with no pet (N5): Hunter/Warlock, Frost Mage,
@@ -237,6 +240,7 @@ local PROFILES = {
             AutoQuest       = true,
             VendorAssist    = true,
             Character       = true,
+            ClassicTalents  = true,
             StatCaps        = true,
             Gear            = true,
             WeaponSkill     = true,
@@ -253,6 +257,7 @@ local PROFILES = {
             { id = "reputations", label = "Reputation",  module = "FactionTracker"  },
             { id = "caps",        label = "Stat Caps",   module = "StatCaps"        },
             { id = "gear",        label = "Gear",        module = "Gear"            },
+            { id = "talents",     label = "Talents",     module = "ClassicTalents"  },
             { id = "rotation",    label = "Rotation",    module = "RotationBoard"   },
             { id = "weapons",     label = "Weapons",     module = "WeaponSkill"     },
             { id = "racials",     label = "Racials",     module = "RaceAdvisor"     },

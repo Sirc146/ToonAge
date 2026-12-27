@@ -58,6 +58,7 @@ Modules\Infrastructure\RotationBoard.lua
 
 # ── Modules: Classic Era Advisor ───────────────────────────────────────
 Modules\Vanilla\Character.lua
+Modules\Character\ClassicTalents.lua
 Modules\Vanilla\StatCaps.lua
 Modules\Vanilla\Gear.lua
 Modules\Vanilla\WeaponSkill.lua

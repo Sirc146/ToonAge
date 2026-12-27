@@ -74,6 +74,7 @@ Modules\Infrastructure\RotationBoard.lua
 
 # ── Modules: Character / Gear ──────────────────────────────────────────
 Modules\Mists\Character.lua
+Modules\Character\ClassicTalents.lua
 Modules\Character\ProfessionSkills.lua
 Modules\Character\ProfessionBoard.lua
 Modules\Character\BagTriage.lua

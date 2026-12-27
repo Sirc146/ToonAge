@@ -217,9 +217,9 @@ def main():
         }
     end)()
     """)
-    check("Classic Era / Hardcore detected cleanly and promoted out of scaffold with 9 Anniversary-style tabs",
+    check("Classic Era / Hardcore detected cleanly and promoted out of scaffold with 10 Anniversary-style tabs",
           (r["isEra"], r["isHC"], r["mode"], r["isScaf"], r["tabCount"]),
-          (True, True, "Classic Hardcore", False, 9))
+          (True, True, "Classic Hardcore", False, 10))
     check("VanillaStats has exactly 8 Classic Era races and zero TBC races",
           (r["raceCount"], r["hasTbcRace"]), (8, False))
     check("Lv 60 StatCaps enforces 9% hit at 300 skill, 6% at 305+, 16% spell hit, and 440 Defense",
