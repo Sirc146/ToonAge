@@ -550,7 +550,15 @@ local function ScheduleBagRender()
     bagRenderTimer = C_Timer.After(0.3, function()
         bagRenderTimer = nil
         if TA.UI and TA.UI.activeTab == "gear" and Gear.viewMode == "player" then
-            Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh()
+            else
+                if TA.Layout and TA.Layout.ReleasePane then
+                    TA.Layout:ReleasePane(TA.UI.contentChild)
+                    TA.Layout:ReleasePane(TA.UI.sideChild)
+                end
+                Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
+            end
         end
     end)
 end
@@ -606,78 +614,98 @@ end
 
 -- ── Render ────────────────────────────────────────────────────────────
 function Gear:Render(content, sidebar)
-    for _, f in ipairs(self.frames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
+    for _, f in ipairs(self.frames) do if not f._laKind and not f._laRegion then f:Hide(); f:SetParent(nil) end end
     self.frames = {}
-    for _, f in ipairs(self.sideFrames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
+    for _, f in ipairs(self.sideFrames) do if not f._laKind and not f._laRegion then f:Hide(); f:SetParent(nil) end end
     self.sideFrames = {}
+
+    local L = TA.Layout
+    local function SideFS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(sidebar, layer or "OVERLAY")
+            or sidebar:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.sideFrames, f) end
+        return f
+    end
+    local function SideTex(layer)
+        local t = (L and L.AcquireTexture)
+            and L:AcquireTexture(sidebar, layer or "ARTWORK")
+            or sidebar:CreateTexture(nil, layer or "ARTWORK")
+        if not t._laRegion then table.insert(self.sideFrames, t) end
+        return t
+    end
+    local function ContentFS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
 
     -- Place a hint in the sidebar so the dynamic resizing logic doesn't
     -- hide the sidebar (Gear uses on-demand sidebar via click).
-    local hint = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local hint = SideFS("OVERLAY")
     hint:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
     hint:SetText("Click a gear slot\nfor details")
     hint:SetTextColor(0.50, 0.47, 0.42, 1)
     hint:SetPoint("TOP", sidebar, "TOP", 0, -20)
     hint:SetWidth(sidebar:GetWidth() - 12)
     hint:SetJustifyH("CENTER")
-    table.insert(self.sideFrames, hint)
 
     -- ── GearSets UI ───────────────────────────────────────────────────
     local sideY = -60
     local sideW = sidebar:GetWidth() - 12
 
-    local gsHeader = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local gsHeader = SideFS("OVERLAY")
     gsHeader:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     gsHeader:SetText("|cFF8B7040GEAR SETS|r")
     gsHeader:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, sideY)
     gsHeader:SetWidth(sideW)
-    table.insert(self.sideFrames, gsHeader)
     sideY = sideY - 14
 
     -- Divider line
-    local gsLine = sidebar:CreateTexture(nil, "ARTWORK")
+    local gsLine = SideTex("ARTWORK")
     gsLine:SetHeight(1)
     gsLine:SetPoint("TOPLEFT",  sidebar, "TOPLEFT",  4, sideY)
     gsLine:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
     gsLine:SetColorTexture(0.30, 0.30, 0.35, 0.4)
-    table.insert(self.sideFrames, gsLine)
     sideY = sideY - 8
-    table.insert(self.sideFrames, gsLine)
 
     -- "Save Current" button
-    local saveBtn = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+    local function BuildSaveBtn()
+        local b = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+        b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+        b:SetBackdropColor(0.06, 0.10, 0.04, 1)
+        b:SetBackdropBorderColor(0.20, 0.72, 0.30, 0.7)
+        local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        lbl:SetText("|cFF4AFF7A+|r Save Current Gear")
+        lbl:SetPoint("LEFT", b, "LEFT", 8, 0)
+        lbl:SetTextColor(0.82, 0.80, 0.75, 1)
+        b._lbl = lbl
+        return b
+    end
+    local saveBtn = (L and L.Acquire)
+        and L:Acquire("retail_gear_save_btn", sidebar, BuildSaveBtn)
+        or BuildSaveBtn()
     saveBtn:SetHeight(22)
     saveBtn:SetPoint("TOPLEFT",  sidebar, "TOPLEFT",  4, sideY)
     saveBtn:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
-    saveBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-    saveBtn:SetBackdropColor(0.06, 0.10, 0.04, 1)
-    saveBtn:SetBackdropBorderColor(0.20, 0.72, 0.30, 0.7)
-    local saveLbl = saveBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    saveLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    saveLbl:SetText("|cFF4AFF7A+|r Save Current Gear")
-    saveLbl:SetPoint("LEFT", saveBtn, "LEFT", 8, 0)
-    saveLbl:SetTextColor(0.82, 0.80, 0.75, 1)
     saveBtn:SetScript("OnClick", function()
-        -- Prompt for set name via a simple StaticPopup
         local GS = TA:GetModule("GearSets")
         if not GS then return end
-        -- Generate a default name from spec
         local _, specName = U.GetPlayerSpec()
         local defaultName = specName or "Set"
-        -- Use a timestamp-based unique name if one already exists
         if TA.charDB.gearSets and TA.charDB.gearSets[defaultName] then
             defaultName = defaultName .. " " .. date("%H%M")
         end
         GS:SaveSet(defaultName)
-        -- Refresh to show the new set
         C_Timer.After(0.1, function()
-            if TA.UI and TA.UI.activeTab == "gear" then
-                Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
-            end
+            RefreshGearTab(Gear)
         end)
     end)
     sideY = sideY - 26
-    table.insert(self.sideFrames, saveBtn)
+    if not saveBtn._laKind then table.insert(self.sideFrames, saveBtn) end
 
     -- List existing sets as clickable rows
     local GS = TA:GetModule("GearSets")
@@ -685,42 +713,44 @@ function Gear:Render(content, sidebar)
     local setCount = 0
     for setName, setData in pairs(gearSets) do
         setCount = setCount + 1
-        local row = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+        local function BuildSetRow()
+            local r = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+            r:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+            r:SetBackdropColor(0.05, 0.05, 0.05, 1)
+            r:SetBackdropBorderColor(0.40, 0.32, 0.08, 0.4)
+            r._rowLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._rowLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            r._rowLbl:SetPoint("LEFT", r, "LEFT", 6, 0)
+            r._rowLbl:SetJustifyH("LEFT")
+            r._rowLbl:SetWordWrap(false)
+            r._rowLbl:SetTextColor(0.80, 0.78, 0.70, 1)
+            r._countLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._countLbl:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+            r._countLbl:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+            return r
+        end
+        local row = (L and L.Acquire)
+            and L:Acquire("retail_gear_set_row", sidebar, BuildSetRow)
+            or BuildSetRow()
         row:SetHeight(20)
         row:SetPoint("TOPLEFT",  sidebar, "TOPLEFT",  4, sideY)
         row:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
-        row:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
         row:SetBackdropColor(0.05, 0.05, 0.05, 1)
         row:SetBackdropBorderColor(0.40, 0.32, 0.08, 0.4)
 
-        -- Count items in set
         local itemCount = 0
         if setData.slots then for _ in pairs(setData.slots) do itemCount = itemCount + 1 end end
 
-        local rowLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        rowLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        rowLbl:SetText(setName)
-        rowLbl:SetPoint("LEFT", row, "LEFT", 6, 0)
-        rowLbl:SetWidth(row:GetWidth() - 50)
-        rowLbl:SetJustifyH("LEFT")
-        rowLbl:SetWordWrap(false)
-        rowLbl:SetTextColor(0.80, 0.78, 0.70, 1)
+        row._rowLbl:SetText(setName)
+        row._rowLbl:SetWidth(math.max(40, (sidebar:GetWidth() or 180) - 58))
+        row._countLbl:SetText("|cFF888780" .. itemCount .. " pc|r")
 
-        local countLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        countLbl:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
-        countLbl:SetText("|cFF888780" .. itemCount .. " pc|r")
-        countLbl:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-
-        -- Left-click to equip
         row:SetScript("OnClick", function(_, button)
             if button == "RightButton" then
-                -- Right-click to delete
                 if GS then
                     GS:DeleteSet(setName)
                     C_Timer.After(0.1, function()
-                        if TA.UI and TA.UI.activeTab == "gear" then
-                            Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
-                        end
+                        RefreshGearTab(Gear)
                     end)
                 end
             else
@@ -750,17 +780,16 @@ function Gear:Render(content, sidebar)
         end)
 
         sideY = sideY - 22
-        table.insert(self.sideFrames, row)
+        if not row._laKind then table.insert(self.sideFrames, row) end
     end
 
     if setCount == 0 then
-        local emptyLbl = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local emptyLbl = SideFS("OVERLAY")
         emptyLbl:SetFont(STANDARD_TEXT_FONT, 9, "")
         emptyLbl:SetText("No saved sets yet")
         emptyLbl:SetTextColor(0.45, 0.42, 0.38, 1)
         emptyLbl:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, sideY)
         sideY = sideY - 14
-        table.insert(self.sideFrames, emptyLbl)
     end
 
     sidebar:SetHeight(math.abs(sideY) + 10)
@@ -780,16 +809,14 @@ function Gear:Render(content, sidebar)
     local w           = content:GetWidth() - 40
 
     -- Header (keep title crisp on one line so buttons never collide with it)
-    local hdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local hdr = ContentFS("OVERLAY")
     hdr:SetFont(STANDARD_TEXT_FONT, 14, "")
     hdr:SetText(self.viewMode == "player" and "GEAR ADVISOR" or "TARGET SCOUTER")
     hdr:SetTextColor(1, 0.82, 0, 1)
     hdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
     hdr:SetJustifyH("LEFT")
     hdr:SetWordWrap(false)
-    table.insert(self.frames, hdr)
 
-    local L = TA.Layout
     local function MakeHeaderBtn(label, bw, active)
         local b = (L and L.Acquire)
             and L:Acquire("retail_gear_hdr_btn", content, function()
@@ -874,11 +901,10 @@ function Gear:Render(content, sidebar)
     hdr:SetPoint("RIGHT", srcBtn, "LEFT", -8, 0)
 
     y = y - 24
-    local disc = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local disc = ContentFS("OVERLAY")
     disc:SetFont(STANDARD_TEXT_FONT, 10, "")
     disc:SetText("|cFFAAAAAAWeights: " .. weightSource:upper() .. " · PvP gear shows world + PvP ilvl (green). Click any slot for score details.|r")
     disc:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    table.insert(self.frames, disc)
     y = y - 20
 
     local heirlooms = TA:GetModule("Heirlooms")
@@ -909,11 +935,10 @@ function Gear:Render(content, sidebar)
 
     if self.viewMode == "target" then
         if not UnitIsPlayer("target") then
-            local errF = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            local errF = ContentFS("OVERLAY")
             errF:SetFont(STANDARD_TEXT_FONT, 12, "")
             errF:SetText("|cFF888780No valid player targeted for inspection.|r")
             errF:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y - 20)
-            table.insert(self.frames, errF)
             content:SetHeight(math.abs(y) + 60)
             return
         end
@@ -996,11 +1021,56 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         if slotDef.isTrinket then targetSlotID = (slotDef.triIdx  == 1 and 13 or 14) end
 
         local cx = padL + col * (colW + 8)
-        local row = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local L = TA.Layout
+        local function BuildSlotRow()
+            local r = CreateFrame("Button", nil, content, "BackdropTemplate")
+            r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+
+            r._slNameF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._slNameF:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+            r._slNameF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -6)
+
+            r._slIlvlF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._slIlvlF:SetFont(STANDARD_TEXT_FONT, 9, "")
+            r._slIlvlF:SetPoint("TOPRIGHT", r, "TOPRIGHT", -10, -6)
+
+            r._nameF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._nameF:SetFont(STANDARD_TEXT_FONT, 11, "")
+            r._nameF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -18)
+
+            r._statusF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
+            r._statusF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -34)
+            r._statusF:SetPoint("RIGHT", r, "RIGHT", -54, 0)
+            r._statusF:SetJustifyH("LEFT")
+
+            local eb = CreateFrame("Button", nil, r, "BackdropTemplate")
+            eb:SetSize(42, 16)
+            eb:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -6, 4)
+            eb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            eb:SetBackdropColor(0.08, 0.20, 0.08, 1)
+            eb:SetBackdropBorderColor(0.20, 0.80, 0.30, 0.8)
+            local eqLbl = eb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            eqLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
+            eqLbl:SetText("Equip")
+            eqLbl:SetTextColor(0.30, 0.92, 0.40, 1)
+            eqLbl:SetAllPoints(eb)
+            eqLbl:SetJustifyH("CENTER")
+            eb:Hide()
+            r._equipBtn = eb
+            return r
+        end
+        local row = (L and L.Acquire)
+            and L:Acquire("retail_gear_slot_row", content, BuildSlotRow)
+            or BuildSlotRow()
         row:SetSize(colW, 52)
         row:SetPoint("TOPLEFT", content, "TOPLEFT", cx, y)
-        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        table.insert(self.frames, row)
+        if not row._laKind then table.insert(self.frames, row) end
+
+        -- Reset recycled overlays and optional child button before styling
+        if TA.Modern and TA.Modern.ClearGlowBorder then TA.Modern:ClearGlowBorder(row) end
+        if row._statusStrip then row._statusStrip:Hide() end
+        if row._equipBtn then row._equipBtn:Hide() end
 
         local isEnchantWarning = false
 
@@ -1012,28 +1082,24 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
             row:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.4)
         end
 
-        -- Slot name (top-left)
-        local slNameF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        slNameF:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        local slNameF = row._slNameF
         slNameF:SetText(slotDef.name:upper())
         slNameF:SetTextColor(0.62, 0.59, 0.55, 1)
-        slNameF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -6)
 
-        -- iLvl display (top-right)
-        local slIlvlF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        slIlvlF:SetFont(STANDARD_TEXT_FONT, 9, "")
+        local slIlvlF = row._slIlvlF
         if currentLink and wIlvl > 0 then
             if pIlvl then
                 slIlvlF:SetText(wIlvl .. " |cFF00FF00(PvP " .. pIlvl .. ")|r")
             else
                 slIlvlF:SetText(wIlvl .. " |cFF555555(no PvP)|r")
             end
+            slIlvlF:Show()
+        else
+            slIlvlF:SetText("")
+            slIlvlF:Hide()
         end
-        slIlvlF:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -6)
 
-        -- Item name
-        local nameF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nameF:SetFont(STANDARD_TEXT_FONT, 11, "")
+        local nameF = row._nameF
         if currentLink then
             local itemName, _, quality = TA.Compat.GetItemInfo(currentLink)
             local r, g, b = TA.Compat.GetItemQualityColor(quality or 1)
@@ -1044,16 +1110,9 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         else
             nameF:SetText("|cFFFF4444Empty Slot|r")
         end
-        nameF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -18)
 
-        -- Status line + modern visual indicators (glow border + status strip)
-        -- Right edge reserves room for the inline Equip button (42px wide,
-        -- anchored -6 from row's right) so status text never renders under it.
-        local statusF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
-        statusF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -34)
-        statusF:SetPoint("RIGHT", row, "RIGHT", -54, 0)
-        statusF:SetJustifyH("LEFT")
+        local statusF = row._statusF
+        statusF:SetText("")
 
         local M = TA.Modern  -- may be nil if UIModern not loaded
 
@@ -1171,23 +1230,13 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         end)
 
         -- Inline Equip button (only shown when an upgrade is available)
-        if hasUpgrade and bBag and bSlot then
+        if hasUpgrade and bBag and bSlot and row._equipBtn then
             local eqBag, eqSlot, eqTargetSlot = bBag, bSlot, targetSlotID
-            local equipBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
-            equipBtn:SetSize(42, 16)
-            equipBtn:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -6, 4)
-            equipBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            local equipBtn = row._equipBtn
             equipBtn:SetBackdropColor(0.08, 0.20, 0.08, 1)
             equipBtn:SetBackdropBorderColor(0.20, 0.80, 0.30, 0.8)
-            local eqLbl = equipBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            eqLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
-            eqLbl:SetText("Equip")
-            eqLbl:SetTextColor(0.30, 0.92, 0.40, 1)
-            eqLbl:SetAllPoints(equipBtn)
-            eqLbl:SetJustifyH("CENTER")
             equipBtn:SetScript("OnClick", function(_, btn2)
                 if btn2 == "LeftButton" or btn2 == nil then
-                    -- One click on one item: the game's own bind confirm stays.
                     local ok, why = U.SafeEquip(eqBag, eqSlot, eqTargetSlot, { allowPrompt = true })
                     if not ok then TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA]|r Not equipped: " .. why .. ".") end
                 end
@@ -1198,9 +1247,8 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
             equipBtn:SetScript("OnLeave", function(f)
                 f:SetBackdropColor(0.08, 0.20, 0.08, 1)
             end)
-            table.insert(self.frames, equipBtn)
+            equipBtn:Show()
 
-            -- Track for Equip All
             table.insert(pendingUpgrades, { bag = eqBag, slot = eqSlot, target = eqTargetSlot, name = slotDef.name })
         end
 
@@ -1208,28 +1256,48 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         if col >= 2 then col = 0; y = y - 58 end
     end
 
+    local L = TA.Layout
+    local function ContentFS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
+    local function ContentTex(layer)
+        local t = (L and L.AcquireTexture)
+            and L:AcquireTexture(content, layer or "ARTWORK")
+            or content:CreateTexture(nil, layer or "ARTWORK")
+        if not t._laRegion then table.insert(self.frames, t) end
+        return t
+    end
+
     -- ── Equip All Upgrades button ─────────────────────────────────────
     if #pendingUpgrades > 0 then
         y = y - 12
-        local equipAllBtn = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local function BuildEquipAllBtn()
+            local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+            b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            b:SetBackdropColor(0.06, 0.18, 0.06, 1)
+            b:SetBackdropBorderColor(0.20, 0.80, 0.30, 0.9)
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+            lbl:SetTextColor(0.30, 0.92, 0.40, 1)
+            lbl:SetAllPoints(b)
+            lbl:SetJustifyH("CENTER")
+            b._lbl = lbl
+            return b
+        end
+        local equipAllBtn = (L and L.Acquire)
+            and L:Acquire("retail_gear_equip_all_btn", content, BuildEquipAllBtn)
+            or BuildEquipAllBtn()
         equipAllBtn:SetSize(w, 26)
         equipAllBtn:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-        equipAllBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
         equipAllBtn:SetBackdropColor(0.06, 0.18, 0.06, 1)
         equipAllBtn:SetBackdropBorderColor(0.20, 0.80, 0.30, 0.9)
-
-        local eaLbl = equipAllBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        eaLbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
-        eaLbl:SetText((ToonAge.Utils.Glyph("check") .. " Equip All Upgrades (") .. #pendingUpgrades .. ")")
-        eaLbl:SetTextColor(0.30, 0.92, 0.40, 1)
-        eaLbl:SetAllPoints(equipAllBtn)
-        eaLbl:SetJustifyH("CENTER")
+        equipAllBtn._lbl:SetText((ToonAge.Utils.Glyph("check") .. " Equip All Upgrades (") .. #pendingUpgrades .. ")")
 
         equipAllBtn:SetScript("OnClick", function()
-            -- Bulk: unbound BoE/BoU items are left in the bags (each one would
-            -- raise its own bind confirm mid-loop and the next pickup would
-            -- replace the cursor under it), and the cursor is cleared after
-            -- any equip that did not take.
             local left = {}
             for _, up in ipairs(pendingUpgrades) do
                 local ok, why = U.SafeEquip(up.bag, up.slot, up.target, { skipUnbound = true })
@@ -1242,11 +1310,8 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
                 TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA]|r Not equipped: " .. table.concat(left, ", ")
                     .. ". Use each slot's Equip button for bind-on-equip items.")
             end
-            -- Brief delay then re-render to reflect changes
             C_Timer.After(0.5, function()
-                if TA.UI and TA.UI.activeTab == "gear" then
-                    self:Render(TA.UI.contentChild, TA.UI.sideChild)
-                end
+                RefreshGearTab(self)
             end)
         end)
         equipAllBtn:SetScript("OnEnter", function(f)
@@ -1262,18 +1327,17 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
             f:SetBackdropColor(0.06, 0.18, 0.06, 1)
             GameTooltip:Hide()
         end)
-        table.insert(self.frames, equipAllBtn)
+        if not equipAllBtn._laKind then table.insert(self.frames, equipAllBtn) end
         y = y - 32
     end
 
     -- Currency section
     y = y - 10
-    local curHdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local curHdr = ContentFS("OVERLAY")
     curHdr:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
     curHdr:SetText("MIDNIGHT UPGRADE CURRENCIES")
     curHdr:SetTextColor(0.62, 0.59, 0.55, 1)
     curHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    table.insert(self.frames, curHdr)
     y = y - 20
 
     local currencies = Gear.UPGRADE_CURRENCIES
@@ -1282,28 +1346,30 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
     for _, c in ipairs(currencies) do
         local info  = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(c.id)
         local count = info and info.quantity or 0
-        -- Mistcrest caps accrue weekly: show the current season maximum when the
-        -- client reports one, otherwise just the count.
         local max   = info and info.maxQuantity and info.maxQuantity > 0 and info.maxQuantity or nil
 
-        local curBox = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        local function BuildCurBox()
+            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            f:SetBackdropColor(0.02, 0.02, 0.02, 0.9)
+            f:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.4)
+            f._val = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._val:SetFont(STANDARD_TEXT_FONT, 12, "")
+            f._val:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -6)
+            f._name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._name:SetFont(STANDARD_TEXT_FONT, 8, "")
+            f._name:SetTextColor(0.7, 0.7, 0.7, 1)
+            f._name:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -20)
+            return f
+        end
+        local curBox = (L and L.Acquire)
+            and L:Acquire("retail_gear_currency_box", content, BuildCurBox)
+            or BuildCurBox()
         curBox:SetSize(115, 36)
         curBox:SetPoint("TOPLEFT", content, "TOPLEFT", cx, y)
-        curBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        curBox:SetBackdropColor(0.02, 0.02, 0.02, 0.9)
-        curBox:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.4)
-        table.insert(self.frames, curBox)
-
-        local cVal = curBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        cVal:SetFont(STANDARD_TEXT_FONT, 12, "")
-        cVal:SetText(c.color .. count .. "|r" .. (max and (" / " .. max) or ""))
-        cVal:SetPoint("TOPLEFT", curBox, "TOPLEFT", 8, -6)
-
-        local cName = curBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        cName:SetFont(STANDARD_TEXT_FONT, 8, "")
-        cName:SetText(U.Truncate(c.name, 22))
-        cName:SetTextColor(0.7, 0.7, 0.7, 1)
-        cName:SetPoint("TOPLEFT", curBox, "TOPLEFT", 8, -20)
+        if not curBox._laKind then table.insert(self.frames, curBox) end
+        curBox._val:SetText(c.color .. count .. "|r" .. (max and (" / " .. max) or ""))
+        curBox._name:SetText(U.Truncate(c.name, 22))
         cx = cx + 122
     end
     y = y - 44
@@ -1313,30 +1379,27 @@ function Gear:RenderPlayerGrid(content, sidebar, padL, y, w, pvxMode)
         local suggestions = DG:GetFormattedSuggestions()
         if #suggestions > 0 then
             y = y - 16
-            local dgHdr = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            local dgHdr = ContentFS("OVERLAY")
             dgHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
             dgHdr:SetText("DUNGEON UPGRADES — Your weakest slots")
             dgHdr:SetTextColor(0.55, 0.40, 0.08, 1)
             dgHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-            table.insert(self.frames, dgHdr)
             y = y - 4
 
-            local dgLine = content:CreateTexture(nil, "ARTWORK")
+            local dgLine = ContentTex("ARTWORK")
             dgLine:SetHeight(1)
             dgLine:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
             dgLine:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
             dgLine:SetColorTexture(0.40, 0.32, 0.08, 0.5)
-            table.insert(self.frames, dgLine)
             y = y - 8
 
             for _, line in ipairs(suggestions) do
-                local sF = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                local sF = ContentFS("OVERLAY")
                 sF:SetFont(STANDARD_TEXT_FONT, 10, "")
                 sF:SetText("  " .. line)
                 sF:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
                 sF:SetWidth(w)
                 sF:SetJustifyH("LEFT")
-                table.insert(self.frames, sF)
                 y = y - 14
             end
         end
@@ -1347,6 +1410,15 @@ end
 
 -- ── Target Grid ───────────────────────────────────────────────────────
 function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
+    local L = TA.Layout
+    local function ContentFS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
+
     local headerRowY = y
     local rawName  = UnitName("target")
     local _, rawClass = UnitClass("target")
@@ -1355,12 +1427,11 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
     local tClass = (rawClass ~= nil and not (U.IsSecret and U.IsSecret(rawClass))) and tostring(rawClass) or "UNKNOWN"
     local tLevel = (U.SafeNum and U.SafeNum(rawLevel)) or tonumber(rawLevel) or 0
 
-    local statText = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local statText = ContentFS("OVERLAY")
     statText:SetFont(STANDARD_TEXT_FONT, 12, "")
     statText:SetText(string.format("Inspecting: |cFFFFFFFF%s|r  |cFF888780(Level %d %s)|r",
         tName, tLevel, tClass:lower():gsub("^%l", string.upper)))
     statText:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    table.insert(self.frames, statText)
 
     y = y - 30
     local colW, col = math.floor((w - 8) / 2), 0
@@ -1377,10 +1448,27 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
         end
 
         local cx = padL + col * (colW + 8)
-        local row = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local function BuildTargetSlotRow()
+            local r = CreateFrame("Button", nil, content, "BackdropTemplate")
+            r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            r._slNameF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._slNameF:SetFont(STANDARD_TEXT_FONT, 9, "")
+            r._slNameF:SetTextColor(0.55, 0.44, 0.25, 1)
+            r._slNameF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -6)
+            r._nameF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._nameF:SetFont(STANDARD_TEXT_FONT, 11, "")
+            r._nameF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -18)
+            r._statusF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            r._statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
+            r._statusF:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -34)
+            return r
+        end
+        local row = (L and L.Acquire)
+            and L:Acquire("retail_gear_target_slot_row", content, BuildTargetSlotRow)
+            or BuildTargetSlotRow()
         row:SetSize(colW, 52)
         row:SetPoint("TOPLEFT", content, "TOPLEFT", cx, y)
-        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        if not row._laKind then table.insert(self.frames, row) end
 
         if currentLink and not isEnchanted then
             row:SetBackdropColor(0.06, 0.02, 0.02, 0.9)
@@ -1389,30 +1477,17 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
             row:SetBackdropColor(0.02, 0.02, 0.02, 0.9)
             row:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.4)
         end
-        table.insert(self.frames, row)
 
-        local slNameF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        slNameF:SetFont(STANDARD_TEXT_FONT, 9, "")
-        slNameF:SetText(slotDef.name:upper())
-        slNameF:SetTextColor(0.55, 0.44, 0.25, 1)
-        slNameF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -6)
-
-        local nameF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nameF:SetFont(STANDARD_TEXT_FONT, 11, "")
+        row._slNameF:SetText(slotDef.name:upper())
         if currentLink then
             local itemName, _, quality = TA.Compat.GetItemInfo(currentLink)
             local r, g, b = TA.Compat.GetItemQualityColor(quality or 1)
-            nameF:SetText(U.Truncate(itemName or "Loading...", 24))
-            if r and g and b then nameF:SetTextColor(r, g, b, 1) end
+            row._nameF:SetText(U.Truncate(itemName or "Loading...", 24))
+            if r and g and b then row._nameF:SetTextColor(r, g, b, 1) end
         else
-            nameF:SetText("|cFF888780Empty Slot|r")
+            row._nameF:SetText("|cFF888780Empty Slot|r")
         end
-        nameF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -18)
-
-        local statusF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        statusF:SetFont(STANDARD_TEXT_FONT, 10, "")
-        statusF:SetText(auditStr)
-        statusF:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -34)
+        row._statusF:SetText(auditStr)
 
         local capLink = currentLink
         row:SetScript("OnEnter", function(s)
@@ -1431,12 +1506,11 @@ function Gear:RenderTargetGrid(content, sidebar, padL, y, w)
         if col >= 2 then col = 0; y = y - 58 end
     end
 
-    local ilvlBox = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local ilvlBox = ContentFS("OVERLAY")
     ilvlBox:SetFont(STANDARD_TEXT_FONT, 13, "")
     ilvlBox:SetText("True Average iLvl: " .. (count > 0 and math.floor(totalIlvl / count) or 0))
     ilvlBox:SetTextColor(0.64, 0.21, 0.93, 1)
     ilvlBox:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, headerRowY)
-    table.insert(self.frames, ilvlBox)
 
     content:SetHeight(math.abs(y) + 20)
 end
@@ -1444,34 +1518,46 @@ end
 -- ── Sidebar details ───────────────────────────────────────────────────
 function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, upScore, isTarget,
                                     bag, slot, claimedBy, claimedLink, claimedBag, claimedSlot)
-    for _, f in ipairs(self.sideFrames) do f:Hide(); f:SetParent(nil) end
+    local L = TA.Layout
+    if L and L.ReleasePane then L:ReleasePane(parent) end
+    for _, f in ipairs(self.sideFrames) do if not f._laKind and not f._laRegion then f:Hide(); f:SetParent(nil) end end
     self.sideFrames = {}
     local y, w = -8, parent:GetWidth() - 12
 
     local function SLabel(text, size, r, g, b)
-        local f = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(parent, "OVERLAY")
+            or parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f:SetFont(STANDARD_TEXT_FONT, size or 10, "")
         f:SetText(text)
         f:SetTextColor(r or 0.78, g or 0.73, b or 0.48, 1)
         f:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
         f:SetWidth(w)
         y = y - (f:GetStringHeight() or 14) - 6
-        table.insert(self.sideFrames, f)
+        if not f._laRegion then table.insert(self.sideFrames, f) end
     end
 
     local function SButton(label, onClick)
-        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        local function BuildSideBtn()
+            local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            lbl:SetAllPoints(b)
+            lbl:SetJustifyH("CENTER")
+            b._fs = lbl
+            return b
+        end
+        local btn = (L and L.Acquire)
+            and L:Acquire("retail_gear_side_btn", parent, BuildSideBtn)
+            or BuildSideBtn()
         btn:SetSize(w - 6, 24)
         btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
         if TA._ApplyBackdrop then
             TA._ApplyBackdrop(btn, 0.08, 0.14, 0.10, 0.96, 0.24, 0.62, 0.30, 0.88)
         end
-        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        fs:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        local fs = btn._fs
         fs:SetText(label)
         fs:SetTextColor(0.86, 0.96, 0.86, 1)
-        fs:SetAllPoints(btn)
-        fs:SetJustifyH("CENTER")
         btn:SetScript("OnEnter", function(s)
             if TA._ApplyBackdrop then
                 TA._ApplyBackdrop(s, 0.12, 0.22, 0.14, 0.98, 1.00, 0.82, 0.00, 0.90)
@@ -1485,7 +1571,7 @@ function Gear:RenderSidebarDetails(parent, slotID, curLink, upLink, curScore, up
             fs:SetTextColor(0.86, 0.96, 0.86, 1)
         end)
         btn:SetScript("OnClick", onClick)
-        table.insert(self.sideFrames, btn)
+        if not btn._laKind then table.insert(self.sideFrames, btn) end
         y = y - 30
     end
 

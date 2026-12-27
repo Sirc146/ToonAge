@@ -852,7 +852,7 @@ function M:ReleaseDrawn()
     for i = #self._drawnWidgets, 1, -1 do
         local f = self._drawnWidgets[i]
         self._drawnWidgets[i] = nil
-        if f then
+        if f and not f._laKind then
             if f.Hide then f:Hide() end
             if f.ClearAllPoints then f:ClearAllPoints() end
             if f._hlPool then
@@ -863,8 +863,13 @@ function M:ReleaseDrawn()
 end
 
 local function AcquireHL(kind, parent, creator)
+    local L = TA.Layout
+    if L and L.Acquire then
+        return L:Acquire("heirlooms_" .. kind, parent, function() return creator(parent) end)
+    end
     local list = _drawPool[kind]
-    local f = list and table.remove(list)
+    if not list then list = {}; _drawPool[kind] = list end
+    local f = table.remove(list)
     if f then
         f:SetParent(parent)
         f:ClearAllPoints()
@@ -872,6 +877,7 @@ local function AcquireHL(kind, parent, creator)
     else
         f = creator(parent)
         f._hlPool = list
+        f._laKind = "heirlooms_" .. kind
     end
     M._drawnWidgets[#M._drawnWidgets + 1] = f
     return f

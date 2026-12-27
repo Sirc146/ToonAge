@@ -963,60 +963,70 @@ function QT:RefreshSkipCard()
 end
 
 function QT:DrawCampaignSkipCard(parent, track, padL, y)
-    local card = track(CreateFrame("Frame", nil, parent, "BackdropTemplate"))
+    local L = TA.Layout
+    local function BuildSkipCard()
+        local c = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+        c:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        c:SetBackdropColor(0.07, 0.07, 0.08, 0.96)
+        c:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
+
+        local title = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetFont(STANDARD_TEXT_FONT, 11, "")
+        title:SetPoint("TOPLEFT", 10, -8)
+        title:SetPoint("RIGHT", -70, 0)
+        title:SetJustifyH("LEFT")
+        title:SetWordWrap(false)
+        title:SetText("This account already finished the campaign.")
+        title:SetTextColor(0.92, 0.90, 0.87, 1)
+
+        local body = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        body:SetFont(STANDARD_TEXT_FONT, 10, "")
+        body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+        body:SetPoint("RIGHT", -10, 0)
+        body:SetJustifyH("LEFT")
+        body:SetWordWrap(false)
+        body:SetText("Skip to Adventuring in the Dragon Isles, then pick a zone.")
+        body:SetTextColor(0.62, 0.59, 0.55, 1)
+
+        local dismiss = CreateFrame("Button", nil, c)
+        dismiss:SetSize(56, 16)
+        dismiss:SetPoint("TOPRIGHT", -6, -6)
+        local dl = dismiss:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        dl:SetFont(STANDARD_TEXT_FONT, 9, "")
+        dl:SetAllPoints(dismiss)
+        dl:SetJustifyH("RIGHT")
+        dl:SetText("Dismiss")
+        dl:SetTextColor(0.62, 0.59, 0.55, 1)
+        c._dismiss = dismiss
+
+        local skipBtn = CreateFrame("Button", nil, c, "BackdropTemplate")
+        skipBtn:SetSize(120, 20)
+        skipBtn:SetPoint("BOTTOMLEFT", 10, 8)
+        local sl = skipBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        sl:SetFont(STANDARD_TEXT_FONT, 10, "")
+        sl:SetAllPoints(skipBtn)
+        sl:SetJustifyH("CENTER")
+        sl:SetText("Skip campaign")
+        skipBtn._lbl = sl
+        PaintSecondary(skipBtn)
+        c._skipBtn = skipBtn
+        return c
+    end
+    local card = (L and L.Acquire)
+        and L:Acquire("qt_skip_card", parent, BuildSkipCard)
+        or track(BuildSkipCard())
     card:SetHeight(72)
     card:SetPoint("TOPLEFT", parent, "TOPLEFT", padL - 4, y)
     card:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -padL + 4, y)
-    card:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
-    })
-    card:SetBackdropColor(0.07, 0.07, 0.08, 0.96)
-    card:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
-
-    local title = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetFont(STANDARD_TEXT_FONT, 11, "")
-    title:SetPoint("TOPLEFT", 10, -8)
-    title:SetPoint("RIGHT", -70, 0)
-    title:SetJustifyH("LEFT")
-    title:SetWordWrap(false)
-    title:SetText("This account already finished the campaign.")
-    title:SetTextColor(0.92, 0.90, 0.87, 1)
-
-    local body = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    body:SetFont(STANDARD_TEXT_FONT, 10, "")
-    body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-    body:SetPoint("RIGHT", -10, 0)
-    body:SetJustifyH("LEFT")
-    body:SetWordWrap(false)
-    body:SetText("Skip to Adventuring in the Dragon Isles, then pick a zone.")
-    body:SetTextColor(0.62, 0.59, 0.55, 1)
-
-    local dismiss = track(CreateFrame("Button", nil, card))
-    dismiss:SetSize(56, 16)
-    dismiss:SetPoint("TOPRIGHT", -6, -6)
-    local dl = dismiss:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    dl:SetFont(STANDARD_TEXT_FONT, 9, "")
-    dl:SetAllPoints(dismiss)
-    dl:SetJustifyH("RIGHT")
-    dl:SetText("Dismiss")
-    dl:SetTextColor(0.62, 0.59, 0.55, 1)
-    dismiss:SetScript("OnClick", function() self:DismissCampaignSkip() end)
-
-    local skipBtn = track(CreateFrame("Button", nil, card, "BackdropTemplate"))
-    skipBtn:SetSize(120, 20)
-    skipBtn:SetPoint("BOTTOMLEFT", 10, 8)
-    local sl = skipBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    sl:SetFont(STANDARD_TEXT_FONT, 10, "")
-    sl:SetAllPoints(skipBtn)
-    sl:SetJustifyH("CENTER")
-    sl:SetText("Skip campaign")
-    skipBtn._lbl = sl
-    PaintSecondary(skipBtn)
-    skipBtn:SetScript("OnClick", function() self:BeginCampaignSkip() end)
-    skipBtn:SetScript("OnEnter", function(f) f:SetBackdropColor(0.14, 0.12, 0.10, 1) end)
-    skipBtn:SetScript("OnLeave", function(f) PaintSecondary(f) end)
+    card._dismiss:SetScript("OnClick", function() self:DismissCampaignSkip() end)
+    PaintSecondary(card._skipBtn)
+    card._skipBtn:SetScript("OnClick", function() self:BeginCampaignSkip() end)
+    card._skipBtn:SetScript("OnEnter", function(f) f:SetBackdropColor(0.14, 0.12, 0.10, 1) end)
+    card._skipBtn:SetScript("OnLeave", function(f) PaintSecondary(f) end)
     return y - 80
 end
 
@@ -2836,7 +2846,10 @@ function QT:Render(content, sidebar)
     local sideY = -8
     local sideW = sidebar:GetWidth() - 12
 
-    local sideTitle = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local L = TA.Layout
+    local sideTitle = (L and L.AcquireFontString)
+        and L:AcquireFontString(sidebar, "OVERLAY")
+        or sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     sideTitle:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     sideTitle:SetText("EXPANSIONS")
     sideTitle:SetTextColor(0.55, 0.40, 0.08, 1)
@@ -2866,13 +2879,25 @@ function QT:Render(content, sidebar)
         local isSelected = (self._selectedExpansion == expDef.key)
         local isSuggested = suggestedKey and expDef.key == suggestedKey and expDef.key ~= bestKey
 
-        local btn = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+        local function BuildExpBtn()
+            local b = CreateFrame("Button", nil, sidebar, "BackdropTemplate")
+            b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetPoint("LEFT", b, "LEFT", 6, 0)
+            lbl:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+            b._lbl = lbl
+            return b
+        end
+        local btn = (L and L.Acquire)
+            and L:Acquire("qt_exp_btn", sidebar, BuildExpBtn)
+            or BuildExpBtn()
         btn:SetHeight(22)
         btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 4, sideY)
         btn:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -4, sideY)
-        btn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
 
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local lbl = btn._lbl
         lbl:SetFont(STANDARD_TEXT_FONT, 10, isSelected and "OUTLINE" or "")
         local text = expDef.label
         if isSuggested then
@@ -2881,13 +2906,7 @@ function QT:Render(content, sidebar)
             text = text .. (" " .. ToonAge.Utils.Glyph("star", "4AE0FF"))
         end
         lbl:SetText(text)
-        lbl:SetPoint("LEFT", btn, "LEFT", 6, 0)
-        lbl:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-        lbl:SetJustifyH("LEFT")
-        lbl:SetWordWrap(false)
-
         btn._expKey = expDef.key
-        btn._lbl = lbl
         table.insert(sideButtons, btn)
 
         -- Apply initial visual state
@@ -2992,7 +3011,10 @@ end
 --- sits to its right: "Chromie Time · Legion". The pill is plain text.
 --- It is not gold, and it does not use an expansion logo.
 function QT:DrawZoneHeader(content, track, padL, y, zoneName)
-    local hdr = track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local L = TA.Layout
+    local hdr = (L and L.AcquireFontString)
+        and L:AcquireFontString(content, "OVERLAY")
+        or track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
     hdr:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
     hdr:SetText(zoneName or "")
     hdr:SetTextColor(0.92, 0.90, 0.87, 1)
@@ -3001,22 +3023,30 @@ function QT:DrawZoneHeader(content, track, padL, y, zoneName)
     hdr:SetWordWrap(false)
     local pillText = TA.Chromie and TA.Chromie.PillText(self._timeline)
     if pillText then
-        local pill = track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+        local function BuildPill()
+            local p = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            p:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            p:SetBackdropColor(0.16, 0.15, 0.14, 0.95)
+            p:SetBackdropBorderColor(0.40, 0.38, 0.35, 0.70)
+            local lab = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lab:SetFont(STANDARD_TEXT_FONT, 9, "")
+            lab:SetPoint("CENTER")
+            lab:SetTextColor(0.92, 0.90, 0.87, 1)
+            p._lab = lab
+            return p
+        end
+        local pill = (L and L.Acquire)
+            and L:Acquire("qt_zone_pill", content, BuildPill)
+            or track(BuildPill())
         pill:SetHeight(16)
         pill:SetWidth((#pillText * 5) + 16)
         pill:SetPoint("LEFT", hdr, "RIGHT", 8, 0)
-        pill:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-        pill:SetBackdropColor(0.16, 0.15, 0.14, 0.95)
-        pill:SetBackdropBorderColor(0.40, 0.38, 0.35, 0.70)
-        local lab = pill:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lab:SetFont(STANDARD_TEXT_FONT, 9, "")
-        lab:SetPoint("CENTER")
-        lab:SetText(pillText)
-        lab:SetTextColor(0.92, 0.90, 0.87, 1)
+        pill._lab:SetText(pillText)
+        pill._lab:SetTextColor(0.92, 0.90, 0.87, 1)
     end
     return y - 22
 end
@@ -3028,28 +3058,36 @@ function QT:RenderMiddlePanel(content)
     if self._renderingMiddle then return end
     self._renderingMiddle = true
 
-    -- ══════════════════════════════════════════════════════════════════════════
-    -- AGGRESSIVE CANVAS WIPE — nothing survives from previous render
-    -- ══════════════════════════════════════════════════════════════════════════
+    local L = TA.Layout
+    -- Return pooled frames & regions FIRST so we never orphan/destroy pooled widgets
+    if L and L.ReleasePane then
+        L:ReleasePane(content)
+    end
 
-    -- Step 1: Hide all tracked frames from previous render
+    -- Step 1: Hide all non-pooled tracked frames from previous render
     for _, f in ipairs(self.middlePanelFrames) do
-        if f and f.Hide then f:Hide() end
-        if f and f.SetParent then f:SetParent(nil) end
+        if f and not f._laKind and not f._laRegion then
+            if f.Hide then f:Hide() end
+            if f.SetParent then f:SetParent(nil) end
+        end
     end
     wipe(self.middlePanelFrames)
 
-    -- Step 2: Destroy all FontStrings and Textures on the content frame
+    -- Step 2: Hide any non-pooled regions on the content frame
     for _, region in ipairs({ content:GetRegions() }) do
-        region:Hide()
-        if region.SetText then region:SetText("") end
-        if region.SetTexture then region:SetTexture(nil) end
+        if not region._laRegion then
+            region:Hide()
+            if region.SetText then region:SetText("") end
+            if region.SetTexture then region:SetTexture(nil) end
+        end
     end
 
-    -- Step 3: Destroy all child frames (buttons, cards, etc.)
+    -- Step 3: Detach any non-pooled child frames
     for _, child in ipairs({ content:GetChildren() }) do
-        child:Hide()
-        child:SetParent(nil)
+        if not child._laKind then
+            child:Hide()
+            child:SetParent(nil)
+        end
     end
 
     -- Step 4: Reset scroll position if parent is a scroll frame
@@ -3068,8 +3106,17 @@ function QT:RenderMiddlePanel(content)
     end
     selectedExp = selectedExp or "midnight"
 
-    -- Helper: track created elements
-    local function Track(f) table.insert(self.middlePanelFrames, f); return f end
+    local function Track(f)
+        if f and not f._laKind and not f._laRegion then
+            table.insert(self.middlePanelFrames, f)
+        end
+        return f
+    end
+    local function ContentFS(layer)
+        return (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or Track(content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal"))
+    end
 
     -- A timeline with no guide of its own must not fall through onto some
     -- other expansion's zones. The card names the gap and lists what we have.
@@ -3077,56 +3124,71 @@ function QT:RenderMiddlePanel(content)
         y = self:DrawZoneHeader(content, Track, padL, y, choice.header or "Timeline")
 
         local cardW = math.min(360, math.max((w > 40) and w or 220, 220))
-        local card = Track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+        local function BuildMissingCard()
+            local c = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            if TA._ApplyBackdrop then
+                TA._ApplyBackdrop(c, 0.07, 0.07, 0.08, 0.94, 0.30, 0.28, 0.24, 1)
+            else
+                c:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+                c:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
+                c:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
+            end
+            local glyph = c:CreateTexture(nil, "ARTWORK")
+            glyph:SetSize(24, 24)
+            glyph:SetPoint("TOP", 0, -12)
+            glyph:SetTexture("Interface\\AddOns\\ToonAge\\Media\\frame\\ring_32.tga")
+            glyph:SetVertexColor(1.00, 0.82, 0.00)
+            local heading = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            heading:SetFont(STANDARD_TEXT_FONT, 14, "")
+            heading:SetPoint("TOP", glyph, "BOTTOM", 0, -6)
+            heading:SetJustifyH("CENTER")
+            heading:SetTextColor(1.00, 0.82, 0.00)
+            local body = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            body:SetFont(STANDARD_TEXT_FONT, 11, "")
+            body:SetPoint("TOP", heading, "BOTTOM", 0, -4)
+            body:SetJustifyH("CENTER")
+            body:SetWordWrap(true)
+            body:SetTextColor(0.92, 0.90, 0.87)
+            c._heading = heading
+            c._body = body
+            return c
+        end
+        local card = (L and L.Acquire)
+            and L:Acquire("qt_missing_card", content, BuildMissingCard)
+            or Track(BuildMissingCard())
         card:SetSize(cardW, 108)
         card:SetPoint("TOP", content, "TOP", 0, y)
-        if TA._ApplyBackdrop then
-            TA._ApplyBackdrop(card, 0.07, 0.07, 0.08, 0.94, 0.30, 0.28, 0.24, 1)
-        else
-            card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-            card:SetBackdropColor(0.07, 0.07, 0.08, 0.94)
-            card:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
-        end
-        local glyph = card:CreateTexture(nil, "ARTWORK")
-        glyph:SetSize(24, 24)
-        glyph:SetPoint("TOP", 0, -12)
-        glyph:SetTexture("Interface\\AddOns\\ToonAge\\Media\\frame\\ring_32.tga")
-        glyph:SetVertexColor(1.00, 0.82, 0.00)
-        local heading = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        heading:SetFont(STANDARD_TEXT_FONT, 14, "")
-        heading:SetPoint("TOP", glyph, "BOTTOM", 0, -6)
-        heading:SetWidth(cardW - 24)
-        heading:SetJustifyH("CENTER")
-        heading:SetText(choice.cardTitle or "No guide for this timeline yet")
-        heading:SetTextColor(1.00, 0.82, 0.00)
-        local body = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        body:SetFont(STANDARD_TEXT_FONT, 11, "")
-        body:SetPoint("TOP", heading, "BOTTOM", 0, -4)
-        body:SetWidth(cardW - 28)
-        body:SetJustifyH("CENTER")
-        body:SetWordWrap(true)
-        body:SetText(choice.cardBody or "This timeline guide is coming. Your game is fine.")
-        body:SetTextColor(0.92, 0.90, 0.87)
+        card._heading:SetWidth(cardW - 24)
+        card._heading:SetText(choice.cardTitle or "No guide for this timeline yet")
+        card._body:SetWidth(cardW - 28)
+        card._body:SetText(choice.cardBody or "This timeline guide is coming. Your game is fine.")
         y = y - 116
 
         local zones = (TA.Chromie and TA.Chromie.ZonesWeHave(TA.Guides, self._expansions)) or {}
         for _, zone in ipairs(zones) do
-            local zbtn = Track(CreateFrame("Button", nil, content, "BackdropTemplate"))
+            local function BuildZoneBtn()
+                local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+                b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+                b:SetBackdropColor(0.04, 0.04, 0.04, 0.80)
+                b:SetBackdropBorderColor(0.20, 0.20, 0.20, 0.30)
+                local zl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                zl:SetFont(STANDARD_TEXT_FONT, 10, "")
+                zl:SetTextColor(0.65, 0.60, 0.50, 1)
+                zl:SetPoint("LEFT", b, "LEFT", 6, 0)
+                zl:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+                zl:SetJustifyH("LEFT")
+                b._zl = zl
+                return b
+            end
+            local zbtn = (L and L.Acquire)
+                and L:Acquire("qt_zone_btn", content, BuildZoneBtn)
+                or Track(BuildZoneBtn())
             zbtn:SetHeight(22)
             zbtn:SetPoint("TOPLEFT", content, "TOPLEFT", padL - 4, y)
             zbtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL + 4, y)
-            zbtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-            zbtn:SetBackdropColor(0.04, 0.04, 0.04, 0.80)
-            zbtn:SetBackdropBorderColor(0.20, 0.20, 0.20, 0.30)
-            local zl = zbtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            zl:SetFont(STANDARD_TEXT_FONT, 10, "")
             local ztext = zone.label
             if zone.count > 1 then ztext = string.format("%s (%d)", zone.label, zone.count) end
-            zl:SetText(ztext)
-            zl:SetTextColor(0.65, 0.60, 0.50, 1)
-            zl:SetPoint("LEFT", zbtn, "LEFT", 6, 0)
-            zl:SetPoint("RIGHT", zbtn, "RIGHT", -6, 0)
-            zl:SetJustifyH("LEFT")
+            zbtn._zl:SetText(ztext)
             local zoneKey = zone.key
             zbtn:SetScript("OnClick", function()
                 self._expansionPinned = true
@@ -3204,7 +3266,7 @@ function QT:RenderMiddlePanel(content)
 
     -- ── Empty state ──────────────────────────────────────────────────────────
     if #zoneGuides == 0 then
-        local noData = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local noData = ContentFS("OVERLAY")
         noData:SetFont(STANDARD_TEXT_FONT, 11, "")
         noData:SetText("No guides available for " .. expLabel .. " yet.\nGuides are added in Data/Guides/.")
         noData:SetTextColor(0.55, 0.50, 0.40, 1)
@@ -3218,83 +3280,106 @@ function QT:RenderMiddlePanel(content)
 
     -- ── Zone cards ───────────────────────────────────────────────────────────
     for _, zg in ipairs(zoneGuides) do
-        local card = Track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+        local function BuildGuideCard()
+            local c = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            c:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            c:SetBackdropColor(0.06, 0.06, 0.08, 0.90)
+            c:SetBackdropBorderColor(0.24, 0.24, 0.28, 0.50)
+
+            local lvlF = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lvlF:SetFont(STANDARD_TEXT_FONT, 9, "")
+            lvlF:SetTextColor(0.55, 0.52, 0.45, 1)
+            lvlF:SetPoint("TOPRIGHT", c, "TOPRIGHT", -8, -8)
+
+            local titleF = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            titleF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+            titleF:SetTextColor(0.92, 0.90, 0.87, 1)
+            titleF:SetPoint("TOPLEFT", c, "TOPLEFT", 8, -8)
+            titleF:SetPoint("RIGHT", lvlF, "LEFT", -8, 0)
+            titleF:SetJustifyH("LEFT")
+            titleF:SetWordWrap(false)
+
+            local barBg = c:CreateTexture(nil, "ARTWORK")
+            barBg:SetHeight(4)
+            barBg:SetPoint("TOPLEFT", c, "TOPLEFT", 8, -26)
+            barBg:SetPoint("TOPRIGHT", c, "TOPRIGHT", -8, -26)
+            barBg:SetColorTexture(0.15, 0.15, 0.18, 1)
+
+            local barFill = c:CreateTexture(nil, "OVERLAY")
+            barFill:SetHeight(4)
+            barFill:SetPoint("TOPLEFT", barBg, "TOPLEFT", 0, 0)
+
+            local pctF = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            pctF:SetFont(STANDARD_TEXT_FONT, 9, "")
+            pctF:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 6)
+
+            local followBtn = CreateFrame("Button", nil, c, "BackdropTemplate")
+            followBtn:SetSize(60, 18)
+            followBtn:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -8, 6)
+            followBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local followLbl = followBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            followLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+            followLbl:SetAllPoints(followBtn)
+            followLbl:SetJustifyH("CENTER")
+            followBtn._lbl = followLbl
+
+            local mBtn = CreateFrame("Button", nil, c, "BackdropTemplate")
+            mBtn:SetSize(72, 18)
+            mBtn:SetPoint("RIGHT", followBtn, "LEFT", -4, 0)
+            mBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            mBtn:SetBackdropColor(0.08, 0.04, 0.02, 1)
+            mBtn:SetBackdropBorderColor(1.00, 0.55, 0.20, 0.5)
+            local mLbl = mBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            mLbl:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+            mLbl:SetText("View Missed")
+            mLbl:SetTextColor(1.00, 0.65, 0.20, 1)
+            mLbl:SetAllPoints(mBtn)
+            mLbl:SetJustifyH("CENTER")
+
+            c._lvlF = lvlF
+            c._titleF = titleF
+            c._barFill = barFill
+            c._pctF = pctF
+            c._followBtn = followBtn
+            c._mBtn = mBtn
+            return c
+        end
+        local card = (L and L.Acquire)
+            and L:Acquire("qt_guide_card", content, BuildGuideCard)
+            or Track(BuildGuideCard())
         card:SetHeight(58)
         card:SetPoint("TOPLEFT", content, "TOPLEFT", padL - 4, y)
         card:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL + 4, y)
-        card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-        card:SetBackdropColor(0.06, 0.06, 0.08, 0.90)
-        card:SetBackdropBorderColor(0.24, 0.24, 0.28, 0.50)
 
-        -- Level range (anchored first)
-        local lvlF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lvlF:SetFont(STANDARD_TEXT_FONT, 9, "")
-        lvlF:SetText(string.format("Lv %d-%d", zg.minLevel, zg.maxLevel))
-        lvlF:SetTextColor(0.55, 0.52, 0.45, 1)
-        lvlF:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -8)
+        card._lvlF:SetText(string.format("Lv %d-%d", zg.minLevel, zg.maxLevel))
+        card._titleF:SetText(zg.title)
 
-        -- Title (constrained)
-        local titleF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        titleF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        titleF:SetText(zg.title)
-        titleF:SetTextColor(0.92, 0.90, 0.87, 1)
-        titleF:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -8)
-        titleF:SetPoint("RIGHT", lvlF, "LEFT", -8, 0)
-        titleF:SetJustifyH("LEFT")
-        titleF:SetWordWrap(false)
-
-        -- Progress bar bg
-        local barBg = card:CreateTexture(nil, "ARTWORK")
-        barBg:SetHeight(4)
-        barBg:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -26)
-        barBg:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -26)
-        barBg:SetColorTexture(0.15, 0.15, 0.18, 1)
-
-        -- Progress bar fill
-        local barFill = card:CreateTexture(nil, "OVERLAY")
-        barFill:SetHeight(4)
-        barFill:SetPoint("TOPLEFT", barBg, "TOPLEFT", 0, 0)
         local fillPx = math.max(2, math.floor((w - 4) * zg.pct / 100))
-        barFill:SetWidth(fillPx)
+        card._barFill:SetWidth(fillPx)
         if zg.pct >= 100 then
-            barFill:SetColorTexture(0.29, 1.00, 0.48, 0.9)
+            card._barFill:SetColorTexture(0.29, 1.00, 0.48, 0.9)
         elseif zg.pct >= 50 then
-            barFill:SetColorTexture(0.40, 0.75, 1.00, 0.8)
+            card._barFill:SetColorTexture(0.40, 0.75, 1.00, 0.8)
         else
-            barFill:SetColorTexture(1.00, 0.82, 0.00, 0.7)
+            card._barFill:SetColorTexture(1.00, 0.82, 0.00, 0.7)
         end
 
-        -- Completion text
-        local pctF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        pctF:SetFont(STANDARD_TEXT_FONT, 9, "")
         if zg.total == 0 then
-            pctF:SetText("|cFF1EBCFFQuest Log Follow|r")
-            pctF:SetTextColor(0.40, 0.75, 1.00, 1)
+            card._pctF:SetText("|cFF1EBCFFQuest Log Follow|r")
+            card._pctF:SetTextColor(0.40, 0.75, 1.00, 1)
         else
-            pctF:SetText(string.format("%d%% (%d/%d)", zg.pct, zg.completed, zg.total))
-            pctF:SetTextColor(0.62, 0.59, 0.55, 1)
+            card._pctF:SetText(string.format("%d%% (%d/%d)", zg.pct, zg.completed, zg.total))
+            card._pctF:SetTextColor(0.62, 0.59, 0.55, 1)
         end
-        pctF:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 8, 6)
 
-        -- Follow button
         local isActive = (self.guideID == zg.id)
         local fBg = isActive and {0.08, 0.15, 0.08} or {0.08, 0.06, 0.02}
         local fBd = isActive and {0.29, 1.00, 0.48} or {0.40, 0.75, 1.00}
-
-        local followBtn = Track(CreateFrame("Button", nil, card, "BackdropTemplate"))
-        followBtn:SetSize(60, 18)
-        followBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -8, 6)
-        followBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        local followBtn = card._followBtn
         followBtn:SetBackdropColor(fBg[1], fBg[2], fBg[3], 1)
         followBtn:SetBackdropBorderColor(fBd[1], fBd[2], fBd[3], 0.7)
-
-        local followLbl = followBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        followLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        followLbl:SetText(isActive and "Active" or "Follow")
-        followLbl:SetTextColor(fBd[1], fBd[2], fBd[3], 1)
-        followLbl:SetAllPoints(followBtn)
-        followLbl:SetJustifyH("CENTER")
-
+        followBtn._lbl:SetText(isActive and "Active" or "Follow")
+        followBtn._lbl:SetTextColor(fBd[1], fBd[2], fBd[3], 1)
         local guideID = zg.id
         followBtn:SetScript("OnClick", function()
             self:SetGuide(guideID)
@@ -3304,22 +3389,9 @@ function QT:RenderMiddlePanel(content)
         followBtn:SetScript("OnEnter", function(f) f:SetBackdropColor(fBg[1]+0.06, fBg[2]+0.06, fBg[3]+0.03, 1) end)
         followBtn:SetScript("OnLeave", function(f) f:SetBackdropColor(fBg[1], fBg[2], fBg[3], 1) end)
 
-        -- View Missed button
+        local mBtn = card._mBtn
         if zg.pct < 100 and zg.pct > 0 then
-            local mBtn = Track(CreateFrame("Button", nil, card, "BackdropTemplate"))
-            mBtn:SetSize(72, 18)
-            mBtn:SetPoint("RIGHT", followBtn, "LEFT", -4, 0)
-            mBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-            mBtn:SetBackdropColor(0.08, 0.04, 0.02, 1)
-            mBtn:SetBackdropBorderColor(1.00, 0.55, 0.20, 0.5)
-
-            local mLbl = mBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            mLbl:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
-            mLbl:SetText("View Missed")
-            mLbl:SetTextColor(1.00, 0.65, 0.20, 1)
-            mLbl:SetAllPoints(mBtn)
-            mLbl:SetJustifyH("CENTER")
-
+            mBtn:Show()
             local mGuideID = zg.id
             mBtn:SetScript("OnClick", function()
                 self._showMissedForGuide = mGuideID
@@ -3327,6 +3399,8 @@ function QT:RenderMiddlePanel(content)
             end)
             mBtn:SetScript("OnEnter", function(f) f:SetBackdropColor(0.12, 0.07, 0.03, 1) end)
             mBtn:SetScript("OnLeave", function(f) f:SetBackdropColor(0.08, 0.04, 0.02, 1) end)
+        else
+            mBtn:Hide()
         end
 
         y = y - 62
@@ -3339,21 +3413,27 @@ function QT:RenderMiddlePanel(content)
             local analysis = Retro:AnalyzeGuide(self._showMissedForGuide)
             if analysis and #analysis.skipped > 0 then
                 y = y - 10
-                local missHdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+                local missHdr = ContentFS("OVERLAY")
                 missHdr:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
                 missHdr:SetText("Missed in: " .. (analysis.title or ""))
                 missHdr:SetTextColor(1.00, 0.65, 0.20, 1)
                 missHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
                 y = y - 16
 
-                local closeBtn = Track(CreateFrame("Button", nil, content))
+                local function BuildCloseBtn()
+                    local b = CreateFrame("Button", nil, content)
+                    local cl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    cl:SetFont(STANDARD_TEXT_FONT, 9, "")
+                    cl:SetText("|cFF888780[Close]|r")
+                    cl:SetAllPoints(b)
+                    cl:SetJustifyH("RIGHT")
+                    return b
+                end
+                local closeBtn = (L and L.Acquire)
+                    and L:Acquire("qt_close_btn", content, BuildCloseBtn)
+                    or Track(BuildCloseBtn())
                 closeBtn:SetSize(50, 14)
                 closeBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y + 14)
-                local closeLbl = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                closeLbl:SetFont(STANDARD_TEXT_FONT, 9, "")
-                closeLbl:SetText("|cFF888780[Close]|r")
-                closeLbl:SetAllPoints(closeBtn)
-                closeLbl:SetJustifyH("RIGHT")
                 closeBtn:SetScript("OnClick", function()
                     self._showMissedForGuide = nil
                     self:RenderMiddlePanel(content)
@@ -3361,7 +3441,7 @@ function QT:RenderMiddlePanel(content)
 
                 for i, step in ipairs(analysis.skipped) do
                     if i > 20 then
-                        local moreF = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+                        local moreF = ContentFS("OVERLAY")
                         moreF:SetFont(STANDARD_TEXT_FONT, 9, "")
                         moreF:SetText(string.format("|cFF888780... and %d more|r", #analysis.skipped - 20))
                         moreF:SetPoint("TOPLEFT", content, "TOPLEFT", padL + 8, y)
@@ -3373,7 +3453,7 @@ function QT:RenderMiddlePanel(content)
                         local title = C_QuestLog.GetTitleForQuestID(step.questID)
                         if title and title ~= "" then questName = title end
                     end
-                    local qRow = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+                    local qRow = ContentFS("OVERLAY")
                     qRow:SetFont(STANDARD_TEXT_FONT, 10, "")
                     qRow:SetText(("  " .. ToonAge.Utils.Glyph("pipRing") .. " ") .. questName)
                     qRow:SetTextColor(0.75, 0.70, 0.60, 1)

@@ -228,14 +228,14 @@ function WQ:GetZoneSummary(mapID)
     return summary
 end
 
-local _wqPool = { header = {}, btn = {}, row = {}, empty = {} }
+local _wqPool = { header = {}, btn = {}, row = {}, empty = {}, more = {} }
 WQ._sideWidgets = WQ._sideWidgets or {}
 
 local function ReleaseWQWidgets()
     for i = #WQ._sideWidgets, 1, -1 do
         local f = WQ._sideWidgets[i]
         WQ._sideWidgets[i] = nil
-        if f then
+        if f and not f._laKind then
             if f.Hide then f:Hide() end
             if f.ClearAllPoints then f:ClearAllPoints() end
             if f._wqPool then f._wqPool[#f._wqPool + 1] = f end
@@ -244,8 +244,13 @@ local function ReleaseWQWidgets()
 end
 
 local function AcquireWQ(kind, parent, creator)
+    local L = TA.Layout
+    if L and L.Acquire then
+        return L:Acquire("wq_" .. kind, parent, function() return creator(parent) end)
+    end
     local list = _wqPool[kind]
-    local f = list and table.remove(list)
+    if not list then list = {}; _wqPool[kind] = list end
+    local f = table.remove(list)
     if f then
         f:SetParent(parent)
         f:ClearAllPoints()
@@ -253,6 +258,7 @@ local function AcquireWQ(kind, parent, creator)
     else
         f = creator(parent)
         f._wqPool = list
+        f._laKind = "wq_" .. kind
     end
     WQ._sideWidgets[#WQ._sideWidgets + 1] = f
     return f
@@ -417,7 +423,7 @@ function WQ:RenderSidebar(sidebar, filter)
         end
 
         if #quests > maxShow then
-            local moreBox = AcquireWQ("empty", sidebar, function(p)
+            local moreBox = AcquireWQ("more", sidebar, function(p)
                 local box = CreateFrame("Frame", nil, p)
                 local fs = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 fs:SetFont(STANDARD_TEXT_FONT, 8, "")

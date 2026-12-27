@@ -163,6 +163,7 @@ function Delves:Render(content, sidebar)
     for _, f in ipairs(self.frames) do if not f._laKind then f:Hide(); f:SetParent(nil) end end
     self.frames = {}
 
+    local L         = TA.Layout
     local role      = U.GetPlayerRole()
     local iLvl      = U.GetAverageIlvl()
     local groupSize = U.GetGroupSize()
@@ -175,10 +176,19 @@ function Delves:Render(content, sidebar)
     local padL = 10
     local w    = content:GetWidth() - 20
 
-    local function Track(f) table.insert(self.frames, f); return f end
-
-    local function Section(h, br, bg, bb, er, eg, eb)
-        local f = Track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+    local function FS(layer)
+        return (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+    end
+    local function Tex(layer)
+        return (L and L.AcquireTexture)
+            and L:AcquireTexture(content, layer or "ARTWORK")
+            or content:CreateTexture(nil, layer or "ARTWORK")
+    end
+    local function AcquireCard(kind, build, h, br, bg, bb, er, eg, eb)
+        local f = (L and L.Acquire) and L:Acquire(kind, content, build) or build()
+        if not f._laKind then table.insert(self.frames, f) end
         f:SetSize(w, h)
         f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
         f:SetBackdrop(BD)
@@ -188,13 +198,13 @@ function Delves:Render(content, sidebar)
     end
 
     -- ── Header ────────────────────────────────────────────────────────
-    local hdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local hdr = FS("OVERLAY")
     hdr:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
     hdr:SetText("DELVE ADVISOR")
     hdr:SetTextColor(1.00, 0.82, 0.00, 1)
     hdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
 
-    local tierBadge = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local tierBadge = FS("OVERLAY")
     tierBadge:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     tierBadge:SetText(tier.label .. "  ·  " .. tier.track)
     tierBadge:SetTextColor(tc[1], tc[2], tc[3], 1)
@@ -202,7 +212,7 @@ function Delves:Render(content, sidebar)
 
     y = y - 22
 
-    local sep = Track(content:CreateTexture(nil, "ARTWORK"))
+    local sep = Tex("ARTWORK")
     sep:SetHeight(1)
     sep:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
     sep:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -210,155 +220,177 @@ function Delves:Render(content, sidebar)
     y = y - 10
 
     -- ── Companion recommendation card ─────────────────────────────────────
-    local bCard = Section(96, mc.r * 0.06, mc.g * 0.06, mc.b * 0.06, mc.r * 0.50, mc.g * 0.50, mc.b * 0.50)
+    local bCard = AcquireCard("delves_companion_card", function()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._modeLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._modeLbl:SetFont(STANDARD_TEXT_FONT, 18, "OUTLINE")
+        f._modeLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
 
-    -- Mode badge (large)
-    local modeLbl = bCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    modeLbl:SetFont(STANDARD_TEXT_FONT, 18, "OUTLINE")
-    modeLbl:SetText(mc.label)
-    modeLbl:SetTextColor(mc.r, mc.g, mc.b, 1)
-    modeLbl:SetPoint("TOPLEFT", bCard, "TOPLEFT", 12, -10)
+        f._specLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._specLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        f._specLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -32)
 
-    local specLbl = bCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    specLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    specLbl:SetText("VALEERA  ·  " .. mc.spec)
-    specLbl:SetTextColor(mc.r * 0.70, mc.g * 0.70, mc.b * 0.70, 1)
-    specLbl:SetPoint("TOPLEFT", bCard, "TOPLEFT", 12, -32)
+        f._grpLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._grpLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        f._grpLbl:SetTextColor(0.55, 0.55, 0.55, 1)
+        f._grpLbl:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -10)
 
-    -- Group mode indicator
-    local grpTxt = groupSize > 1 and ("GROUP  (" .. groupSize .. ")") or "SOLO"
-    local grpLbl = bCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    grpLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    grpLbl:SetText(grpTxt)
-    grpLbl:SetTextColor(0.55, 0.55, 0.55, 1)
-    grpLbl:SetPoint("TOPRIGHT", bCard, "TOPRIGHT", -12, -10)
+        f._cdiv = f:CreateTexture(nil, "ARTWORK")
+        f._cdiv:SetHeight(1)
+        f._cdiv:SetPoint("TOPLEFT",  f, "TOPLEFT",  12, -44)
+        f._cdiv:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -44)
 
-    -- Divider within card
-    local cdiv = bCard:CreateTexture(nil, "ARTWORK")
-    cdiv:SetHeight(1)
-    cdiv:SetPoint("TOPLEFT",  bCard, "TOPLEFT",  12, -44)
-    cdiv:SetPoint("TOPRIGHT", bCard, "TOPRIGHT", -12, -44)
-    cdiv:SetColorTexture(mc.r, mc.g, mc.b, 0.12)
+        f._reasonLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._reasonLbl:SetFont(STANDARD_TEXT_FONT, 10)
+        f._reasonLbl:SetTextColor(0.82, 0.78, 0.62, 1)
+        f._reasonLbl:SetJustifyH("LEFT")
+        f._reasonLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -52)
 
-    -- Reason text
-    local reasonLbl = bCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    reasonLbl:SetFont(STANDARD_TEXT_FONT, 10)
-    reasonLbl:SetText(reason)
-    reasonLbl:SetTextColor(0.82, 0.78, 0.62, 1)
-    reasonLbl:SetWidth(w - 24)
-    reasonLbl:SetJustifyH("LEFT")
-    reasonLbl:SetPoint("TOPLEFT", bCard, "TOPLEFT", 12, -52)
+        f._tipLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._tipLbl:SetFont(STANDARD_TEXT_FONT, 9)
+        f._tipLbl:SetJustifyH("LEFT")
+        f._tipLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 8)
+        return f
+    end, 96, mc.r * 0.06, mc.g * 0.06, mc.b * 0.06, mc.r * 0.50, mc.g * 0.50, mc.b * 0.50)
 
-    -- Switch tip
-    local tipLbl = bCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    tipLbl:SetFont(STANDARD_TEXT_FONT, 9)
-    tipLbl:SetText("|cFF666666Switch tip: " .. (switchTip or "") .. "|r")
-    tipLbl:SetWidth(w - 24)
-    tipLbl:SetJustifyH("LEFT")
-    tipLbl:SetPoint("BOTTOMLEFT", bCard, "BOTTOMLEFT", 12, 8)
+    bCard._modeLbl:SetText(mc.label)
+    bCard._modeLbl:SetTextColor(mc.r, mc.g, mc.b, 1)
+    bCard._specLbl:SetText("VALEERA  ·  " .. mc.spec)
+    bCard._specLbl:SetTextColor(mc.r * 0.70, mc.g * 0.70, mc.b * 0.70, 1)
+    bCard._grpLbl:SetText(groupSize > 1 and ("GROUP  (" .. groupSize .. ")") or "SOLO")
+    bCard._cdiv:SetColorTexture(mc.r, mc.g, mc.b, 0.12)
+    bCard._reasonLbl:SetText(reason)
+    bCard._reasonLbl:SetWidth(w - 24)
+    bCard._tipLbl:SetText("|cFF666666Switch tip: " .. (switchTip or "") .. "|r")
+    bCard._tipLbl:SetWidth(w - 24)
 
     y = y - 104
 
     -- ── Progression card ──────────────────────────────────────────────
     local trackInfo = Z.TRACKS[tier.track:lower()]
-    local pCard = Section(96, 0.04, 0.04, 0.04, tc[1] * 0.40, tc[2] * 0.40, tc[3] * 0.40)
+    local pCard = AcquireCard("delves_progression_card", function()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._pHdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._pHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        f._pHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
 
-    local pHdr = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    pHdr:SetText("PROGRESSION  ·  " .. iLvl .. " iLvl equipped")
-    pHdr:SetTextColor(tc[1], tc[2], tc[3], 0.85)
-    pHdr:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -8)
+        f._curLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._curLbl:SetFont(STANDARD_TEXT_FONT, 10)
+        f._curLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -23)
 
-    -- Current tier info
-    local curLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    curLbl:SetFont(STANDARD_TEXT_FONT, 10)
-    curLbl:SetText("Current:  " .. tier.label .. (tier.bountiful and ("  " .. ToonAge.Utils.Glyph("star") .. " Bountiful") or ""))
-    curLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
-    curLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -23)
+        f._barBG = f:CreateTexture(nil, "ARTWORK")
+        f._barBG:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -41)
+        f._barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
 
-    -- Track progress bar (sits cleanly between Current and Next lines)
+        f._barFG = f:CreateTexture(nil, "ARTWORK")
+        f._barFG:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -41)
+
+        f._pctLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._pctLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+
+        f._nextLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._nextLbl:SetFont(STANDARD_TEXT_FONT, 9)
+        f._nextLbl:SetTextColor(0.55, 0.55, 0.55, 1)
+        f._nextLbl:SetJustifyH("LEFT")
+        f._nextLbl:SetWordWrap(true)
+        f._nextLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -55)
+
+        f._srcLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._srcLbl:SetFont(STANDARD_TEXT_FONT, 9)
+        f._srcLbl:SetTextColor(0.44, 0.44, 0.44, 1)
+        f._srcLbl:SetJustifyH("LEFT")
+        f._srcLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 8)
+        return f
+    end, 96, 0.04, 0.04, 0.04, tc[1] * 0.40, tc[2] * 0.40, tc[3] * 0.40)
+
+    pCard._pHdr:SetText("PROGRESSION  ·  " .. iLvl .. " iLvl equipped")
+    pCard._pHdr:SetTextColor(tc[1], tc[2], tc[3], 0.85)
+    pCard._curLbl:SetText("Current:  " .. tier.label .. (tier.bountiful and ("  " .. ToonAge.Utils.Glyph("star") .. " Bountiful") or ""))
+    pCard._curLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
+
     if trackInfo then
         local trackRange = trackInfo.ilvlMax - trackInfo.ilvlMin
         local progress   = math.min(1, math.max(0, (iLvl - trackInfo.ilvlMin) / trackRange))
         local barW       = w - 110
         local filledW    = math.max(2, math.floor(barW * progress))
-
-        local barBG = pCard:CreateTexture(nil, "ARTWORK")
-        barBG:SetSize(barW, 6)
-        barBG:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -41)
-        barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
-
-        local barFG = pCard:CreateTexture(nil, "ARTWORK")
-        barFG:SetSize(filledW, 6)
-        barFG:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -41)
-        barFG:SetColorTexture(tc[1], tc[2], tc[3], 1)
-
-        local pctLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        pctLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        pctLbl:SetText(math.floor(progress * 100) .. "%  " .. tier.track)
-        pctLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
-        pctLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12 + barW + 8, -39)
+        pCard._barBG:SetSize(barW, 6)
+        pCard._barBG:Show()
+        pCard._barFG:SetSize(filledW, 6)
+        pCard._barFG:SetColorTexture(tc[1], tc[2], tc[3], 1)
+        pCard._barFG:Show()
+        pCard._pctLbl:SetText(math.floor(progress * 100) .. "%  " .. tier.track)
+        pCard._pctLbl:SetTextColor(tc[1], tc[2], tc[3], 1)
+        pCard._pctLbl:ClearAllPoints()
+        pCard._pctLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12 + barW + 8, -39)
+        pCard._pctLbl:Show()
+        pCard._srcLbl:SetText("Gear from:  " .. (trackInfo.source or ""))
+        pCard._srcLbl:SetWidth(w - 24)
+        pCard._srcLbl:Show()
+    else
+        pCard._barBG:Hide()
+        pCard._barFG:Hide()
+        pCard._pctLbl:Hide()
+        pCard._srcLbl:Hide()
     end
 
-    -- Next tier / milestone
     local nextTier = tier.tier < #TIERS and TIERS[tier.tier + 1] or nil
-    local nextLbl  = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    nextLbl:SetFont(STANDARD_TEXT_FONT, 9)
     if nextTier then
-        nextLbl:SetText("Next:  " .. nextTier.label .. " — recommended " .. nextTier.recIlvl
+        pCard._nextLbl:SetText("Next:  " .. nextTier.label .. " — recommended " .. nextTier.recIlvl
             .. " iLvl  ·  loot " .. nextTier.lootIlvl .. "  ·  vault " .. nextTier.vaultIlvl
             .. "  |cFF888780(unlock the tier in-game first)|r")
     else
-        nextLbl:SetText("|cFF4AFF7AMax tier reached!|r  Tier 11 awards Hero Mistcrests; loot stops improving after Tier 8.")
+        pCard._nextLbl:SetText("|cFF4AFF7AMax tier reached!|r  Tier 11 awards Hero Mistcrests; loot stops improving after Tier 8.")
     end
-    nextLbl:SetTextColor(0.55, 0.55, 0.55, 1)
-    nextLbl:SetWidth(w - 24)
-    nextLbl:SetJustifyH("LEFT")
-    nextLbl:SetWordWrap(true)
-    nextLbl:SetPoint("TOPLEFT", pCard, "TOPLEFT", 12, -55)
-
-    -- Source note
-    if trackInfo then
-        local srcLbl = pCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        srcLbl:SetFont(STANDARD_TEXT_FONT, 9)
-        srcLbl:SetText("Gear from:  " .. (trackInfo.source or ""))
-        srcLbl:SetTextColor(0.44, 0.44, 0.44, 1)
-        srcLbl:SetWidth(w - 24)
-        srcLbl:SetJustifyH("LEFT")
-        srcLbl:SetPoint("BOTTOMLEFT", pCard, "BOTTOMLEFT", 12, 8)
-    end
+    pCard._nextLbl:SetWidth(w - 24)
 
     y = y - 104
 
     -- ── Bountiful Delve reminder (Tier 4+) ───────────────────────────
     if tier.bountiful then
-        local bount = Section(46, 0.04, 0.05, 0.02, 0.29, 0.70, 0.20)
+        local bount = AcquireCard("delves_bountiful_card", function()
+            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            f._bHdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._bHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            f._bHdr:SetTextColor(0.29, 1.00, 0.38, 1)
+            f._bHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
 
-        local bHdr = bount:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        bHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        bHdr:SetText((ToonAge.Utils.Glyph("star") .. "  BOUNTIFUL DELVES ACTIVE"))
-        bHdr:SetTextColor(0.29, 1.00, 0.38, 1)
-        bHdr:SetPoint("TOPLEFT", bount, "TOPLEFT", 12, -8)
-
-        local bTip = bount:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        bTip:SetFont(STANDARD_TEXT_FONT, 9)
-        bTip:SetText("Bountiful Delves drop Delver's Bounty loot from Tier 4 up (" .. (tier.bountyIlvl or "—") .. " iLvl at your tier). Delves also fill the Great Vault World row.")
-        bTip:SetTextColor(0.60, 0.80, 0.44, 1)
-        bTip:SetWidth(w - 24)
-        bTip:SetJustifyH("LEFT")
-        bTip:SetPoint("TOPLEFT", bount, "TOPLEFT", 12, -22)
+            f._bTip = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._bTip:SetFont(STANDARD_TEXT_FONT, 9)
+            f._bTip:SetTextColor(0.60, 0.80, 0.44, 1)
+            f._bTip:SetJustifyH("LEFT")
+            f._bTip:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -22)
+            return f
+        end, 46, 0.04, 0.05, 0.02, 0.29, 0.70, 0.20)
+        bount._bHdr:SetText((ToonAge.Utils.Glyph("star") .. "  BOUNTIFUL DELVES ACTIVE"))
+        bount._bTip:SetText("Bountiful Delves drop Delver's Bounty loot from Tier 4 up (" .. (tier.bountyIlvl or "—") .. " iLvl at your tier). Delves also fill the Great Vault World row.")
+        bount._bTip:SetWidth(w - 24)
 
         y = y - 54
     end
 
     -- ── Companion role quick-switch tips ──────────────────────────────────
-    local tCard = Section(84, 0.04, 0.04, 0.04, 0.24, 0.20, 0.06)
-
-    local tHdr = tCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    tHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    tHdr:SetText("VALEERA ROLE REFERENCE")
-    tHdr:SetTextColor(0.70, 0.60, 0.30, 1)
-    tHdr:SetPoint("TOPLEFT", tCard, "TOPLEFT", 12, -8)
+    local tCard = AcquireCard("delves_role_ref_card", function()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._tHdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._tHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        f._tHdr:SetText("VALEERA ROLE REFERENCE")
+        f._tHdr:SetTextColor(0.70, 0.60, 0.30, 1)
+        f._tHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
+        f._rows = {}
+        for i = 1, 3 do
+            local cy = -20 - (i - 1) * 20
+            local mLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            mLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+            mLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 12, cy)
+            local mTip = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            mTip:SetFont(STANDARD_TEXT_FONT, 9)
+            mTip:SetTextColor(0.50, 0.50, 0.50, 1)
+            mTip:SetJustifyH("LEFT")
+            mTip:SetPoint("TOPLEFT", f, "TOPLEFT", 80, cy)
+            f._rows[i] = { label = mLabel, tip = mTip }
+        end
+        return f
+    end, 84, 0.04, 0.04, 0.04, 0.24, 0.20, 0.06)
 
     local tips = {
         { mode="HEALER", color={0.29,1.00,0.48}, tip="Heals you. Best for a tier you haven't cleared yet, and for solo DPS." },
@@ -366,20 +398,11 @@ function Delves:Render(content, sidebar)
         { mode="TANK",   color={0.29,0.65,1.00}, tip="Holds enemies. Useful for healers or ranged specs that want mobs off them." },
     }
     for i, tip in ipairs(tips) do
-        local cy = -20 - (i - 1) * 20
-        local mLabel = tCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        mLabel:SetText(tip.mode .. (tip.mode == mode and (" " .. ToonAge.Utils.Glyph("arrowLeft")) or ""))
-        mLabel:SetTextColor(tip.color[1], tip.color[2], tip.color[3], tip.mode == mode and 1 or 0.50)
-        mLabel:SetPoint("TOPLEFT", tCard, "TOPLEFT", 12, cy)
-
-        local mTip = tCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mTip:SetFont(STANDARD_TEXT_FONT, 9)
-        mTip:SetText(tip.tip)
-        mTip:SetTextColor(0.50, 0.50, 0.50, 1)
-        mTip:SetWidth(w - 90)
-        mTip:SetJustifyH("LEFT")
-        mTip:SetPoint("TOPLEFT", tCard, "TOPLEFT", 80, cy)
+        local row = tCard._rows[i]
+        row.label:SetText(tip.mode .. (tip.mode == mode and (" " .. ToonAge.Utils.Glyph("arrowLeft")) or ""))
+        row.label:SetTextColor(tip.color[1], tip.color[2], tip.color[3], tip.mode == mode and 1 or 0.50)
+        row.tip:SetText(tip.tip)
+        row.tip:SetWidth(w - 90)
     end
 
     y = y - 92
@@ -473,9 +496,11 @@ function Delves:RenderSidebar(sidebar, mode, mc, tier, tc, iLvl)
         tierStrip._bountifulLbl:SetTextColor(tier.bountiful and 0.29 or 0.40, tier.bountiful and 1.00 or 0.40, tier.bountiful and 0.38 or 0.40, 1)
     end
 
-    -- Compact tier ladder
+    -- Compact tier ladder (pooled regions on sidebar)
     local anchor = tierStrip
-    local hdr = TrackSide(sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local hdr = (L and L.AcquireFontString)
+        and L:AcquireFontString(sidebar, "OVERLAY")
+        or TrackSide(sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
     hdr:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
     hdr:SetText("TIER PROGRESS")
     hdr:SetTextColor(0.44, 0.38, 0.14, 1)
@@ -487,7 +512,9 @@ function Delves:RenderSidebar(sidebar, mode, mc, tier, tc, iLvl)
         local current = (t.tier == tier.tier)
         local tcc     = TRACK_COLORS[t.track] or {0.50, 0.50, 0.50}
 
-        local row = TrackSide(sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local row = (L and L.AcquireFontString)
+            and L:AcquireFontString(sidebar, "OVERLAY")
+            or TrackSide(sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
         row:SetFont(STANDARD_TEXT_FONT, 9, current and "OUTLINE" or "")
         local prefix = current and (ToonAge.Utils.Glyph("arrow") .. " ") or (done and (ToonAge.Utils.Glyph("check") .. " ") or (ToonAge.Utils.Glyph("pipRing") .. " "))
         row:SetText(prefix .. t.label .. (t.bountiful and ("  " .. ToonAge.Utils.Glyph("star")) or ""))

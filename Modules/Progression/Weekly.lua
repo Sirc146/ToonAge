@@ -426,12 +426,14 @@ end
 -- ── Main render ───────────────────────────────────────────────────────────────
 function Weekly:Render(content, sidebar)
     for _, f in ipairs(self.frames) do
-        if not f._laKind then
+        if not f._laKind and not f._laRegion then
             f:Hide()
             f:SetParent(nil)
         end
     end
     self.frames = {}
+
+    local L = TA.Layout
 
     -- Render world quests in the sidebar
     local WQMod = TA:GetModule("WorldQuests")
@@ -443,9 +445,24 @@ function Weekly:Render(content, sidebar)
     local padL = 10
     local w    = content:GetWidth() - 20
 
-    local function Track(f) table.insert(self.frames, f); return f end
+    local function Track(f)
+        if f and not f._laKind and not f._laRegion then
+            table.insert(self.frames, f)
+        end
+        return f
+    end
+    local function FS(layer)
+        return (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or Track(content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal"))
+    end
+    local function Tex(layer)
+        return (L and L.AcquireTexture)
+            and L:AcquireTexture(content, layer or "ARTWORK")
+            or Track(content:CreateTexture(nil, layer or "ARTWORK"))
+    end
     local function Label(text, size, r, g, b, px, py)
-        local f = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, size or 11, "OUTLINE")
         f:SetText(text)
         f:SetTextColor(r or 0.78, g or 0.73, b or 0.48, 1)
@@ -460,7 +477,7 @@ function Weekly:Render(content, sidebar)
     local recommendations = self:BuildRecommendations()
 
     if #recommendations > 0 then
-        local advHdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local advHdr = FS("OVERLAY")
         advHdr:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
         advHdr:SetText("WHAT TO DO NEXT")
         advHdr:SetTextColor(0.29, 1.00, 0.48, 1)
@@ -470,41 +487,43 @@ function Weekly:Render(content, sidebar)
         for i, rec in ipairs(recommendations) do
             if i > 5 then break end
 
-            local recRow = Track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+            local function BuildRecRow()
+                local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+                f._numF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f._numF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                f._numF:SetPoint("LEFT", f, "LEFT", 8, 0)
+
+                f._recTextF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f._recTextF:SetFont(STANDARD_TEXT_FONT, 10, "")
+                f._recTextF:SetTextColor(0.88, 0.83, 0.65, 1)
+                f._recTextF:SetPoint("LEFT", f, "LEFT", 26, 0)
+                f._recTextF:SetPoint("RIGHT", f, "RIGHT", -96, 0)
+                f._recTextF:SetJustifyH("LEFT")
+                f._recTextF:SetWordWrap(false)
+
+                f._reasonF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f._reasonF:SetFont(STANDARD_TEXT_FONT, 8, "")
+                f._reasonF:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+                return f
+            end
+            local recRow = (L and L.Acquire)
+                and L:Acquire("weekly_rec_row", content, BuildRecRow)
+                or Track(BuildRecRow())
             recRow:SetSize(w, 28)
             recRow:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
             recRow:SetBackdrop(BD)
             recRow:SetBackdropColor(0.04, 0.08, 0.04, 1)
             recRow:SetBackdropBorderColor(0.20, 0.55, 0.30, 0.6)
-
-            -- Priority number
-            local numF = recRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            numF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-            numF:SetText(COL_GREEN .. i .. "." .. CLOSE)
-            numF:SetPoint("LEFT", recRow, "LEFT", 8, 0)
-
-            -- Recommendation text
-            local recTextF = recRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            recTextF:SetFont(STANDARD_TEXT_FONT, 10, "")
-            recTextF:SetText(rec.text)
-            recTextF:SetTextColor(0.88, 0.83, 0.65, 1)
-            recTextF:SetPoint("LEFT", recRow, "LEFT", 26, 0)
-            recTextF:SetPoint("RIGHT", recRow, "RIGHT", -96, 0)
-            recTextF:SetJustifyH("LEFT")
-            recTextF:SetWordWrap(false)
-
-            -- Reason badge (right)
-            local reasonF = recRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            reasonF:SetFont(STANDARD_TEXT_FONT, 8, "")
-            reasonF:SetText(COL_GREY .. rec.reason .. CLOSE)
-            reasonF:SetPoint("RIGHT", recRow, "RIGHT", -8, 0)
+            recRow._numF:SetText(COL_GREEN .. i .. "." .. CLOSE)
+            recRow._recTextF:SetText(rec.text)
+            recRow._reasonF:SetText(COL_GREY .. rec.reason .. CLOSE)
 
             y = y - 32
         end
 
         -- Separator after advisor
         y = y - 4
-        local advSep = Track(content:CreateTexture(nil, "ARTWORK"))
+        local advSep = Tex("ARTWORK")
         advSep:SetHeight(1)
         advSep:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
         advSep:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -518,7 +537,7 @@ function Weekly:Render(content, sidebar)
 
     -- Vault-open badge (top-right)
     if HasVaultReward() then
-        local badge = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local badge = FS("OVERLAY")
         badge:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         badge:SetText(COL_GREEN .. (ToonAge.Utils.Glyph("square", "4AFF7A") .. " Vault Open — claim last week's reward!") .. CLOSE)
         badge:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -526,7 +545,7 @@ function Weekly:Render(content, sidebar)
 
     y = y - 22
 
-    local sep = Track(content:CreateTexture(nil, "ARTWORK"))
+    local sep = Tex("ARTWORK")
     sep:SetHeight(1)
     sep:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
     sep:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -535,7 +554,7 @@ function Weekly:Render(content, sidebar)
 
     -- ── API unavailable graceful fallback ─────────────────────────────────
     if not WeeklyAPIAvailable() then
-        local warn = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local warn = FS("OVERLAY")
         warn:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         warn:SetText(COL_RED .. "C_WeeklyRewards not available on this build." .. CLOSE
                   .. "\n\nUse " .. COL_GOLD .. "Diagnose vault data" .. CLOSE
@@ -551,7 +570,7 @@ function Weekly:Render(content, sidebar)
     -- ── Fetch live data ───────────────────────────────────────────────────
     local groups, err = FetchActivities()
     if not groups then
-        local errF = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local errF = FS("OVERLAY")
         errF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         errF:SetText(COL_RED .. "Error reading weekly data: " .. tostring(err) .. CLOSE)
         errF:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
@@ -567,7 +586,7 @@ function Weekly:Render(content, sidebar)
         local tiers = group.tiers
 
         -- Section header
-        local gHdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local gHdr = FS("OVERLAY")
         gHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         gHdr:SetText(string.upper(meta.label))
         gHdr:SetTextColor(0.55, 0.40, 0.08, 1)
@@ -576,7 +595,7 @@ function Weekly:Render(content, sidebar)
 
         if #tiers == 0 then
             -- No data from API for this activity type
-            local nodata = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+            local nodata = FS("OVERLAY")
             nodata:SetFont(STANDARD_TEXT_FONT, 9)
             nodata:SetText(COL_GREY .. "No data — open the Great Vault once, or use Diagnose vault data below." .. CLOSE)
             nodata:SetPoint("TOPLEFT", content, "TOPLEFT", padL + 8, y)
@@ -589,7 +608,35 @@ function Weekly:Render(content, sidebar)
                 local pct       = threshold > 0 and math.min(1.0, progress / threshold) or 0
 
                 local cardH = 46
-                local card  = Track(CreateFrame("Frame", nil, content, "BackdropTemplate"))
+                local function BuildVaultCard()
+                    local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+                    f._statusF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    f._statusF:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+                    f._statusF:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
+
+                    f._tierF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    f._tierF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+                    f._tierF:SetPoint("TOPLEFT", f, "TOPLEFT", 28, -7)
+
+                    f._ilvlF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    f._ilvlF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                    f._ilvlF:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -7)
+
+                    f._barBG = f:CreateTexture(nil, "ARTWORK")
+                    f._barBG:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 28, 10)
+                    f._barBG:SetColorTexture(0.10, 0.10, 0.10, 1)
+
+                    f._barFG = f:CreateTexture(nil, "ARTWORK")
+                    f._barFG:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 28, 10)
+
+                    f._progF = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    f._progF:SetFont(STANDARD_TEXT_FONT, 9)
+                    f._progF:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 28, 18)
+                    return f
+                end
+                local card = (L and L.Acquire)
+                    and L:Acquire("weekly_vault_card", content, BuildVaultCard)
+                    or Track(BuildVaultCard())
                 card:SetSize(w, cardH)
                 card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
                 if unlocked then
@@ -598,56 +645,36 @@ function Weekly:Render(content, sidebar)
                     MkBackdrop(card, 0.05, 0.05, 0.05, 1, 0.20, 0.20, 0.20, 0.6)
                 end
 
-                -- Status icon
-                local statusF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                statusF:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-                statusF:SetText(unlocked and (COL_GREEN .. ToonAge.Utils.Glyph("check", "4AFF7A") .. CLOSE) or (COL_GREY .. ToonAge.Utils.Glyph("pipRing", "888780") .. CLOSE))
-                statusF:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -8)
+                card._statusF:SetText(unlocked and (COL_GREEN .. ToonAge.Utils.Glyph("check", "4AFF7A") .. CLOSE) or (COL_GREY .. ToonAge.Utils.Glyph("pipRing", "888780") .. CLOSE))
+                card._tierF:SetText(tier.tierLabel)
+                card._tierF:SetTextColor(unlocked and 0.29 or 0.78, unlocked and 1.00 or 0.73, unlocked and 0.48 or 0.48, 1)
 
-                -- Tier label
-                local tierF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                tierF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-                tierF:SetText(tier.tierLabel)
-                tierF:SetTextColor(unlocked and 0.29 or 0.78, unlocked and 1.00 or 0.73, unlocked and 0.48 or 0.48, 1)
-                tierF:SetPoint("TOPLEFT", card, "TOPLEFT", 28, -7)
-
-                -- iLvl reward badge with stat-weight scoring (top-right)
                 if tier.ilvl and tier.ilvl > 0 then
                     local scoreText = nil
                     if tier.isUnlocked and tier.activityID then
                         scoreText = ScoreVaultReward(tier.activityID, tier.ilvl)
                     end
-
-                    local ilvlF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                    ilvlF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
                     if scoreText then
-                        ilvlF:SetText(COL_GOLD .. tier.ilvl .. " iLvl" .. CLOSE .. "  " .. scoreText)
+                        card._ilvlF:SetText(COL_GOLD .. tier.ilvl .. " iLvl" .. CLOSE .. "  " .. scoreText)
                     else
-                        ilvlF:SetText(COL_GOLD .. tier.ilvl .. " iLvl" .. CLOSE)
+                        card._ilvlF:SetText(COL_GOLD .. tier.ilvl .. " iLvl" .. CLOSE)
                     end
-                    ilvlF:SetPoint("TOPRIGHT", card, "TOPRIGHT", -10, -7)
+                    card._ilvlF:Show()
+                else
+                    card._ilvlF:SetText("")
+                    card._ilvlF:Hide()
                 end
 
-                -- Progress bar
                 local barW    = w - 40
                 local filledW = math.max(2, math.floor(barW * pct))
-                local barBG = card:CreateTexture(nil, "ARTWORK")
-                barBG:SetSize(barW, 5)
-                barBG:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 28, 10)
-                barBG:SetColorTexture(0.10, 0.10, 0.10, 1)
-
-                local barFG = card:CreateTexture(nil, "ARTWORK")
-                barFG:SetSize(filledW, 5)
-                barFG:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 28, 10)
+                card._barBG:SetSize(barW, 5)
+                card._barFG:SetSize(filledW, 5)
                 if unlocked then
-                    barFG:SetColorTexture(0.22, 0.72, 0.22, 1)
+                    card._barFG:SetColorTexture(0.22, 0.72, 0.22, 1)
                 else
-                    barFG:SetColorTexture(0.45, 0.35, 0.08, 1)
+                    card._barFG:SetColorTexture(0.45, 0.35, 0.08, 1)
                 end
 
-                -- Progress text
-                local progF = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                progF:SetFont(STANDARD_TEXT_FONT, 9)
                 local progStr
                 if threshold > 0 then
                     progStr = progress .. " / " .. threshold
@@ -657,8 +684,7 @@ function Weekly:Render(content, sidebar)
                 else
                     progStr = COL_GREY .. "no data" .. CLOSE
                 end
-                progF:SetText(progStr)
-                progF:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 28, 18)
+                card._progF:SetText(progStr)
 
                 y = y - cardH - 4
             end
@@ -669,14 +695,14 @@ function Weekly:Render(content, sidebar)
 
     -- ── Vault status footer ───────────────────────────────────────────────
     y = y - 4
-    local footerLine = Track(content:CreateTexture(nil, "ARTWORK"))
+    local footerLine = Tex("ARTWORK")
     footerLine:SetHeight(1)
     footerLine:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
     footerLine:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
     footerLine:SetColorTexture(0.25, 0.20, 0.05, 0.35)
     y = y - 8
 
-    local footerNote = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local footerNote = FS("OVERLAY")
     footerNote:SetFont(STANDARD_TEXT_FONT, 8)
     footerNote:SetText(COL_GREY
         .. "Data sourced from C_WeeklyRewards.GetActivities(). If values look wrong after a "
@@ -686,8 +712,8 @@ function Weekly:Render(content, sidebar)
     footerNote:SetWidth(w - 150)
     footerNote:SetWordWrap(true)
     footerNote:SetJustifyH("LEFT")
-    local diagBtn = Track(ActionButton(content, "Diagnose vault data", 140, RunVaultDiagnostic,
-        "Prints the Great Vault API's raw activity data to chat."))
+    local diagBtn = ActionButton(content, "Diagnose vault data", 140, RunVaultDiagnostic,
+        "Prints the Great Vault API's raw activity data to chat.")
     diagBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
     y = y - 28
 
@@ -696,7 +722,7 @@ function Weekly:Render(content, sidebar)
     -- ══════════════════════════════════════════════════════════════════════
     y = y - 8
 
-    local tasksSep = Track(content:CreateTexture(nil, "ARTWORK"))
+    local tasksSep = Tex("ARTWORK")
     tasksSep:SetHeight(1)
     tasksSep:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL, y)
     tasksSep:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -705,13 +731,13 @@ function Weekly:Render(content, sidebar)
 
     -- Tasks header with completion summary
     local total, done = self:GetTaskSummary()
-    local tasksHdr = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local tasksHdr = FS("OVERLAY")
     tasksHdr:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
     tasksHdr:SetText("WEEKLY TASKS")
     tasksHdr:SetTextColor(1.00, 0.82, 0.00, 1)
     tasksHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
 
-    local summaryF = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local summaryF = FS("OVERLAY")
     summaryF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     local summaryColor = (done >= total and total > 0) and COL_GREEN or COL_GREY
     summaryF:SetText(summaryColor .. done .. "/" .. total .. " done" .. CLOSE)
@@ -720,7 +746,7 @@ function Weekly:Render(content, sidebar)
 
     -- Render tasks grouped by category
     if total == 0 then
-        local noTasksF = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+        local noTasksF = FS("OVERLAY")
         noTasksF:SetFont(STANDARD_TEXT_FONT, 10)
         noTasksF:SetText(COL_GREY .. "No tasks yet — add one below." .. CLOSE)
         noTasksF:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
@@ -728,7 +754,6 @@ function Weekly:Render(content, sidebar)
         y = y - 20
     else
         local cats = self:GetTasksByCategory()
-        -- Sort category names for consistent display
         local catNames = {}
         for cat in pairs(cats) do catNames[#catNames + 1] = cat end
         table.sort(catNames)
@@ -736,8 +761,7 @@ function Weekly:Render(content, sidebar)
         for _, cat in ipairs(catNames) do
             local tasks = cats[cat]
 
-            -- Category label
-            local catF = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+            local catF = FS("OVERLAY")
             catF:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
             catF:SetText(cat:upper())
             catF:SetTextColor(0.55, 0.40, 0.08, 1)
@@ -746,7 +770,27 @@ function Weekly:Render(content, sidebar)
 
             for _, task in ipairs(tasks) do
                 local rowH = 24
-                local row = Track(CreateFrame("Button", nil, content, "BackdropTemplate"))
+                local function BuildTaskRow()
+                    local r = CreateFrame("Button", nil, content, "BackdropTemplate")
+                    r._check = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    r._check:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+                    r._check:SetPoint("LEFT", r, "LEFT", 8, 0)
+
+                    r._textF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    r._textF:SetFont(STANDARD_TEXT_FONT, 10, "")
+                    r._textF:SetTextColor(0.88, 0.83, 0.65, 1)
+                    r._textF:SetPoint("LEFT", r, "LEFT", 26, 0)
+                    r._textF:SetPoint("RIGHT", r, "RIGHT", -60, 0)
+                    r._textF:SetWordWrap(false)
+
+                    r._resetF = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    r._resetF:SetFont(STANDARD_TEXT_FONT, 8, "")
+                    r._resetF:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+                    return r
+                end
+                local row = (L and L.Acquire)
+                    and L:Acquire("weekly_task_row", content, BuildTaskRow)
+                    or Track(BuildTaskRow())
                 row:SetSize(w, rowH)
                 row:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
 
@@ -756,28 +800,13 @@ function Weekly:Render(content, sidebar)
                     MkBackdrop(row, 0.05, 0.05, 0.05, 1, 0.20, 0.20, 0.20, 0.4)
                 end
 
-                -- Checkbox indicator
-                local check = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                check:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+                local check  = row._check
+                local textF  = row._textF
+                local resetF = row._resetF
                 check:SetText(task.done and (COL_GREEN .. ToonAge.Utils.Glyph("check", "4AFF7A") .. CLOSE) or (COL_GREY .. ToonAge.Utils.Glyph("pipRing", "888780") .. CLOSE))
-                check:SetPoint("LEFT", row, "LEFT", 8, 0)
-
-                -- Task text
-                local textF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                textF:SetFont(STANDARD_TEXT_FONT, 10, "")
                 textF:SetText(task.done and (COL_GREY .. task.text .. CLOSE) or task.text)
-                textF:SetTextColor(0.88, 0.83, 0.65, 1)
-                textF:SetPoint("LEFT", row, "LEFT", 26, 0)
-                textF:SetPoint("RIGHT", row, "RIGHT", -60, 0)
-                textF:SetWordWrap(false)
-
-                -- Reset type badge (right side)
-                local resetF = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                resetF:SetFont(STANDARD_TEXT_FONT, 8, "")
                 resetF:SetText(COL_GREY .. task.reset .. CLOSE)
-                resetF:SetPoint("RIGHT", row, "RIGHT", -8, 0)
 
-                -- Left-click toggles; right-click removes a task you added
                 local taskID = task.id
                 local isCustom = (task.category == "Custom") or tostring(taskID):find("^custom_")
                 row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -790,7 +819,6 @@ function Weekly:Render(content, sidebar)
                         return
                     end
                     Weekly:ToggleTask(taskID)
-                    -- Refresh the row visually
                     local nowDone = false
                     for _, t in ipairs(TA.charDB.tasks.list or {}) do
                         if t.id == taskID then nowDone = t.done; break end
@@ -802,13 +830,11 @@ function Weekly:Render(content, sidebar)
                     else
                         MkBackdrop(row, 0.05, 0.05, 0.05, 1, 0.20, 0.20, 0.20, 0.4)
                     end
-                    -- Update summary
                     local t2, d2 = Weekly:GetTaskSummary()
                     local col = (d2 >= t2 and t2 > 0) and COL_GREEN or COL_GREY
                     summaryF:SetText(col .. d2 .. "/" .. t2 .. " done" .. CLOSE)
                 end)
 
-                -- Hover feedback
                 row:SetScript("OnEnter", function(f)
                     f:SetBackdropColor(0.10, 0.08, 0.03, 1)
                     GameTooltip:SetOwner(f, "ANCHOR_RIGHT")
@@ -839,19 +865,28 @@ function Weekly:Render(content, sidebar)
 
     -- Add a task: text box + Weekly / Daily buttons
     y = y - 6
-    local box = Track(CreateFrame("EditBox", nil, content, "BackdropTemplate"))
+    local function BuildEditBox()
+        local b = CreateFrame("EditBox", nil, content, "BackdropTemplate")
+        MkBackdrop(b, 0.03, 0.03, 0.03, 1, 0.30, 0.25, 0.10, 0.8)
+        b:SetFont(STANDARD_TEXT_FONT, 10, "")
+        b:SetTextInsets(6, 6, 0, 0)
+        b:SetAutoFocus(false)
+        b:SetMaxLetters(80)
+        local h = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        h:SetFont(STANDARD_TEXT_FONT, 9, "")
+        h:SetText(COL_GREY .. "New task, e.g. \"Farm Mistcrests\"" .. CLOSE)
+        h:SetPoint("LEFT", b, "LEFT", 6, 0)
+        b._hint = h
+        return b
+    end
+    local box = (L and L.Acquire)
+        and L:Acquire("weekly_task_editbox", content, BuildEditBox)
+        or Track(BuildEditBox())
     box:SetSize(w - 150, 22)
     box:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    MkBackdrop(box, 0.03, 0.03, 0.03, 1, 0.30, 0.25, 0.10, 0.8)
-    box:SetFont(STANDARD_TEXT_FONT, 10, "")
-    box:SetTextInsets(6, 6, 0, 0)
-    box:SetAutoFocus(false)
-    box:SetMaxLetters(80)
-    local hint = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hint:SetFont(STANDARD_TEXT_FONT, 9, "")
-    hint:SetText(COL_GREY .. "New task, e.g. \"Farm Mistcrests\"" .. CLOSE)
-    hint:SetPoint("LEFT", box, "LEFT", 6, 0)
-    box:SetScript("OnTextChanged", function(self) hint:SetShown(self:GetText() == "") end)
+    local hint = box._hint
+    if hint and hint.SetShown then hint:SetShown((box:GetText() or "") == "") end
+    box:SetScript("OnTextChanged", function(self) if hint and hint.SetShown then hint:SetShown(self:GetText() == "") end end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     local function Add(reset)
@@ -864,15 +899,15 @@ function Weekly:Render(content, sidebar)
     end
     box:SetScript("OnEnterPressed", function() Add("weekly") end)
 
-    local addWeekly = Track(ActionButton(content, "Add weekly", 70, function() Add("weekly") end,
-        "Resets with the weekly reset. Enter also adds a weekly task."))
+    local addWeekly = ActionButton(content, "Add weekly", 70, function() Add("weekly") end,
+        "Resets with the weekly reset. Enter also adds a weekly task.")
     addWeekly:SetPoint("LEFT", box, "RIGHT", 6, 0)
-    local addDaily = Track(ActionButton(content, "Add daily", 66, function() Add("daily") end,
-        "Resets every day."))
+    local addDaily = ActionButton(content, "Add daily", 66, function() Add("daily") end,
+        "Resets every day.")
     addDaily:SetPoint("LEFT", addWeekly, "RIGHT", 4, 0)
     y = y - 30
 
-    local tasksFooter = Track(content:CreateFontString(nil, "OVERLAY", "GameFontNormal"))
+    local tasksFooter = FS("OVERLAY")
     tasksFooter:SetFont(STANDARD_TEXT_FONT, 8)
     tasksFooter:SetText(COL_GREY .. "Click a task to toggle it  ·  right-click a task you added to remove it" .. CLOSE)
     tasksFooter:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)

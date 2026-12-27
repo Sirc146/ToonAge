@@ -190,6 +190,24 @@ function L:Acquire(kind, parent, build)
     return AcquireFrame(kind, parent, build)
 end
 
+--- Acquire a pooled FontString directly on `parent` (reused on ReleasePane).
+function L:AcquireFontString(parent, layer)
+    local fs = TakeRegion(parent, "FontString", layer or "OVERLAY")
+    if fs.SetAlpha then fs:SetAlpha(1) end
+    if fs.SetWordWrap then fs:SetWordWrap(true) end
+    if fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+    if fs.SetTextColor then fs:SetTextColor(1, 1, 1, 1) end
+    return fs
+end
+
+--- Acquire a pooled Texture directly on `parent` (reused on ReleasePane).
+function L:AcquireTexture(parent, layer)
+    local tex = TakeRegion(parent, "Texture", layer or "ARTWORK")
+    if tex.SetAlpha then tex:SetAlpha(1) end
+    if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
+    return tex
+end
+
 --- Give back everything the builders put on `pane`. Called by Core/UI.lua's
 --- RebuildChild before it clears the pane.
 function L:ReleasePane(pane)

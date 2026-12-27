@@ -22,15 +22,28 @@ local function CleanProxyValue(val)
     return tonumber(tostring(val):match("([%d%.%-]+)")) or 0
 end
 
+local function RefreshTalentsTab()
+    if TA.UI and TA.UI.activeTab ~= "talents" then return end
+    if TA.QueueUIRefresh then
+        TA:QueueUIRefresh("TALENTS_REFRESH")
+    elseif TA.UI and TA.UI.Refresh then
+        TA.UI:Refresh()
+    elseif TA.UI and TA.UI.contentChild then
+        if TA.Layout and TA.Layout.ReleasePane then
+            TA.Layout:ReleasePane(TA.UI.contentChild)
+            TA.Layout:ReleasePane(TA.UI.sideChild)
+        end
+        Talents:Render(TA.UI.contentChild, TA.UI.sideChild)
+    end
+end
+
 -- ── Debounce ──────────────────────────────────────────────────────────────
 local refreshTimer = nil
 local function ScheduleRefresh()
     if refreshTimer then return end
     refreshTimer = C_Timer.After(0.25, function()
         refreshTimer = nil
-        if TA.UI and TA.UI.activeTab == "talents" then
-            Talents:Render(TA.UI.contentChild, TA.UI.sideChild)
-        end
+        RefreshTalentsTab()
     end)
 end
 
@@ -92,9 +105,17 @@ local function HideAllTalentPanels(frames, sideFrames)
         if f and f.Hide then f:Hide() end
         if f and f.SetParent then f:SetParent(nil) end
     end
+    for _, f in ipairs(frames) do
+        if f and not f._laKind and not f._laRegion then
+            if f.Hide then f:Hide() end
+            if f.SetParent then f:SetParent(nil) end
+        end
+    end
     for _, f in ipairs(sideFrames) do
-        if f and f.Hide then f:Hide() end
-        if f and f.SetParent then f:SetParent(nil) end
+        if f and not f._laKind and not f._laRegion then
+            if f.Hide then f:Hide() end
+            if f.SetParent then f:SetParent(nil) end
+        end
     end
 end
 
@@ -112,29 +133,37 @@ function Talents:Render(content, sidebar)
     self:RenderSidebar(sidebar, activeSpecID)
     local ok, err = pcall(self.RenderContent, self, content, activeSpecID)
     if not ok then
-        -- On render failure, ensure no partial frames leak
         HideAllTalentPanels(self.frames, self.sideFrames)
-        local errF = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local L = TA.Layout
+        local errF = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, "OVERLAY")
+            or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         errF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
         errF:SetText("|cFFFF4444Talent render error:|r\n" .. tostring(err))
         errF:SetPoint("TOPLEFT", content, "TOPLEFT", 14, -14)
         errF:SetWidth(content:GetWidth() - 28)
         errF:SetWordWrap(true)
-        table.insert(self.frames, errF)
+        if not errF._laRegion then table.insert(self.frames, errF) end
     end
 end
 
 -- ── Content ───────────────────────────────────────────────────────────────
 function Talents:RenderContent(content, activeSpecID)
+    local L    = TA.Layout
     local padL = 10
     local y    = -10
     local w    = content:GetWidth() - 20
     local specID = self.selectedSpecID
 
-    local function Track(f) table.insert(self.frames, f) return f end
+    local function Track(f)
+        if f and not f._laKind and not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
 
     local function AddText(text, size, r, g, b)
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, "OVERLAY")
+            or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f:SetFont(STANDARD_TEXT_FONT, size or 11, "OUTLINE")
         f:SetText(text)
         f:SetTextColor(r or 0.78, g or 0.73, b or 0.48, 1)
@@ -148,7 +177,9 @@ function Talents:RenderContent(content, activeSpecID)
     end
 
     local function AddLine()
-        local ln = content:CreateTexture(nil, "ARTWORK")
+        local ln = (L and L.AcquireTexture)
+            and L:AcquireTexture(content, "ARTWORK")
+            or content:CreateTexture(nil, "ARTWORK")
         ln:SetHeight(1)
         ln:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL,  y)
         ln:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
@@ -182,10 +213,21 @@ function Talents:RenderContent(content, activeSpecID)
     local bx     = padL
     for _, bt in ipairs(types) do
         local active = (self.viewBuildType == bt.key)
-        local btn = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local function BuildTypeBtn()
+            local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+            b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            lbl:SetAllPoints(b)
+            lbl:SetJustifyH("CENTER")
+            b._lbl = lbl
+            return b
+        end
+        local btn = (L and L.Acquire)
+            and L:Acquire("retail_talents_type_btn", content, BuildTypeBtn)
+            or BuildTypeBtn()
         btn:SetSize(btnW, 26)
         btn:SetPoint("TOPLEFT", content, "TOPLEFT", bx, y)
-        btn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         if active then
             btn:SetBackdropColor(0.12, 0.09, 0.00, 1)
             btn:SetBackdropBorderColor(1, 0.82, 0, 0.9)
@@ -193,15 +235,11 @@ function Talents:RenderContent(content, activeSpecID)
             btn:SetBackdropColor(0.04, 0.04, 0.04, 1)
             btn:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.25)
         end
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        lbl:SetText(bt.label)
-        lbl:SetTextColor(active and 1 or 0.55, active and 0.82 or 0.44, active and 0 or 0.25, 1)
-        lbl:SetAllPoints(btn)
-        lbl:SetJustifyH("CENTER")
+        btn._lbl:SetText(bt.label)
+        btn._lbl:SetTextColor(active and 1 or 0.55, active and 0.82 or 0.44, active and 0 or 0.25, 1)
         btn:SetScript("OnClick", function()
             self.viewBuildType = bt.key
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            RefreshTalentsTab()
         end)
         Track(btn)
         bx = bx + btnW + 3
@@ -286,91 +324,111 @@ function Talents:RenderContent(content, activeSpecID)
         elseif pct >= 50 then pr,pg,pb = 1.00, 0.82, 0.00
         else                  pr,pg,pb = 1.00, 0.27, 0.27 end
 
-        local mcard = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        local function BuildMatchCard()
+            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local mHdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            mHdr:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+            mHdr:SetText("BUILD MATCH")
+            mHdr:SetTextColor(0.45, 0.45, 0.45, 1)
+            mHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -7)
+            f._pct = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._pct:SetFont(STANDARD_TEXT_FONT, 22, "OUTLINE")
+            f._pct:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -14)
+            f._barBG = f:CreateTexture(nil, "ARTWORK")
+            f._barBG:SetPoint("LEFT", f, "LEFT", 78, 5)
+            f._barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
+            f._barFG = f:CreateTexture(nil, "ARTWORK")
+            f._barFG:SetPoint("LEFT", f, "LEFT", 78, 5)
+            f._nodes = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._nodes:SetFont(STANDARD_TEXT_FONT, 9)
+            f._nodes:SetTextColor(0.50, 0.50, 0.50, 1)
+            f._nodes:SetPoint("LEFT", f, "LEFT", 78, -7)
+            return f
+        end
+        local mcard = (L and L.Acquire)
+            and L:Acquire("retail_talents_match_card", content, BuildMatchCard)
+            or BuildMatchCard()
         mcard:SetSize(w, 46)
         mcard:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-        mcard:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         mcard:SetBackdropColor(0.03, 0.05, 0.03, 1)
         mcard:SetBackdropBorderColor(pr * 0.6, pg * 0.6, pb * 0.6, 0.7)
         Track(mcard)
-
-        local mHdr = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mHdr:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
-        mHdr:SetText("BUILD MATCH")
-        mHdr:SetTextColor(0.45, 0.45, 0.45, 1)
-        mHdr:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, -7)
-
-        local mPct = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mPct:SetFont(STANDARD_TEXT_FONT, 22, "OUTLINE")
-        mPct:SetText(pct .. "%")
-        mPct:SetTextColor(pr, pg, pb, 1)
-        mPct:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, -14)
-
+        mcard._pct:SetText(pct .. "%")
+        mcard._pct:SetTextColor(pr, pg, pb, 1)
         local barX = 78
         local barW = w - barX - 12
-        local barBG = mcard:CreateTexture(nil, "ARTWORK")
-        barBG:SetSize(barW, 6)
-        barBG:SetPoint("LEFT", mcard, "LEFT", barX, 5)
-        barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
-
+        mcard._barBG:SetSize(barW, 6)
         local fill = math.max(1, math.floor(barW * pct / 100))
-        local barFG = mcard:CreateTexture(nil, "ARTWORK")
-        barFG:SetSize(fill, 6)
-        barFG:SetPoint("LEFT", mcard, "LEFT", barX, 5)
-        barFG:SetColorTexture(pr, pg, pb, 1)
-
-        local mNodes = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mNodes:SetFont(STANDARD_TEXT_FONT, 9)
-        mNodes:SetText(hitCount .. " / " .. totalNodes .. " key talents active")
-        mNodes:SetTextColor(0.50, 0.50, 0.50, 1)
-        mNodes:SetPoint("LEFT", mcard, "LEFT", barX, -7)
+        mcard._barFG:SetSize(fill, 6)
+        mcard._barFG:SetColorTexture(pr, pg, pb, 1)
+        mcard._nodes:SetText(hitCount .. " / " .. totalNodes .. " key talents active")
 
         y = y - 54
     end
 
     -- ── Recommended build card ──────────────────────────────────────────
     local hasString = build.string and build.string ~= ""
-    -- Description sits above the button row. 64 was short enough that the
-    -- Sentinel line ran through Import / Capture Build.
     local cardH     = 96
-    local card = CreateFrame("Frame", nil, content, "BackdropTemplate")
-    card:SetSize(w, cardH)
-    card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-    card:SetBackdropColor(0.05, 0.04, 0.02, 1)
-    card:SetBackdropBorderColor(1, 0.82, 0, 0.4)
-    Track(card)
+    local function BuildRecCard()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        f:SetBackdropColor(0.05, 0.04, 0.02, 1)
+        f:SetBackdropBorderColor(1, 0.82, 0, 0.4)
 
-    local cName = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    cName:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-    cName:SetText(build.name or "Recommended Build")
-    cName:SetTextColor(1, 0.82, 0, 1)
-    cName:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -10)
+        f._cName = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._cName:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+        f._cName:SetTextColor(1, 0.82, 0, 1)
+        f._cName:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -10)
 
-    local cDesc = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    cDesc:SetFont(STANDARD_TEXT_FONT, 10)
-    cDesc:SetText(build.desc or "")
-    cDesc:SetTextColor(0.72, 0.68, 0.52, 1)
-    cDesc:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -28)
-    cDesc:SetWidth(w - 20)
-    cDesc:SetJustifyH("LEFT")
-    cDesc:SetWordWrap(false)
+        f._cDesc = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._cDesc:SetFont(STANDARD_TEXT_FONT, 10)
+        f._cDesc:SetTextColor(0.72, 0.68, 0.52, 1)
+        f._cDesc:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -28)
+        f._cDesc:SetJustifyH("LEFT")
+        f._cDesc:SetWordWrap(false)
 
-    if hasString then
-        local cpBtn = CreateFrame("Button", nil, card, "BackdropTemplate")
+        local cpBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
         cpBtn:SetSize(150, 26)
-        cpBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -8, 8)
+        cpBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 8)
         cpBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         cpBtn:SetBackdropColor(0.10, 0.08, 0.00, 1)
         cpBtn:SetBackdropBorderColor(1, 0.82, 0, 0.55)
-        Track(cpBtn)
-
         local cpLbl = cpBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         cpLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         cpLbl:SetText("Copy Import String")
         cpLbl:SetAllPoints(cpBtn)
         cpLbl:SetJustifyH("CENTER")
+        f._cpBtn = cpBtn
 
+        local impBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+        impBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        local impLbl = impBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        impLbl:SetTextColor(0.29, 0.65, 1.00, 1)
+        impLbl:SetAllPoints(impBtn)
+        impLbl:SetJustifyH("CENTER")
+        impBtn._lbl = impLbl
+        f._impBtn = impBtn
+
+        f._cStr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._cStr:SetFont(STANDARD_TEXT_FONT, 9)
+        f._cStr:SetWordWrap(false)
+        return f
+    end
+    local card = (L and L.Acquire)
+        and L:Acquire("retail_talents_build_card", content, BuildRecCard)
+        or BuildRecCard()
+    card:SetSize(w, cardH)
+    card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    Track(card)
+
+    card._cName:SetText(build.name or "Recommended Build")
+    card._cDesc:SetText(build.desc or "")
+    card._cDesc:SetWidth(w - 20)
+
+    local cpBtn, impBtn, cStr = card._cpBtn, card._impBtn, card._cStr
+    if hasString then
+        cpBtn:Show()
         cpBtn:SetScript("OnClick", function()
             if InCombatLockdown() then
                 TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA]|r Cannot copy talent string during combat.")
@@ -379,59 +437,40 @@ function Talents:RenderContent(content, activeSpecID)
             self:OpenSafeCopyFrame(build.name, build.string)
         end)
 
-        -- "Import / Replace" button (left of copy button)
-        local impBtn = CreateFrame("Button", nil, card, "BackdropTemplate")
+        impBtn:ClearAllPoints()
         impBtn:SetSize(100, 26)
         impBtn:SetPoint("RIGHT", cpBtn, "LEFT", -4, 0)
-        impBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         impBtn:SetBackdropColor(0.02, 0.04, 0.08, 1)
         impBtn:SetBackdropBorderColor(0.29, 0.65, 1.00, 0.55)
-        Track(impBtn)
-        local impLbl = impBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        impLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        impLbl:SetText("Import / Replace")
-        impLbl:SetTextColor(0.29, 0.65, 1.00, 1)
-        impLbl:SetAllPoints(impBtn)
-        impLbl:SetJustifyH("CENTER")
-        impBtn:SetScript("OnClick", function()
-            self:OpenImportFrame()
-        end)
+        impBtn._lbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        impBtn._lbl:SetText("Import / Replace")
+        impBtn:SetScript("OnClick", function() self:OpenImportFrame() end)
+        impBtn:Show()
 
-        -- Anchored to impBtn's left edge (not a fixed width) so it never
-        -- runs underneath either button, regardless of how many buttons
-        -- end up sharing this row in the future.
-        local cStr = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        cStr:SetFont(STANDARD_TEXT_FONT, 9)
+        cStr:ClearAllPoints()
         cStr:SetText(U.Truncate(build.string, 60))
         cStr:SetTextColor(0.38, 0.38, 0.38, 1)
         cStr:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 10, 34)
         cStr:SetPoint("RIGHT", impBtn, "LEFT", -8, 0)
-        cStr:SetWordWrap(false)
+        cStr:Show()
     else
-        -- No import string available — show Import button prominently
-        local impBtn = CreateFrame("Button", nil, card, "BackdropTemplate")
+        cpBtn:Hide()
+        impBtn:ClearAllPoints()
         impBtn:SetSize(180, 26)
         impBtn:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 10, 8)
-        impBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         impBtn:SetBackdropColor(0.02, 0.04, 0.08, 1)
         impBtn:SetBackdropBorderColor(0.29, 0.65, 1.00, 0.7)
-        Track(impBtn)
-        local impLbl = impBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        impLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        impLbl:SetText("Import or Capture Build")
-        impLbl:SetTextColor(0.29, 0.65, 1.00, 1)
-        impLbl:SetAllPoints(impBtn)
-        impLbl:SetJustifyH("CENTER")
-        impBtn:SetScript("OnClick", function()
-            self:OpenImportFrame()
-        end)
+        impBtn._lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        impBtn._lbl:SetText("Import or Capture Build")
+        impBtn:SetScript("OnClick", function() self:OpenImportFrame() end)
+        impBtn:Show()
 
-        local noStr = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        noStr:SetFont(STANDARD_TEXT_FONT, 9)
-        noStr:SetText("|cFF4A4A4ANo import string yet. Click to add one.|r")
-        noStr:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -46)
-        noStr:SetWidth(w - 20)
-        noStr:SetWordWrap(false)
+        cStr:ClearAllPoints()
+        cStr:SetText("|cFF4A4A4ANo import string yet. Click to add one.|r")
+        cStr:SetTextColor(1, 1, 1, 1)
+        cStr:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -46)
+        cStr:SetWidth(w - 20)
+        cStr:Show()
     end
 
     y = y - cardH - 10
@@ -442,13 +481,50 @@ function Talents:RenderContent(content, activeSpecID)
     local _, eqILvl   = GetAverageItemLevel()
     local isMaxLevel  = (playerLevel >= maxLevel)
 
-    -- Card height differs: endgame has 4 rows, leveling has talent progression + milestone
     local hasLevelPath = not isMaxLevel and build.levelPath and next(build.levelPath)
     local mh = isMaxLevel and 106 or (hasLevelPath and 120 or 86)
-    local mcard = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    local function BuildReadinessCard()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+        f._mHdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._mHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        f._mHdr:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -8)
+        f._mDiv = f:CreateTexture(nil, "ARTWORK")
+        f._mDiv:SetHeight(1)
+        f._mDiv:SetPoint("TOPLEFT",  f, "TOPLEFT",  10, -22)
+        f._mDiv:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -22)
+        f._endRows = {}
+        for i = 1, 4 do
+            local ry = -26 - (i - 1) * 18
+            local rl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            rl:SetFont(STANDARD_TEXT_FONT, 10)
+            rl:SetTextColor(0.60, 0.56, 0.42, 1)
+            rl:SetPoint("TOPLEFT", f, "TOPLEFT", 10, ry)
+            local rd = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            rd:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            rd:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, ry)
+            f._endRows[i] = { label = rl, ready = rd }
+        end
+        f._subLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._subLbl:SetFont(STANDARD_TEXT_FONT, 9)
+        f._subLbl:SetTextColor(0.42, 0.42, 0.42, 1)
+        f._subLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -26)
+        f._adviceLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._adviceLbl:SetFont(STANDARD_TEXT_FONT, 10)
+        f._adviceLbl:SetJustifyH("LEFT")
+        f._adviceLbl:SetWordWrap(true)
+        f._adviceLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -42)
+        f._mileLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._mileLbl:SetFont(STANDARD_TEXT_FONT, 8)
+        f._mileLbl:SetTextColor(0.29, 0.65, 1.00, 0.70)
+        f._mileLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 6)
+        return f
+    end
+    local mcard = (L and L.Acquire)
+        and L:Acquire("retail_talents_readiness_card", content, BuildReadinessCard)
+        or BuildReadinessCard()
     mcard:SetSize(w, mh)
     mcard:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    mcard:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
     if isMaxLevel then
         mcard:SetBackdropColor(0.04, 0.03, 0.01, 1)
         mcard:SetBackdropBorderColor(1.00, 0.82, 0.00, 0.45)
@@ -458,36 +534,17 @@ function Talents:RenderContent(content, activeSpecID)
     end
     Track(mcard)
 
-    -- Header label
     local mHdrTxt = isMaxLevel
         and ("ENDGAME  ·  " .. math.floor(eqILvl) .. " iLvl equipped")
         or  ("LEVELING  ·  Level " .. playerLevel .. " of " .. maxLevel)
-    local mHdr = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    mHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    mHdr:SetText(mHdrTxt)
-    mHdr:SetTextColor(isMaxLevel and 1 or 0.29, isMaxLevel and 0.82 or 0.65, isMaxLevel and 0 or 1.00, 1)
-    mHdr:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, -8)
-
-    -- Thin divider below header
-    local mDiv = mcard:CreateTexture(nil, "ARTWORK")
-    mDiv:SetHeight(1)
-    mDiv:SetPoint("TOPLEFT",  mcard, "TOPLEFT",  10, -22)
-    mDiv:SetPoint("TOPRIGHT", mcard, "TOPRIGHT", -10, -22)
-    mDiv:SetColorTexture(isMaxLevel and 1 or 0.29, isMaxLevel and 0.82 or 0.65, isMaxLevel and 0 or 1, 0.12)
+    mcard._mHdr:SetText(mHdrTxt)
+    mcard._mHdr:SetTextColor(isMaxLevel and 1 or 0.29, isMaxLevel and 0.82 or 0.65, isMaxLevel and 0 or 1.00, 1)
+    mcard._mDiv:SetColorTexture(isMaxLevel and 1 or 0.29, isMaxLevel and 0.82 or 0.65, isMaxLevel and 0 or 1, 0.12)
 
     if isMaxLevel then
-        -- ── Endgame readiness rows ──────────────────────────────────────
-        -- Re-verified for Midnight Season 2 "Curse of Ula'tek" (patch 12.1),
-        -- 2026-09-05. The previous numbers here (dated 2026-08-31) were
-        -- wrong — they were carried over from the same bad Delve-tier
-        -- research pass that put Delves.lua's Tier 1-11 at 170-309 instead
-        -- of the real 266-305; see Data/ItemLevels.lua's sourcing comment
-        -- for the two-pass verification (icy-veins.com/wow/delves-guide
-        -- quoted directly, cross-checked against a second independent
-        -- pass) that replaced both. These four numbers now match
-        -- Z.READINESS in Data/ItemLevels.lua — keep them in sync if that
-        -- file changes again. LFR's 273 is Blizzard's own published
-        -- "Raid Finder Minimum Item Level" from their raid-launch news post.
+        mcard._subLbl:Hide()
+        mcard._adviceLbl:Hide()
+        mcard._mileLbl:Hide()
         local thresholds = {
             { label = "Delves    (Tier 8)",   req = 295 },
             { label = "LFR       (Raid)",     req = 273 },
@@ -495,43 +552,27 @@ function Talents:RenderContent(content, activeSpecID)
             { label = "Mythic+   (Base key)", req = 295 },
         }
         for i, row in ipairs(thresholds) do
-            local ry = -26 - (i - 1) * 18
+            local er = mcard._endRows[i]
             local ready = eqILvl >= row.req
-
-            local rowLbl = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            rowLbl:SetFont(STANDARD_TEXT_FONT, 10)
-            rowLbl:SetText(row.label)
-            rowLbl:SetTextColor(0.60, 0.56, 0.42, 1)
-            rowLbl:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, ry)
-
-            local rdyLbl = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            rdyLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-            rdyLbl:SetText(ready and ("|cFF4AFF7A" .. ToonAge.Utils.Glyph("check", "4AFF7A") .. " Ready|r") or (("|cFFFF5555" .. ToonAge.Utils.Glyph("cross", "FF5555") .. " Need ") .. row.req .. "|r"))
-            rdyLbl:SetPoint("TOPRIGHT", mcard, "TOPRIGHT", -10, ry)
+            er.label:SetText(row.label)
+            er.label:Show()
+            er.ready:SetText(ready and ("|cFF4AFF7A" .. ToonAge.Utils.Glyph("check", "4AFF7A") .. " Ready|r") or (("|cFFFF5555" .. ToonAge.Utils.Glyph("cross", "FF5555") .. " Need ") .. row.req .. "|r"))
+            er.ready:Show()
         end
     else
-        -- ── Leveling phase ──────────────────────────────────────────────
+        for i = 1, 4 do
+            mcard._endRows[i].label:Hide()
+            mcard._endRows[i].ready:Hide()
+        end
         local levelsLeft = maxLevel - playerLevel
-
-        local subLbl = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        subLbl:SetFont(STANDARD_TEXT_FONT, 9)
-        subLbl:SetText(levelsLeft .. " levels until max  ·  talent tree unlocks at level 10")
-        subLbl:SetTextColor(0.42, 0.42, 0.42, 1)
-        subLbl:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, -26)
-
-        -- Show the current talent to take + next 3 upcoming as a progression path
-        local adviceLbl = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        adviceLbl:SetFont(STANDARD_TEXT_FONT, 10)
+        mcard._subLbl:SetText(levelsLeft .. " levels until max  ·  talent tree unlocks at level 10")
+        mcard._subLbl:Show()
+        local adviceLbl = mcard._adviceLbl
         adviceLbl:SetWidth(w - 20)
-        adviceLbl:SetJustifyH("LEFT")
-        adviceLbl:SetWordWrap(true)
-        adviceLbl:SetPoint("TOPLEFT", mcard, "TOPLEFT", 10, -42)
-
         if playerLevel < 10 then
             adviceLbl:SetText("Reach |cFFFFD100level 10|r to unlock your first talent point.")
             adviceLbl:SetTextColor(0.70, 0.70, 0.70, 1)
         elseif build.levelPath then
-            -- Find current level's talent + next 3 upcoming
             local pathLines = {}
             local found = 0
             for lvl = playerLevel, playerLevel + 20 do
@@ -557,25 +598,16 @@ function Talents:RenderContent(content, activeSpecID)
             adviceLbl:SetText("|cFF555555No step-by-step path defined yet — follow the build above.|r")
             adviceLbl:SetTextColor(0.50, 0.50, 0.50, 1)
         end
+        adviceLbl:Show()
 
-        -- Milestone hint at bottom of card
         local mileTxt
-        -- Midnight milestones (verified 2026-09-16): talent tree at 10; hero talents
-        -- at 71, one point per level (nexttier.pro hero talent overview); the
-        -- 80-90 Midnight leveling band; Apex talents from 81 (Blizzard "Level Up
-        -- Your Talents in Midnight"); level cap 90. Earlier text claimed Heroic
-        -- dungeons at 30 and Delves at 50, which no current source supports.
         if     playerLevel < 10 then mileTxt = ("Milestone " .. ToonAge.Utils.Glyph("arrow") .. " Level 10: talent tree opens")
         elseif playerLevel < 71 then mileTxt = ("Milestone " .. ToonAge.Utils.Glyph("arrow") .. " Level 71: Hero talents unlock (one point per level)")
         elseif playerLevel < 80 then mileTxt = ("Milestone " .. ToonAge.Utils.Glyph("arrow") .. " Level 80: Midnight leveling zones (80-90)")
         elseif playerLevel < 81 then mileTxt = ("Milestone " .. ToonAge.Utils.Glyph("arrow") .. " Level 81: Apex talents begin")
         else                         mileTxt = ("Milestone " .. ToonAge.Utils.Glyph("arrow") .. " Level 90: max level · Season 2 Delves, Mythic+ and Great Vault") end
-
-        local mileLbl = mcard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        mileLbl:SetFont(STANDARD_TEXT_FONT, 8)
-        mileLbl:SetText(mileTxt)
-        mileLbl:SetTextColor(0.29, 0.65, 1.00, 0.70)
-        mileLbl:SetPoint("BOTTOMLEFT", mcard, "BOTTOMLEFT", 10, 6)
+        mcard._mileLbl:SetText(mileTxt)
+        mcard._mileLbl:Show()
     end
 
     y = y - mh - 8
@@ -596,32 +628,37 @@ function Talents:RenderContent(content, activeSpecID)
                 -- currently viewed content type. This is how you fill in the
                 -- import strings for PvP/Delves builds with YOUR personal loadout.
                 local viewType = self.viewBuildType or "solo"
-                local saveBtn = CreateFrame("Button", nil, content, "BackdropTemplate")
+                local function BuildSaveBtn()
+                    local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+                    b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+                    b:SetBackdropColor(0.04, 0.08, 0.04, 1)
+                    b:SetBackdropBorderColor(0.29, 1.00, 0.48, 0.6)
+                    local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    lbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+                    lbl:SetTextColor(0.29, 1.00, 0.48, 1)
+                    lbl:SetAllPoints(b)
+                    lbl:SetJustifyH("CENTER")
+                    b._lbl = lbl
+                    return b
+                end
+                local saveBtn = (L and L.Acquire)
+                    and L:Acquire("retail_talents_save_btn", content, BuildSaveBtn)
+                    or BuildSaveBtn()
                 saveBtn:SetSize(200, 22)
                 saveBtn:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-                saveBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
-                saveBtn:SetBackdropColor(0.04, 0.08, 0.04, 1)
-                saveBtn:SetBackdropBorderColor(0.29, 1.00, 0.48, 0.6)
+                saveBtn._lbl:SetText("Save Current as \"" .. viewType:upper() .. "\" Build")
                 Track(saveBtn)
-                local saveLbl = saveBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                saveLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-                saveLbl:SetText("Save Current as \"" .. viewType:upper() .. "\" Build")
-                saveLbl:SetTextColor(0.29, 1.00, 0.48, 1)
-                saveLbl:SetAllPoints(saveBtn)
-                saveLbl:SetJustifyH("CENTER")
 
                 local capExportStr = exportStr
                 local capViewType  = viewType
                 local capSpecID    = specID
                 saveBtn:SetScript("OnClick", function()
-                    -- Save into charDB so it persists across sessions
                     TA.charDB.customBuilds = TA.charDB.customBuilds or {}
                     TA.charDB.customBuilds[capSpecID] = TA.charDB.customBuilds[capSpecID] or {}
                     TA.charDB.customBuilds[capSpecID][capViewType] = capExportStr
                     TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA Talents]|r Saved your current loadout as the |cFF4AFF7A"
                         .. capViewType:upper() .. "|r build for " .. GetSpecNameByID(capSpecID) .. ".")
-                    -- Refresh to show the saved string
-                    self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                    RefreshTalentsTab()
                 end)
                 y = y - 28
             end
@@ -853,23 +890,39 @@ end
 
 -- ── Sidebar ───────────────────────────────────────────────────────────────
 function Talents:RenderSidebar(parent, activeSpecID)
+    local L = TA.Layout
     local y = -8
     local w = parent:GetWidth() - 12
 
-    local function Track(f) table.insert(self.sideFrames, f) return f end
+    local function Track(f)
+        if f and not f._laKind and not f._laRegion then table.insert(self.sideFrames, f) end
+        return f
+    end
+    local function SideFS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(parent, layer or "OVERLAY")
+            or parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        Track(f)
+        return f
+    end
+    local function SideTex(layer)
+        local t = (L and L.AcquireTexture)
+            and L:AcquireTexture(parent, layer or "ARTWORK")
+            or parent:CreateTexture(nil, layer or "ARTWORK")
+        Track(t)
+        return t
+    end
 
-    local hdr = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local hdr = SideFS("OVERLAY")
     hdr:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
     hdr:SetText("SPECIALIZATIONS")
     hdr:SetTextColor(0.62, 0.59, 0.55, 1)
     hdr:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
     y = y - 16
-    Track(hdr)
 
-    -- Class color for active highlight (borderless text token style)
     local _, playerClass = UnitClass("player")
     local classColor = RAID_CLASS_COLORS and RAID_CLASS_COLORS[playerClass]
-    local cr, cg, cb = 0.40, 0.75, 1.00  -- fallback accent blue
+    local cr, cg, cb = 0.40, 0.75, 1.00
     if classColor then cr, cg, cb = classColor.r, classColor.g, classColor.b end
 
     local numSpecs = GetNumSpecializations() or 3
@@ -880,46 +933,44 @@ function Talents:RenderSidebar(parent, activeSpecID)
             local isActive   = (id == activeSpecID)
             local rdsp       = RoleOf(id)
 
-            -- Borderless text-token button (no heavy box backdrop)
-            local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            local function BuildSpecBtn()
+                local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+                b:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+                b._ico = b:CreateTexture(nil, "ARTWORK")
+                b._ico:SetSize(22, 22)
+                b._ico:SetPoint("LEFT", b, "LEFT", 6, 0)
+                b._ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                b._lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                b._lbl:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
+                b._lbl:SetPoint("TOPLEFT", b, "TOPLEFT", 34, -7)
+                b._roleLbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                b._roleLbl:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+                b._roleLbl:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 34, 7)
+                return b
+            end
+            local btn = (L and L.Acquire)
+                and L:Acquire("retail_talents_spec_btn", parent, BuildSpecBtn)
+                or BuildSpecBtn()
             btn:SetSize(w, 46)
             btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
-            btn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
             if isSelected then
                 btn:SetBackdropColor(cr * 0.15, cg * 0.15, cb * 0.15, 0.95)
                 btn:SetBackdropBorderColor(cr, cg, cb, 0.80)
+                btn._lbl:SetTextColor(cr, cg, cb, 1)
             else
                 btn:SetBackdropColor(0.04, 0.04, 0.05, 0.80)
                 btn:SetBackdropBorderColor(0.20, 0.20, 0.24, 0.30)
+                btn._lbl:SetTextColor(0.72, 0.70, 0.65, 1)
             end
-
-            local ico = btn:CreateTexture(nil, "ARTWORK")
-            ico:SetSize(22, 22)
-            ico:SetPoint("LEFT", btn, "LEFT", 6, 0)
-            ico:SetTexture(icon)
-            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-            local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
-            lbl:SetText(name .. (isActive and (" " .. ToonAge.Utils.Glyph("pip", "4AFF7A")) or ""))
-            -- Class-colored when selected, neutral when not
-            if isSelected then
-                lbl:SetTextColor(cr, cg, cb, 1)
-            else
-                lbl:SetTextColor(0.72, 0.70, 0.65, 1)
-            end
-            lbl:SetPoint("TOPLEFT", btn, "TOPLEFT", 34, -7)
-
-            local roleLbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            roleLbl:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
-            roleLbl:SetText(rdsp.label)
-            roleLbl:SetTextColor(rdsp.r, rdsp.g, rdsp.b, 0.75)
-            roleLbl:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 34, 7)
+            btn._ico:SetTexture(icon)
+            btn._lbl:SetText(name .. (isActive and (" " .. ToonAge.Utils.Glyph("pip", "4AFF7A")) or ""))
+            btn._roleLbl:SetText(rdsp.label)
+            btn._roleLbl:SetTextColor(rdsp.r, rdsp.g, rdsp.b, 0.75)
 
             btn:SetScript("OnClick", function()
                 self.selectedSpecID = id
                 self.viewBuildType  = GetGroupMode()
-                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                RefreshTalentsTab()
             end)
 
             y = y - 50
@@ -928,67 +979,69 @@ function Talents:RenderSidebar(parent, activeSpecID)
     end
 
     y = y - 4
-    local div = parent:CreateTexture(nil, "ARTWORK")
+    local div = SideTex("ARTWORK")
     div:SetHeight(1)
     div:SetPoint("TOPLEFT",  parent, "TOPLEFT",  4, y)
     div:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
     div:SetColorTexture(0.55, 0.40, 0.08, 0.2)
     y = y - 8
-    Track(div)
 
-    -- ── Role display for the selected spec ─────────────────────────────
-    -- Pure DPS specs get a plain label; tanks/healers get a highlighted badge.
-    local roleHdr = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local roleHdr = SideFS("OVERLAY")
     roleHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     roleHdr:SetText("ROLE")
     roleHdr:SetTextColor(0.55, 0.40, 0.08, 1)
     roleHdr:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
     y = y - 16
-    Track(roleHdr)
 
     local rinfo = TAPI.GetSpecInfo(self.selectedSpecID)
     if rinfo.role == "DAMAGER" then
         local styleTxt = rinfo.style == "ranged" and "Ranged DPS" or "Melee DPS"
         local rdot     = rinfo.style == "ranged" and {1.00, 0.72, 0.29} or {1.00, 0.42, 0.29}
-        local roleBadge = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local roleBadge = SideFS("OVERLAY")
         roleBadge:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
         roleBadge:SetText(styleTxt)
         roleBadge:SetTextColor(rdot[1], rdot[2], rdot[3], 1)
         roleBadge:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, y)
         y = y - 18
-        Track(roleBadge)
     else
         local roleLabel = rinfo.role == "TANK" and "Tank" or "Healer"
         local rc = rinfo.role == "TANK"
             and {r=0.29, g=0.65, b=1.00}
             or  {r=0.29, g=1.00, b=0.48}
 
-        local rbtn = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+        local function BuildRoleBox()
+            local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+            f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
+            local rlbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            rlbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+            rlbl:SetAllPoints(f)
+            rlbl:SetJustifyH("CENTER")
+            f._rlbl = rlbl
+            return f
+        end
+        local rbtn = (L and L.Acquire)
+            and L:Acquire("retail_talents_role_box", parent, BuildRoleBox)
+            or BuildRoleBox()
         rbtn:SetSize(w - 4, 28)
         rbtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
-        rbtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8", edgeSize=1})
         rbtn:SetBackdropColor(rc.r * 0.10, rc.g * 0.10, rc.b * 0.10, 1)
         rbtn:SetBackdropBorderColor(rc.r, rc.g, rc.b, 0.7)
+        rbtn._rlbl:SetText(roleLabel)
+        rbtn._rlbl:SetTextColor(rc.r, rc.g, rc.b, 1)
         Track(rbtn)
-
-        local rlbl = rbtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        rlbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        rlbl:SetText(roleLabel)
-        rlbl:SetTextColor(rc.r, rc.g, rc.b, 1)
-        rlbl:SetAllPoints(rbtn)
-        rlbl:SetJustifyH("CENTER")
 
         y = y - 34
     end
 
     y = y - 6
-    local footer = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local footer = SideFS("OVERLAY")
     footer:SetFont(STANDARD_TEXT_FONT, 8)
     footer:SetText("Auto-mode: |cFFFFD100" .. GetGroupMode():upper() .. "|r\n(updates by group type)")
     footer:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
     footer:SetWidth(w)
     footer:SetJustifyH("LEFT")
-    Track(footer)
+    y = y - 28
+    if parent.SetHeight then parent:SetHeight(math.max(math.abs(y) + 12, 80)) end
 end
 
 -- ── Safe copy frame ────────────────────────────────────────────────────────
@@ -1131,9 +1184,7 @@ function Talents:OpenImportFrame()
         TA:Raw(TA.LOG.OUTPUT, string.format("|cFFFFD100[TA Talents]|r Imported and saved as |cFF4AFF7A%s|r build for %s.",
             viewType:upper(), GetSpecNameByID(specID)))
         cf:Hide()
-        if TA.UI and TA.UI.activeTab == "talents" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
-        end
+        RefreshTalentsTab()
     end)
 
     -- "Use My Active Loadout" button
@@ -1173,9 +1224,7 @@ function Talents:OpenImportFrame()
             viewType:upper(), GetSpecNameByID(specID)))
         TA:Raw(TA.LOG.OUTPUT, "|cFF888780String:|r " .. str:sub(1, 60) .. "...")
         cf:Hide()
-        if TA.UI and TA.UI.activeTab == "talents" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
-        end
+        RefreshTalentsTab()
     end)
 
     -- Status/feedback line

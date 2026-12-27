@@ -406,48 +406,59 @@ function M:CreateCollapsibleSection(parent, opts)
     local HEADER_H      = 24
     local ANIM_DURATION = 0.18
 
-    -- Container frame (holds header + content)
-    local container = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    local function BuildContainer()
+        local c = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+        local h = CreateFrame("Button", nil, c, "BackdropTemplate")
+        h:SetPoint("TOPLEFT", c, "TOPLEFT", 0, 0)
+        local a = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        a:SetFont(self.FONT_BODY, self.SIZE_BODY, "OUTLINE")
+        a:SetPoint("LEFT", h, "LEFT", 8, 0)
+        local t = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        t:SetFont(self.FONT_HEADER, self.SIZE_H3, "OUTLINE")
+        t:SetPoint("LEFT", a, "RIGHT", 6, 0)
+        local body = CreateFrame("Frame", nil, c, "BackdropTemplate")
+        body:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -1)
+        c._header  = h
+        c._arrow   = a
+        c._titleF  = t
+        c._content = body
+        return c
+    end
+
+    local L = TA.Layout
+    local container = (L and L.Acquire)
+        and L:Acquire("modern_collapsible_section", parent, BuildContainer)
+        or BuildContainer()
+    local header  = container._header
+    local arrow   = container._arrow
+    local titleF  = container._titleF
+    local content = container._content
+
     container:SetWidth(width)
     container:SetHeight(startOpen and (HEADER_H + contentHeight) or HEADER_H)
-
+    container:ClearAllPoints()
     if opts.anchorTo then
         container:SetPoint("TOPLEFT", opts.anchorTo, "BOTTOMLEFT", 0, opts.offsetY or -8)
     end
 
-    -- Header button
-    local header = CreateFrame("Button", nil, container, "BackdropTemplate")
     header:SetSize(width, HEADER_H)
-    header:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
     self:ApplyBackdrop(header, "header")
 
-    -- Arrow indicator
-    local arrow = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    arrow:SetFont(self.FONT_BODY, self.SIZE_BODY, "OUTLINE")
-    arrow:SetPoint("LEFT", header, "LEFT", 8, 0)
     arrow:SetTextColor(unpack(self.CLR_TEXT_SECONDARY))
-
-    -- Title text
-    local titleF = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    titleF:SetFont(self.FONT_HEADER, self.SIZE_H3, "OUTLINE")
     titleF:SetText(title)
     titleF:SetTextColor(unpack(self.CLR_TEXT_PRIMARY))
-    titleF:SetPoint("LEFT", arrow, "RIGHT", 6, 0)
 
-    -- Content area
-    local content = CreateFrame("Frame", nil, container, "BackdropTemplate")
-    content:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -1)
     content:SetSize(width, contentHeight)
     self:ApplyBackdrop(content, "card")
 
     -- State
     local section = {
-        frame     = container,
-        header    = header,
-        content   = content,
-        titleF    = titleF,
-        arrow     = arrow,
-        collapsed = not startOpen,
+        frame         = container,
+        header        = header,
+        content       = content,
+        titleF        = titleF,
+        arrow         = arrow,
+        collapsed     = not startOpen,
         contentHeight = contentHeight,
     }
 

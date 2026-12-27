@@ -21,9 +21,11 @@ function Character:OnEvent(event, ...)
     if not (TA.UI and TA.UI.activeTab == "character") then return end
 
     if event == "PLAYER_SPECIALIZATION_CHANGED" then
-        -- Spec change alters the sidebar overlay text, so force full rebuild
-        self.lastContent = nil
-        self:Render(TA.UI.contentChild, TA.UI.sideChild)
+        if TA.QueueUIRefresh then
+            TA:QueueUIRefresh("PLAYER_SPECIALIZATION_CHANGED")
+        elseif TA.UI and TA.UI.Refresh then
+            TA.UI:Refresh()
+        end
     elseif event == "PLAYER_LEVEL_UP"
         or event == "UNIT_INVENTORY_CHANGED"
         or event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -101,86 +103,18 @@ local function Backdrop(frame, br, bg, bb, ba, er, eg, eb, ea)
     frame:SetBackdropBorderColor(er or 0.35, eg or 0.28, eb or 0.06, ea or 0.40)
 end
 
--- ── Sidebar: 3D portrait with identity overlay ────────────────────────
--- Parented to TA.UI.sidebar (the persistent frame, not the scroll child)
--- so the model is not clipped by the scroll region.
+-- ── Sidebar: shared pooled 3D portrait + identity caption ─────────────
 function Character:RenderSidebar(sideChild)
-    local container = TA.UI.sidebar
-    if not container then return end
-
-    local model = CreateFrame("PlayerModel", nil, container)
-    model:SetAllPoints(container)
-    model:SetFrameLevel(container:GetFrameLevel() + 5)
-    model:SetUnit("player")
-    model:SetAnimation(0)
-    model:SetCamDistanceScale(1.10)
-    model:SetFacing(math.pi / 8)
-    model:SetPosition(0, 0, -0.05)
-    table.insert(self.sideFrames, model)
-
-    -- Bottom gradient so text overlays are readable
-    local fade = model:CreateTexture(nil, "OVERLAY")
-    fade:SetPoint("BOTTOMLEFT",  model, "BOTTOMLEFT",  0, 0)
-    fade:SetPoint("BOTTOMRIGHT", model, "BOTTOMRIGHT", 0, 0)
-    fade:SetHeight(180)
-    fade:SetGradient("VERTICAL",
-        CreateColor(0.04, 0.03, 0.01, 0),
-        CreateColor(0.04, 0.03, 0.01, 0.96))
-
-    -- Right-edge fade into the content border
-    local edge = model:CreateTexture(nil, "OVERLAY")
-    edge:SetPoint("TOPRIGHT",    model, "TOPRIGHT",    0, 0)
-    edge:SetPoint("BOTTOMRIGHT", model, "BOTTOMRIGHT", 0, 0)
-    edge:SetWidth(28)
-    edge:SetGradient("HORIZONTAL",
-        CreateColor(0, 0, 0, 0),
-        CreateColor(0.04, 0.03, 0.01, 0.85))
-
-    local nameF = model:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    nameF:SetFont(STANDARD_TEXT_FONT, 17, "OUTLINE")
-    nameF:SetText(UnitName("player") or "")
-    nameF:SetTextColor(1, 0.82, 0, 1)
-    nameF:SetPoint("BOTTOMLEFT", model, "BOTTOMLEFT", 12, 74)
-    nameF:SetWidth(container:GetWidth() - 16)
-    nameF:SetJustifyH("LEFT")
-
-    local _, specName = U.GetPlayerSpec()
-    local class       = U.GetPlayerClass()
-    local classLabel  = class:lower():gsub("^%l", string.upper)
-    local subF = model:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    subF:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    subF:SetText("Level " .. U.GetPlayerLevel() .. "  ·  " .. (specName or classLabel) .. " " .. classLabel)
-    subF:SetTextColor(0.72, 0.67, 0.52, 1)
-    subF:SetPoint("BOTTOMLEFT", model, "BOTTOMLEFT", 12, 52)
-    subF:SetWidth(container:GetWidth() - 16)
-    subF:SetJustifyH("LEFT")
-
-    local ilvlF = model:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ilvlF:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
-    ilvlF:SetText("Item Level  " .. U.GetAverageIlvl())
-    ilvlF:SetTextColor(0.64, 0.21, 0.93, 1)
-    ilvlF:SetPoint("BOTTOMLEFT", model, "BOTTOMLEFT", 12, 30)
-    ilvlF:SetWidth(container:GetWidth() - 16)
-    ilvlF:SetJustifyH("LEFT")
-
-    local roleStr  = U.IsHealer() and "Healer" or U.IsTank() and "Tank" or "DPS"
-    local groupStr = U.GetGroupType() == "solo"  and "Solo"
-                  or U.GetGroupType() == "party" and "Party / M+"
-                  or "Raid"
-    local ctxF = model:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ctxF:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    ctxF:SetText(roleStr .. "  ·  " .. groupStr)
-    ctxF:SetTextColor(0.48, 0.42, 0.28, 1)
-    ctxF:SetPoint("BOTTOMLEFT", model, "BOTTOMLEFT", 12, 10)
-    ctxF:SetWidth(container:GetWidth() - 16)
-    ctxF:SetJustifyH("LEFT")
-
-    -- Hide the model when this sideChild is replaced (tab switch)
-    sideChild:HookScript("OnHide", function() model:Hide() end)
+    self.sideFrames = {}
+    local L = TA.Layout
+    if L and L.CharacterSidebar then
+        L:CharacterSidebar(sideChild)
+    end
 end
 
--- ── One-time UI construction ──────────────────────────────────────────
+-- ── Pooled UI construction ────────────────────────────────────────────
 function Character:BuildUI(content, sidebar)
+    local L = TA.Layout
     self.widgets = {}
 
     local w, padL = content:GetWidth() - 28, 14
@@ -190,13 +124,17 @@ function Character:BuildUI(content, sidebar)
     self:RenderSidebar(sidebar)
 
     local function Divider(label)
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, "OVERLAY")
+            or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
         f:SetText(label)
         f:SetTextColor(0.62, 0.59, 0.55, 1)
         f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
         cy = cy - 14
-        local line = content:CreateTexture(nil, "ARTWORK")
+        local line = (L and L.AcquireTexture)
+            and L:AcquireTexture(content, "ARTWORK")
+            or content:CreateTexture(nil, "ARTWORK")
         line:SetHeight(1)
         line:SetPoint("TOPLEFT",  content, "TOPLEFT",  padL,  cy)
         line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, cy)
@@ -206,14 +144,22 @@ function Character:BuildUI(content, sidebar)
     end
 
     -- Mode toggle button
-    local modeBtn = CreateFrame("Button", nil, content, "BackdropTemplate")
+    local function BuildModeBtn()
+        local b = CreateFrame("Button", nil, content, "BackdropTemplate")
+        local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        lbl:SetTextColor(1, 0.82, 0, 1)
+        lbl:SetAllPoints(b)
+        b._lbl = lbl
+        return b
+    end
+    local modeBtn = (L and L.Acquire)
+        and L:Acquire("retail_char_mode_btn", content, BuildModeBtn)
+        or BuildModeBtn()
     modeBtn:SetSize(80, 20)
     modeBtn:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, cy)
     Backdrop(modeBtn, 0.10, 0.08, 0.00, 1, 1, 0.82, 0, 0.7)
-    local modeLbl = modeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    modeLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    modeLbl:SetTextColor(1, 0.82, 0, 1)
-    modeLbl:SetAllPoints(modeBtn)
+    local modeLbl = modeBtn._lbl
     modeBtn:SetScript("OnClick", function()
         Character.pvxMode = Character.pvxMode == "pve" and "pvp" or "pve"
         Character:UpdateData()
@@ -222,49 +168,64 @@ function Character:BuildUI(content, sidebar)
 
     -- Primary attribute row
     Divider("PRIMARY ATTRIBUTE")
-    local primRow = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    local function BuildPrimRow()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._name:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+        f._name:SetTextColor(0.82, 0.78, 0.70, 1)
+        f._name:SetPoint("LEFT", f, "LEFT", 12, 4)
+
+        f._val = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._val:SetFont("Fonts\\ARIALN.TTF", 18, "OUTLINE")
+        f._val:SetTextColor(0.92, 0.90, 0.87, 1)
+        f._val:SetPoint("RIGHT", f, "RIGHT", -14, 4)
+
+        f._sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._sub:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        f._sub:SetTextColor(0.50, 0.47, 0.42, 1)
+        f._sub:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 5)
+        return f
+    end
+    local primRow = (L and L.Acquire)
+        and L:Acquire("retail_char_prim_row", content, BuildPrimRow)
+        or BuildPrimRow()
     primRow:SetSize(w, 40)
     primRow:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
     Backdrop(primRow, 0.08, 0.06, 0.01, 1, 1, 0.82, 0, 0.50)
-
-    self.widgets.primName = primRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.primName:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
-    self.widgets.primName:SetTextColor(0.82, 0.78, 0.70, 1)
-    self.widgets.primName:SetPoint("LEFT", primRow, "LEFT", 12, 4)
-
-    self.widgets.primVal = primRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.primVal:SetFont("Fonts\\ARIALN.TTF", 18, "OUTLINE")
-    self.widgets.primVal:SetTextColor(0.92, 0.90, 0.87, 1)
-    self.widgets.primVal:SetPoint("RIGHT", primRow, "RIGHT", -14, 4)
-
-    self.widgets.primSub = primRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.primSub:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-    self.widgets.primSub:SetTextColor(0.50, 0.47, 0.42, 1)
-    self.widgets.primSub:SetPoint("BOTTOMLEFT", primRow, "BOTTOMLEFT", 12, 5)
+    self.widgets.primName = primRow._name
+    self.widgets.primVal  = primRow._val
+    self.widgets.primSub  = primRow._sub
 
     cy = cy - 46
 
     -- Stamina / HP row
-    local stamRow = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    local function BuildStamRow()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        local sl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        sl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        sl:SetText("Stamina")
+        sl:SetTextColor(0.52, 0.48, 0.36, 1)
+        sl:SetPoint("LEFT", f, "LEFT", 12, 0)
+
+        f._val = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._val:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+        f._val:SetTextColor(0.70, 0.66, 0.50, 1)
+        f._val:SetPoint("LEFT", f, "LEFT", 120, 0)
+
+        f._hp = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._hp:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        f._hp:SetTextColor(0.35, 0.56, 0.35, 1)
+        f._hp:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+        return f
+    end
+    local stamRow = (L and L.Acquire)
+        and L:Acquire("retail_char_stam_row", content, BuildStamRow)
+        or BuildStamRow()
     stamRow:SetSize(w, 26)
     stamRow:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
     Backdrop(stamRow, 0.03, 0.03, 0.03, 0.9)
-
-    local stamLbl = stamRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    stamLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    stamLbl:SetText("Stamina")
-    stamLbl:SetTextColor(0.52, 0.48, 0.36, 1)
-    stamLbl:SetPoint("LEFT", stamRow, "LEFT", 12, 0)
-
-    self.widgets.stamVal = stamRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.stamVal:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-    self.widgets.stamVal:SetTextColor(0.70, 0.66, 0.50, 1)
-    self.widgets.stamVal:SetPoint("LEFT", stamRow, "LEFT", 120, 0)
-
-    self.widgets.hpLbl = stamRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.hpLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    self.widgets.hpLbl:SetTextColor(0.35, 0.56, 0.35, 1)
-    self.widgets.hpLbl:SetPoint("RIGHT", stamRow, "RIGHT", -12, 0)
+    self.widgets.stamVal = stamRow._val
+    self.widgets.hpLbl   = stamRow._hp
 
     cy = cy - 32
 
@@ -275,7 +236,9 @@ function Character:BuildUI(content, sidebar)
 
     -- Make the divider header clickable to toggle secondary stats visibility
     if secHeader then
-        local hitbox = CreateFrame("Button", nil, content)
+        local hitbox = (L and L.Acquire)
+            and L:Acquire("retail_char_sec_hitbox", content, function() return CreateFrame("Button", nil, content) end)
+            or CreateFrame("Button", nil, content)
         hitbox:SetSize(w, 18)
         hitbox:SetPoint("TOPLEFT", secHeader, "TOPLEFT", -4, 4)
         hitbox:SetPoint("BOTTOMRIGHT", secHeader, "BOTTOMRIGHT", w, -4)
@@ -311,38 +274,52 @@ function Character:BuildUI(content, sidebar)
         [4] = { 0.45, 0.40, 0.30 },
     }
 
-    for i = 1, 4 do
-        local row = CreateFrame("Button", nil, content, "BackdropTemplate")
-        row:SetSize(w, 46)
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
-        Backdrop(row, 0.03, 0.03, 0.03, 0.95)
+    local function BuildSecRow()
+        local r = CreateFrame("Button", nil, content, "BackdropTemplate")
+        r._fill = r:CreateTexture(nil, "BACKGROUND")
+        r._fill:SetPoint("TOPLEFT",    r, "TOPLEFT",    1, -1)
+        r._fill:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 1,  1)
 
-        local fill = row:CreateTexture(nil, "BACKGROUND")
-        fill:SetPoint("TOPLEFT",    row, "TOPLEFT",    1, -1)
-        fill:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 1,  1)
+        r._nameLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._nameLbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+        r._nameLbl:SetTextColor(0.82, 0.78, 0.70, 1)
+        r._nameLbl:SetPoint("TOPLEFT", r, "TOPLEFT", 10, -6)
 
-        local nameLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nameLbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-        nameLbl:SetTextColor(0.82, 0.78, 0.70, 1)
-        nameLbl:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -6)
+        r._pctLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._pctLbl:SetFont("Fonts\\ARIALN.TTF", 17, "OUTLINE")
+        r._pctLbl:SetPoint("TOPRIGHT", r, "TOPRIGHT", -12, -4)
 
-        local pctLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        pctLbl:SetFont("Fonts\\ARIALN.TTF", 17, "OUTLINE")
-        pctLbl:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -4)
+        r._ratingLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._ratingLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        r._ratingLbl:SetTextColor(0.50, 0.47, 0.42, 1)
+        r._ratingLbl:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 10, 5)
 
-        local ratingLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        ratingLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-        ratingLbl:SetTextColor(0.50, 0.47, 0.42, 1)
-        ratingLbl:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 10, 5)
-
-        local badgeLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        badgeLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-        badgeLbl:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -12, 5)
+        r._badgeLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._badgeLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        r._badgeLbl:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -12, 5)
 
         -- Single sub-line used for DR cap warning or VERS damage-reduction info
-        local subLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        subLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
-        subLbl:SetPoint("TOPLEFT", nameLbl, "BOTTOMLEFT", 0, -1)
+        r._subLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._subLbl:SetFont("Fonts\\FRIZQT__.TTF", 9, "")
+        r._subLbl:SetPoint("TOPLEFT", r._nameLbl, "BOTTOMLEFT", 0, -1)
+        return r
+    end
+
+    for i = 1, 4 do
+        local row = (L and L.Acquire)
+            and L:Acquire("retail_char_sec_row", content, BuildSecRow)
+            or BuildSecRow()
+        row:SetSize(w, 46)
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
+        row:Show()
+        Backdrop(row, 0.03, 0.03, 0.03, 0.95)
+        local fill      = row._fill
+        local nameLbl   = row._nameLbl
+        local pctLbl    = row._pctLbl
+        local ratingLbl = row._ratingLbl
+        local badgeLbl  = row._badgeLbl
+        local subLbl    = row._subLbl
+        subLbl:SetText("")
 
         row:SetScript("OnEnter", function(btn)
             local s = btn._statData
@@ -378,14 +355,32 @@ function Character:BuildUI(content, sidebar)
     cy = cy - 4
     self.widgets.scoreDiv = Divider("WEIGHTED SCORE")
     local scoreSectionOpen = true
-    local scoreRow = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    local function BuildScoreRow()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._lbl:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+        f._lbl:SetTextColor(0.72, 0.68, 0.60, 1)
+        f._lbl:SetPoint("LEFT", f, "LEFT", 12, 0)
+
+        f._val = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._val:SetFont("Fonts\\ARIALN.TTF", 17, "OUTLINE")
+        f._val:SetTextColor(0.92, 0.90, 0.87, 1)
+        f._val:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+        return f
+    end
+    local scoreRow = (L and L.Acquire)
+        and L:Acquire("retail_char_score_row", content, BuildScoreRow)
+        or BuildScoreRow()
     scoreRow:SetSize(w, 34)
     scoreRow:SetPoint("TOPLEFT", content, "TOPLEFT", padL, cy)
+    scoreRow:Show()
     Backdrop(scoreRow, 0.06, 0.04, 0.00, 1, 1, 0.82, 0, 0.40)
 
     -- Make weighted score divider clickable
     if self.widgets.scoreDiv then
-        local scoreHitbox = CreateFrame("Button", nil, content)
+        local scoreHitbox = (L and L.Acquire)
+            and L:Acquire("retail_char_score_hitbox", content, function() return CreateFrame("Button", nil, content) end)
+            or CreateFrame("Button", nil, content)
         scoreHitbox:SetSize(w, 18)
         scoreHitbox:SetPoint("TOPLEFT", self.widgets.scoreDiv, "TOPLEFT", -4, 4)
         scoreHitbox:SetPoint("BOTTOMRIGHT", self.widgets.scoreDiv, "BOTTOMRIGHT", w, -4)
@@ -408,15 +403,8 @@ function Character:BuildUI(content, sidebar)
         self.widgets.scoreDiv:SetText((ToonAge.Utils.Glyph("arrowDown") .. " WEIGHTED SCORE"))
     end
 
-    self.widgets.scoreLbl = scoreRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.scoreLbl:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
-    self.widgets.scoreLbl:SetTextColor(0.72, 0.68, 0.60, 1)
-    self.widgets.scoreLbl:SetPoint("LEFT", scoreRow, "LEFT", 12, 0)
-
-    self.widgets.scoreVal = scoreRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self.widgets.scoreVal:SetFont("Fonts\\ARIALN.TTF", 17, "OUTLINE")
-    self.widgets.scoreVal:SetTextColor(0.92, 0.90, 0.87, 1)
-    self.widgets.scoreVal:SetPoint("RIGHT", scoreRow, "RIGHT", -12, 0)
+    self.widgets.scoreLbl = scoreRow._lbl
+    self.widgets.scoreVal = scoreRow._val
 
     cy = cy - 40
     content:SetHeight(math.abs(cy) + 20)
@@ -584,13 +572,8 @@ end
 
 -- ── Render entry point ────────────────────────────────────────────────
 function Character:Render(content, sidebar)
-    if self.lastContent ~= content then
-        -- Clean up old 3D model before building new sidebar
-        for _, f in ipairs(self.sideFrames) do f:Hide(); f:SetParent(nil) end
-        self.sideFrames = {}
-
-        self:BuildUI(content, sidebar)
-        self.lastContent = content
-    end
+    self.sideFrames = {}
+    self:BuildUI(content, sidebar)
+    self.lastContent = content
     self:UpdateData()
 end
