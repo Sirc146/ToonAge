@@ -216,6 +216,7 @@ Modules\Forever\GearAdvice.lua
 # Talent intelligence helpers: spell filters, unlock levels, sandbox planner, casts/gear callouts.
 Modules\Forever\TalentIntel.lua
 Modules\Forever\Talents.lua
+Modules\Character\TalentLoadoutPill.lua
 Modules\Forever\Legacy.lua
 Modules\Forever\MageGuidance.lua
 # Next-spell suggestion icon. Its own frame. No action-button glow.

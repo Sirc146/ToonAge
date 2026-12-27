@@ -149,9 +149,35 @@ C_Container = {
 }
 C_ClassTalents = {
     GetActiveConfigID = function() return 101 end,
+    GetLastSelectedSavedConfigID = function() return 201 end,
+    GetConfigIDsBySpecID = function() return { 201, 202 } end,
+    LoadConfig = function() return true end,
+    ImportLoadout = function() return true end,
 }
 C_Traits = {
     GenerateImportString = function() return "C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwMzwAzMA" end,
+    GetConfigInfo = function(id)
+        if id == 201 then return { name = "Raid", treeIDs = { 1 } } end
+        if id == 202 then return { name = "Delves", treeIDs = { 1 } } end
+        return { name = "Active", treeIDs = { 1 } }
+    end,
+    GetTreeNodes = function() return { 11, 12, 13, 14 } end,
+    GetNodeInfo = function(_, nid)
+        local map = {
+            [11] = { posX = 1000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 111 }, activeEntry = { entryID = 111 } },
+            [12] = { posX = 1000, posY = 2000, activeRank = 0, maxRanks = 2, entryIDs = { 112 } },
+            [13] = { posX = 5000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 113, 114 }, activeEntry = { entryID = 113 } },
+            [14] = { posX = 3000, posY = 1500, activeRank = 1, maxRanks = 1, subTreeID = 77, entryIDs = { 115 }, activeEntry = { entryID = 115 } },
+        }
+        return map[nid]
+    end,
+    GetEntryInfo = function(_, eid) return { definitionID = eid * 10 } end,
+    GetDefinitionInfo = function(did) return { spellID = did } end,
+    GetSubTreeInfo = function() return { name = "Sentinel" } end,
+}
+C_Spell = {
+    GetSpellInfo = function(sid) return { name = "Spell " .. tostring(sid), iconID = 12345 } end,
+    GetSpellName = function(sid) return "Spell " .. tostring(sid) end,
 }
 C_WeeklyRewards = {
     HasAvailableRewards = function() return true end,
@@ -514,6 +540,7 @@ def main():
         "Modules/Character/Character.lua",
         "Modules/Navigation/QuestTracker.lua",
         "Modules/Gear/Gear.lua",
+        "Modules/Character/TalentLoadoutPill.lua",
         "Modules/Character/Talents.lua",
         "Modules/Combat/Rotation.lua",
         "Modules/Progression/Delves.lua",
@@ -596,9 +623,10 @@ def main():
     test_tab("guide (missing timeline)", 'ToonAge.modules.QuestTracker._forcedChoice = { mode="missing", header="Missing" }; ToonAge.modules.QuestTracker._expansionPinned = false; ToonAge.modules.QuestTracker._showMissedForGuide = nil', "QuestTracker")
     test_tab("gear (player)", 'ToonAge.modules.Gear.viewMode = "player"', "Gear")
     test_tab("gear (target)", 'ToonAge.modules.Gear.viewMode = "target"', "Gear")
-    test_tab("talents (with string)", 'ToonAge.modules.Talents.viewBuildType = "solo"', "Talents")
-    test_tab("talents (no string)", 'ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
-    test_tab("rotation", "", "Rotation")
+    test_tab("talents (with string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "solo"', "Talents")
+    test_tab("talents (no string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
+    test_tab("talents (sandbox)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "spec"', "Talents")
+    test_tab("rotation", 'ToonAge.modules.Talents.viewMode = "builds"', "Rotation")
     test_tab("delves (bountiful)", 'GetAverageItemLevel = function() return 296, 296 end', "Delves")
     test_tab("delves (low tier)", 'GetAverageItemLevel = function() return 245, 245 end', "Delves")
     test_tab("weekly (+ WorldQuests sidebar)", "", "Weekly")

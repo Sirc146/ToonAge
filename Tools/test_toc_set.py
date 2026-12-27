@@ -102,6 +102,7 @@ FOREVER_MODULES = [
     "Modules/Forever/SpellPlaybook.lua",
     "Modules/Forever/TalentIntel.lua",
     "Modules/Forever/Talents.lua",
+    "Modules/Character/TalentLoadoutPill.lua",
     "Modules/Forever/Legacy.lua",
     "Modules/Forever/Rotation.lua",
     "Modules/Forever/Pets.lua",

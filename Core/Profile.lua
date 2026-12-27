@@ -347,6 +347,7 @@ local PROFILES = {
             -- each. Guards the classic talent globals heavily and says so
             -- plainly when the client will not answer them.
             ForeverTalents   = true,
+            TalentLoadoutPill = true,
             ForeverLegacy    = true,
             -- Spellbook: what the character actually knows, grouped by skill
             -- line. Not a rotation — Vanilla exposes none — a readout of known

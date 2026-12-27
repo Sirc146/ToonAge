@@ -183,6 +183,7 @@ Modules\Combat\SpecAdaptive.lua
 
 # ── Modules: Character ─────────────────────────────────────────────────
 Modules\Character\Character.lua
+Modules\Character\TalentLoadoutPill.lua
 Modules\Character\Talents.lua
 Modules\Character\TalentsPvP.lua
 Modules\Character\ProfessionSkills.lua
