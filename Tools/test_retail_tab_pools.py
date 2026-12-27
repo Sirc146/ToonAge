@@ -161,19 +161,24 @@ C_Traits = {
         if id == 202 then return { name = "Delves", treeIDs = { 1 } } end
         return { name = "Active", treeIDs = { 1 } }
     end,
-    GetTreeNodes = function() return { 11, 12, 13, 14 } end,
+    GetTreeNodes = function() return { 11, 12, 13, 14, 15, 16 } end,
     GetNodeInfo = function(_, nid)
         local map = {
-            [11] = { posX = 1000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 111 }, activeEntry = { entryID = 111 } },
+            [11] = { posX = 1000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 111 }, activeEntry = { entryID = 111 }, visibleEdges = { { targetNode = 12 } } },
             [12] = { posX = 1000, posY = 2000, activeRank = 0, maxRanks = 2, entryIDs = { 112 } },
             [13] = { posX = 5000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 113, 114 }, activeEntry = { entryID = 113 } },
-            [14] = { posX = 3000, posY = 1500, activeRank = 1, maxRanks = 1, subTreeID = 77, entryIDs = { 115 }, activeEntry = { entryID = 115 } },
+            [14] = { posX = 3000, posY = 1500, activeRank = 1, maxRanks = 1, subTreeID = 77, entryIDs = { 115 }, activeEntry = { entryID = 115 }, visibleEdges = { { targetNode = 15 } } },
+            [15] = { posX = 3000, posY = 2500, activeRank = 1, maxRanks = 1, subTreeID = 77, entryIDs = { 116 }, activeEntry = { entryID = 116 } },
+            [16] = { posX = 3500, posY = 1500, activeRank = 0, maxRanks = 1, subTreeID = 78, entryIDs = { 117 } },
         }
         return map[nid]
     end,
     GetEntryInfo = function(_, eid) return { definitionID = eid * 10 } end,
     GetDefinitionInfo = function(did) return { spellID = did } end,
-    GetSubTreeInfo = function() return { name = "Sentinel" } end,
+    GetSubTreeInfo = function(_, id)
+        if id == 78 then return { name = "Pack Leader" } end
+        return { name = "Sentinel" }
+    end,
 }
 C_Spell = {
     GetSpellInfo = function(sid) return { name = "Spell " .. tostring(sid), iconID = 12345 } end,
@@ -313,6 +318,13 @@ local function Widget(kind, name, template)
         fs._parent = self
         self._regions[#self._regions + 1] = fs
         return fs
+    end
+    function f:CreateLine()
+        createdTex = createdTex + 1
+        local ln = Widget("Line")
+        ln._parent = self
+        self._regions[#self._regions + 1] = ln
+        return ln
     end
     function f:SetScrollChild(ch) self._scrollChild = ch end
     function f:GetScrollChild() return self._scrollChild end
@@ -625,7 +637,8 @@ def main():
     test_tab("gear (target)", 'ToonAge.modules.Gear.viewMode = "target"', "Gear")
     test_tab("talents (with string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "solo"', "Talents")
     test_tab("talents (no string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
-    test_tab("talents (sandbox)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "spec"', "Talents")
+    test_tab("talents (sandbox spec)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "spec"', "Talents")
+    test_tab("talents (sandbox hero)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "hero"', "Talents")
     test_tab("rotation", 'ToonAge.modules.Talents.viewMode = "builds"', "Rotation")
     test_tab("delves (bountiful)", 'GetAverageItemLevel = function() return 296, 296 end', "Delves")
     test_tab("delves (low tier)", 'GetAverageItemLevel = function() return 245, 245 end', "Delves")

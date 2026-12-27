@@ -323,6 +323,7 @@ function M.ReadLiveTrees(configID)
             spec  = { nodes = {}, cols = 1, rows = 1 },
             hero  = { nodes = {}, cols = 1, rows = 1 },
         },
+        heroSubTrees = {},
         heroName = "Hero Tree",
         nodesByID = {},
         activeSpent = { class = 0, spec = 0, hero = 0, total = 0 },
@@ -344,8 +345,7 @@ function M.ReadLiveTrees(configID)
     if type(cfg) ~= "table" or type(cfg.treeIDs) ~= "table" then return empty end
 
     local mainNodes, heroNodes, nodesByID = {}, {}, {}
-    local heroName = "Hero Tree"
-    local seenHeroSub = nil
+    local heroBySubTree, heroSubNames = {}, {}
 
     for _, rawTreeID in ipairs(cfg.treeIDs) do
         local treeID = PlainNum(rawTreeID)
@@ -400,12 +400,27 @@ function M.ReadLiveTrees(configID)
                             local activeEntry = entries[activeIdx] or entries[1]
                             local subTreeID = PlainNum(info.subTreeID)
                             local isHero = (subTreeID ~= nil and subTreeID > 0)
-                            if isHero and not seenHeroSub then
-                                seenHeroSub = subTreeID
+                            if isHero and not heroSubNames[subTreeID] then
+                                local resolvedName = nil
                                 if type(C_Traits.GetSubTreeInfo) == "function" then
                                     local si = Try(C_Traits.GetSubTreeInfo, cfgID, subTreeID)
                                     local sn = type(si) == "table" and PlainStr(si.name)
-                                    if sn and sn ~= "" then heroName = sn end
+                                    if sn and sn ~= "" then resolvedName = sn end
+                                end
+                                heroSubNames[subTreeID] = resolvedName or ("Hero " .. tostring(subTreeID))
+                            end
+                            local edges = {}
+                            if type(info.visibleEdges) == "table" then
+                                for _, rawEdge in ipairs(info.visibleEdges) do
+                                    local targetID = nil
+                                    if type(rawEdge) == "table" then
+                                        targetID = PlainNum(rawEdge.targetNode)
+                                    else
+                                        targetID = PlainNum(rawEdge)
+                                    end
+                                    if targetID then
+                                        edges[#edges + 1] = targetID
+                                    end
                                 end
                             end
                             local node = {
@@ -419,6 +434,7 @@ function M.ReadLiveTrees(configID)
                                 maxRanks        = PlainNum(info.maxRanks) or 1,
                                 activeChoiceIdx = activeIdx,
                                 entries         = entries,
+                                edges           = edges,
                                 name            = activeEntry.name,
                                 spellID         = activeEntry.spellID,
                                 icon            = activeEntry.icon,
@@ -427,6 +443,8 @@ function M.ReadLiveTrees(configID)
                             nodesByID[nodeID] = node
                             if isHero then
                                 heroNodes[#heroNodes + 1] = node
+                                if not heroBySubTree[subTreeID] then heroBySubTree[subTreeID] = {} end
+                                heroBySubTree[subTreeID][#heroBySubTree[subTreeID] + 1] = node
                             else
                                 mainNodes[#mainNodes + 1] = node
                             end
@@ -448,18 +466,66 @@ function M.ReadLiveTrees(configID)
     for _, n in ipairs(heroNodes) do spent.hero = spent.hero + n.activeRank end
     spent.total = spent.class + spent.spec + spent.hero
 
+    local heroSubTrees = {}
+    for subID, list in pairs(heroBySubTree) do
+        local copy = {}
+        local subSpent = 0
+        for i, n in ipairs(list) do
+            copy[i] = n
+            subSpent = subSpent + (n.activeRank or 0)
+        end
+        heroSubTrees[#heroSubTrees + 1] = {
+            subTreeID   = subID,
+            name        = heroSubNames[subID] or ("Hero " .. tostring(subID)),
+            grid        = NormalizeGrid(copy),
+            activeSpent = subSpent,
+        }
+    end
+    table.sort(heroSubTrees, function(a, b)
+        local aAct = (a.activeSpent or 0) > 0
+        local bAct = (b.activeSpent or 0) > 0
+        if aAct ~= bAct then return aAct end
+        return (a.name or "") < (b.name or "")
+    end)
+
+    -- Compute combined hero grid on a shallow copy so NormalizeGrid doesn't
+    -- clobber the per-subtree col/row coordinates stored in heroSubTrees.
+    local heroAllCopy = {}
+    for i, n in ipairs(heroNodes) do
+        heroAllCopy[i] = n
+    end
+    local heroGrid = (#heroSubTrees == 1) and heroSubTrees[1].grid or {
+        nodes = heroAllCopy,
+        cols  = (heroSubTrees[1] and heroSubTrees[1].grid.cols) or 1,
+        rows  = (heroSubTrees[1] and heroSubTrees[1].grid.rows) or 1,
+    }
+    local heroName = (heroSubTrees[1] and heroSubTrees[1].name) or "Hero Tree"
+
     return {
-        configID    = cfgID,
-        trees       = {
+        configID     = cfgID,
+        trees        = {
             class = NormalizeGrid(classNodes),
             spec  = NormalizeGrid(specNodes),
-            hero  = NormalizeGrid(heroNodes),
+            hero  = heroGrid,
         },
-        heroName    = heroName,
-        nodesByID   = nodesByID,
-        activeSpent = spent,
-        available   = (#classNodes + #specNodes + #heroNodes) > 0,
+        heroSubTrees = heroSubTrees,
+        heroName     = heroName,
+        nodesByID    = nodesByID,
+        activeSpent  = spent,
+        available    = (#classNodes + #specNodes + #heroNodes) > 0,
     }
+end
+
+function M.SandboxHeroSpent(sandbox, heroSubTree)
+    local total = 0
+    if type(sandbox) ~= "table" or type(heroSubTree) ~= "table" or not heroSubTree.grid then
+        return 0
+    end
+    local ranks = sandbox.ranks or {}
+    for _, node in ipairs(heroSubTree.grid.nodes or {}) do
+        total = total + (tonumber(ranks[node.nodeID]) or 0)
+    end
+    return total
 end
 
 -- ── Non-Destructive Sandbox State & Persistence ──────────────────────────────

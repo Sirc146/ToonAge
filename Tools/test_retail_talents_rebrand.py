@@ -97,20 +97,27 @@ C_Traits = {
         if id == 203 then return { name = "M+", treeIDs = { 1 } } end
         return { name = "Active", treeIDs = { 1 } }
     end,
-    GetTreeNodes = function() return { 1, 2, 3, 4, 5 } end,
+    GetTreeNodes = function() return { 1, 2, 3, 4, 5, 6, 7, 8 } end,
     GetNodeInfo = function(_, nid)
         local map = {
-            [1] = { posX = 1000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 11 }, activeEntry = { entryID = 11 } },
+            [1] = { posX = 1000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 11 }, activeEntry = { entryID = 11 }, visibleEdges = { { targetNode = 2 } } },
             [2] = { posX = 1400, posY = 2000, activeRank = 1, maxRanks = 2, entryIDs = { 12 }, activeEntry = { entryID = 12 } },
-            [3] = { posX = 6000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 13, 14 }, activeEntry = { entryID = 13 } },
+            [3] = { posX = 6000, posY = 1000, activeRank = 1, maxRanks = 1, entryIDs = { 13, 14 }, activeEntry = { entryID = 13 }, visibleEdges = { { targetNode = 4 } } },
             [4] = { posX = 6400, posY = 2000, activeRank = 0, maxRanks = 2, entryIDs = { 15 } },
-            [5] = { posX = 3500, posY = 1500, activeRank = 1, maxRanks = 1, subTreeID = 77, entryIDs = { 16 }, activeEntry = { entryID = 16 } },
+            [5] = { posX = 3000, posY = 1000, activeRank = 1, maxRanks = 1, subTreeID = 78, entryIDs = { 16 }, activeEntry = { entryID = 16 }, visibleEdges = { { targetNode = 6 } } },
+            [6] = { posX = 3000, posY = 2000, activeRank = 1, maxRanks = 1, subTreeID = 78, entryIDs = { 17 }, activeEntry = { entryID = 17 } },
+            [7] = { posX = 3500, posY = 1000, activeRank = 0, maxRanks = 1, subTreeID = 77, entryIDs = { 18 }, visibleEdges = { { targetNode = 8 } } },
+            [8] = { posX = 3500, posY = 2000, activeRank = 0, maxRanks = 1, subTreeID = 77, entryIDs = { 19 } },
         }
         return map[nid]
     end,
     GetEntryInfo = function(_, eid) return { definitionID = eid * 10 } end,
     GetDefinitionInfo = function(did) return { spellID = did } end,
-    GetSubTreeInfo = function() return { name = "Pack Leader" } end,
+    GetSubTreeInfo = function(_, id)
+        if id == 77 then return { name = "Sentinel" } end
+        if id == 78 then return { name = "Pack Leader" } end
+        return { name = "Hero" }
+    end,
 }
 C_Spell = {
     GetSpellInfo = function(sid) return { name = "TalentSpell_" .. tostring(sid), iconID = 134400 } end,
@@ -183,6 +190,13 @@ local function Widget(kind, name)
         fs._parent = self
         self._regions[#self._regions + 1] = fs
         return fs
+    end
+    function f:CreateLine()
+        createdTex = createdTex + 1
+        local ln = Widget("Line")
+        ln._parent = self
+        self._regions[#self._regions + 1] = ln
+        return ln
     end
     return f
 end
@@ -352,6 +366,10 @@ def main():
         return {
             avail = td.available,
             heroName = td.heroName,
+            nHeroSubs = #(td.heroSubTrees or {}),
+            heroSub1 = td.heroSubTrees and td.heroSubTrees[1] and td.heroSubTrees[1].name,
+            heroSub2 = td.heroSubTrees and td.heroSubTrees[2] and td.heroSubTrees[2].name,
+            nEdges1 = td.nodesByID[1] and #(td.nodesByID[1].edges or {}) or 0,
             nClass = #td.trees.class.nodes,
             nSpec = #td.trees.spec.nodes,
             nHero = #td.trees.hero.nodes,
@@ -362,8 +380,9 @@ def main():
             emptyTotal = emptySpent.total,
         }
     """)
-    check("trees: ReadLiveTrees resolves Class/Spec/Hero (2, 2, 1)", (sb.avail, sb.nClass, sb.nSpec, sb.nHero), (True, 2, 2, 1))
-    check("trees: ReadLiveTrees reads Hero subtree name", sb.heroName, "Pack Leader")
+    check("trees: ReadLiveTrees resolves Class/Spec/Hero (2, 2, 4)", (sb.avail, sb.nClass, sb.nSpec, sb.nHero), (True, 2, 2, 4))
+    check("trees: ReadLiveTrees splits 2 Hero subtrees, active first", (sb.nHeroSubs, sb.heroSub1, sb.heroSub2), (2, "Pack Leader", "Sentinel"))
+    check("trees: ReadLiveTrees captures visibleEdges", sb.nEdges1, 1)
     check("sandbox: step & clamp within [0, maxRanks]", (sb.r2a, sb.r2b, sb.r1, sb.r4), (2, 2, 0, 1))
     check("sandbox: cycles choice node entry (1 -> 2)", sb.c3, 2)
     check("sandbox: diff reports +2 added, -1 removed, 1 choice changed", (sb.added, sb.removed, sb.changed), (2, 1, 1))
@@ -380,14 +399,18 @@ def main():
     """)
     check("trees: missing C_Traits degrades cleanly (available == false)", miss, False)
 
-    # 5. Rebranded UI invariants & zero-leak check in BOTH builds + sandbox views
-    for mode in ("builds", "sandbox"):
+    # 5. Rebranded UI invariants & zero-leak check in builds (Option A 2x2), sandbox (spec), and sandbox (hero side-by-side)
+    for label, mode, sbtree in (
+        ("builds", "builds", "spec"),
+        ("sandbox spec", "sandbox", "spec"),
+        ("sandbox hero", "sandbox", "hero"),
+    ):
         ui = lua.execute(f"""
             allTexts = {{}}
             local T = ToonAge:GetModule("Talents")
             T.viewMode = "{mode}"
             T.viewBuildType = "solo"
-            T.sandboxTree = "spec"
+            T.sandboxTree = "{sbtree}"
             local c = CreateFrame("Frame"); c:SetSize(660, 1); c._laPane = true
             local s = CreateFrame("Frame"); s:SetSize(202, 1); s._laPane = true
 
@@ -411,10 +434,10 @@ def main():
                 sawRawBase64=sawRawBase64, sawEndgameBox=sawEndgameBox,
             }}
         """)
-        check(f"UI ({mode}): pass 1 & 2 orphans == 0", (ui.oc1, ui.os1, ui.oc2, ui.os2), (0, 0, 0, 0))
-        check(f"UI ({mode}): pass 2 new (frames, fs, tex) == (0, 0, 0)", (ui.df, ui.dfs, ui.dtx), (0, 0, 0))
-        check(f"UI ({mode}): zero raw base64 strings rendered", ui.sawRawBase64, False)
-        check(f"UI ({mode}): zero max-level ENDGAME iLvl box", ui.sawEndgameBox, False)
+        check(f"UI ({label}): pass 1 & 2 orphans == 0", (ui.oc1, ui.os1, ui.oc2, ui.os2), (0, 0, 0, 0))
+        check(f"UI ({label}): pass 2 new (frames, fs, tex) == (0, 0, 0)", (ui.df, ui.dfs, ui.dtx), (0, 0, 0))
+        check(f"UI ({label}): zero raw base64 strings rendered", ui.sawRawBase64, False)
+        check(f"UI ({label}): zero max-level ENDGAME iLvl box", ui.sawEndgameBox, False)
 
     # 6. Pill UI renders and reuses pooled dropdown rows (0 new frames on re-open)
     pill = lua.execute(r"""

@@ -435,40 +435,8 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         return
     end
 
-    -- ── Builds & Loadouts View ───────────────────────────────────────────
+    -- ── Builds & Loadouts View (Option A — Adaptive 2×2 At-a-Glance Grid) ─
     y = self:RenderSavedLoadoutsStrip(content, activeSpecID, loadouts, padL, w, y, t, Track)
-
-    -- Content-type filter strip (PvP lives in its own top-level tab above)
-    local rawTypes = T.BuildTypes or {
-        { key = "mplus", label = "Mythic+" }, { key = "raid", label = "Raid" },
-        { key = "delves", label = "Delves" }, { key = "pvp", label = "PvP" },
-        { key = "solo", label = "Leveling" },
-    }
-    local types = {}
-    for _, bt in ipairs(rawTypes) do
-        if bt.key ~= "pvp" then types[#types + 1] = bt end
-    end
-    if #types == 0 then types = rawTypes end
-    local btnW = math.floor((w - (#types - 1) * 4) / #types)
-    local bx = padL
-    for _, bt in ipairs(types) do
-        local active = (self.viewBuildType == bt.key)
-        local btn = AcquireStyledButton(L, "retail_talents_type_btn", content, t)
-        btn:SetSize(btnW, 24)
-        btn:SetPoint("TOPLEFT", content, "TOPLEFT", bx, y)
-        SetBD(btn, active and t.ctaBg or t.well, active and t.accent or t.border)
-        btn._lbl:SetFont(t.font, 9, active and "OUTLINE" or "")
-        btn._lbl:SetText(bt.label)
-        SetTC(btn._lbl, active and t.gold or t.sub)
-        local capKey = bt.key
-        btn:SetScript("OnClick", function()
-            self.viewBuildType = capKey
-            RefreshTalentsTab()
-        end)
-        Track(btn)
-        bx = bx + btnW + 4
-    end
-    y = y - 32
 
     local dbSpec = T:GetBySpecID(specID)
     if not dbSpec then
@@ -477,217 +445,340 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         return
     end
 
-    local build = dbSpec.builds[self.viewBuildType] or dbSpec.builds.solo
-    if not build then
-        AddText("No build for this content type.", 10, t.dim)
+    local rawTypes = T.BuildTypes or {
+        { key = "mplus", label = "Mythic+" }, { key = "raid", label = "Raid" },
+        { key = "delves", label = "Delves" }, { key = "pvp", label = "PvP" },
+        { key = "solo", label = "Leveling" },
+    }
+    local entries = {}
+    local activeBuildForLeveling = nil
+    for _, bt in ipairs(rawTypes) do
+        if bt.key ~= "pvp" then
+            local baseBuild = dbSpec.builds and dbSpec.builds[bt.key]
+            local customStr = TA.charDB and TA.charDB.customBuilds
+                and TA.charDB.customBuilds[specID]
+                and TA.charDB.customBuilds[specID][bt.key]
+            local isCustom = (customStr and customStr ~= "") and true or false
+            if baseBuild or isCustom then
+                local merged = {
+                    name      = baseBuild and baseBuild.name or bt.label,
+                    desc      = baseBuild and baseBuild.desc or "",
+                    string    = isCustom and customStr or (baseBuild and baseBuild.string) or "",
+                    nodes     = baseBuild and baseBuild.nodes or nil,
+                    levelPath = baseBuild and baseBuild.levelPath or nil,
+                }
+                entries[#entries + 1] = { key = bt.key, label = bt.label, build = merged, isCustom = isCustom }
+                if bt.key == (self.viewBuildType or "solo") then
+                    activeBuildForLeveling = merged
+                elseif not activeBuildForLeveling then
+                    activeBuildForLeveling = merged
+                end
+            end
+        end
+    end
+
+    if #entries == 0 then
+        AddText("No builds configured for this specialization yet.", 10, t.dim)
         content:SetHeight(math.abs(y) + 20)
         return
     end
 
-    local customStr = TA.charDB and TA.charDB.customBuilds
-        and TA.charDB.customBuilds[specID]
-        and TA.charDB.customBuilds[specID][self.viewBuildType]
-    local isCustom = (customStr and customStr ~= "") and true or false
-    if isCustom then
-        build = {
-            name      = build.name,
-            desc      = build.desc,
-            string    = customStr,
-            nodes     = build.nodes,
-            levelPath = build.levelPath,
-        }
-    end
+    -- Grid header
+    local gHdr = (L and L.AcquireFontString)
+        and L:AcquireFontString(content, "OVERLAY")
+        or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    gHdr:SetFont(t.font, 8, "OUTLINE")
+    gHdr:SetText("CONTENT BUILDS")
+    SetTC(gHdr, t.gold)
+    gHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    Track(gHdr)
 
-    -- ── Match Score Card (when node list exists) ─────────────────────────
-    if build.nodes and #build.nodes > 0 then
-        local activeIDs = TAPI.GetActiveTalentIDs()
-        local activeSet, hitCount, totalNodes = {}, 0, #build.nodes
-        for _, id in ipairs(activeIDs) do activeSet[id] = true end
-        for _, id in ipairs(build.nodes) do
-            if activeSet[id] then hitCount = hitCount + 1 end
-        end
-        local pct = math.floor((hitCount / totalNodes) * 100)
-        local col = (pct >= 80) and t.ok or ((pct >= 50) and t.warn or t.danger)
+    local gHint = (L and L.AcquireFontString)
+        and L:AcquireFontString(content, "OVERLAY")
+        or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    gHint:SetFont(t.font, 8, "")
+    gHint:SetText("All builds at a glance")
+    SetTC(gHint, t.dim)
+    gHint:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
+    Track(gHint)
+    y = y - 14
 
-        local function BuildMatchCard()
-            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
-            f._hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            f._hdr:SetFont(t.font, 8, "OUTLINE")
-            f._hdr:SetText("BUILD MATCH")
-            f._hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -7)
-            f._pct = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            f._pct:SetFont(t.font, 19, "OUTLINE")
-            f._pct:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -16)
-            f._barBG = f:CreateTexture(nil, "ARTWORK")
-            f._barBG:SetPoint("LEFT", f, "LEFT", 82, 5)
-            f._barFG = f:CreateTexture(nil, "ARTWORK")
-            f._barFG:SetPoint("LEFT", f, "LEFT", 82, 5)
-            f._nodes = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            f._nodes:SetFont(t.font, 9, "")
-            f._nodes:SetPoint("LEFT", f, "LEFT", 82, -7)
-            return f
-        end
-        local mcard = (L and L.Acquire)
-            and L:Acquire("retail_talents_match_card", content, BuildMatchCard)
-            or BuildMatchCard()
-        mcard:SetSize(w, 46)
-        mcard:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-        SetBD(mcard, t.card, t.border)
-        SetTC(mcard._hdr, t.dim)
-        SetTC(mcard._pct, col)
-        mcard._pct:SetText(pct .. "%")
-        local barW = math.max(w - 94, 40)
-        mcard._barBG:SetSize(barW, 6)
-        SetCT(mcard._barBG, t.well)
-        mcard._barFG:SetSize(math.max(2, math.floor(barW * pct / 100)), 6)
-        SetCT(mcard._barFG, col)
-        mcard._nodes:SetText(hitCount .. " of " .. totalNodes .. " key talents active")
-        SetTC(mcard._nodes, t.sub)
-        Track(mcard)
-        y = y - 54
-    end
+    local activeIDs = TAPI.GetActiveTalentIDs() or {}
+    local activeSet = {}
+    for _, id in ipairs(activeIDs) do activeSet[id] = true end
 
-    -- ── Rebranded Build Card (ZERO raw base64 string clutter) ────────────
-    local hasString = (build.string and build.string ~= "") and true or false
-    local cardH = 92
-    local function BuildRecCard()
+    local cols = (#entries == 1) and 1 or 2
+    local gap = 8
+    local cardW = math.floor((w - (cols - 1) * gap) / cols)
+    local canSave = (specID == activeSpecID and C_ClassTalents and C_ClassTalents.GetActiveConfigID
+        and C_Traits and C_Traits.GenerateImportString) and true or false
+    local exportStr = canSave and C_Traits.GenerateImportString(C_ClassTalents.GetActiveConfigID() or 0) or nil
+    if exportStr == "" then exportStr = nil end
+
+    local function BuildGridCard()
         local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
         f._stripe = f:CreateTexture(nil, "OVERLAY")
         f._stripe:SetWidth(3)
         f._stripe:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
         f._stripe:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
 
-        f._cName = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        f._cName:SetFont(t.font, 12, "OUTLINE")
-        f._cName:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+        f._cLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._cLabel:SetFont(t.font, 11, "OUTLINE")
+        f._cLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -9)
+
+        f._heroPill = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        f._heroPill:SetHeight(16)
+        f._heroLbl = f._heroPill:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._heroLbl:SetFont(t.font, 8, "OUTLINE")
+        f._heroLbl:SetAllPoints(f._heroPill)
+        f._heroLbl:SetJustifyH("CENTER")
 
         f._badge = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f._badge:SetFont(t.font, 8, "OUTLINE")
-        f._badge:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -12)
+        f._badge:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -11)
 
         f._cDesc = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        f._cDesc:SetFont(t.font, 10, "")
-        f._cDesc:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -29)
+        f._cDesc:SetFont(t.font, 9, "")
+        f._cDesc:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -28)
         f._cDesc:SetJustifyH("LEFT")
         f._cDesc:SetWordWrap(true)
 
+        -- Inline match bar (shown when build.nodes is populated)
+        f._mWell = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        f._mWell:SetHeight(24)
+        f._mPct = f._mWell:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._mPct:SetFont(t.font, 11, "OUTLINE")
+        f._mPct:SetPoint("LEFT", f._mWell, "LEFT", 7, 0)
+        f._mBarBG = f._mWell:CreateTexture(nil, "ARTWORK")
+        f._mBarBG:SetPoint("LEFT", f._mWell, "LEFT", 42, 4)
+        f._mBarBG:SetHeight(5)
+        f._mBarFG = f._mWell:CreateTexture(nil, "ARTWORK")
+        f._mBarFG:SetPoint("LEFT", f._mWell, "LEFT", 42, 4)
+        f._mBarFG:SetHeight(5)
+        f._mNodes = f._mWell:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._mNodes:SetFont(t.font, 8, "")
+        f._mNodes:SetPoint("LEFT", f._mWell, "LEFT", 42, -5)
+
         local function MkBtn(bw)
             local b = CreateFrame("Button", nil, f, "BackdropTemplate")
-            b:SetSize(bw, 24)
+            b:SetSize(bw, 22)
             local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetFont(t.font, 9, "OUTLINE")
+            lbl:SetFont(t.font, 8, "OUTLINE")
             lbl:SetAllPoints(b)
             lbl:SetJustifyH("CENTER")
             b._lbl = lbl
             return b
         end
-        f._applyBtn = MkBtn(102)
-        f._cpBtn    = MkBtn(90)
-        f._impBtn   = MkBtn(108)
-        f._saveBtn  = MkBtn(100)
+        f._applyBtn  = MkBtn(54)
+        f._sbBtn     = MkBtn(60)
+        f._cpBtn     = MkBtn(46)
+        f._impBtn    = MkBtn(54)
+        f._saveBtn   = MkBtn(46)
         return f
     end
-    local card = (L and L.Acquire)
-        and L:Acquire("retail_talents_build_card", content, BuildRecCard)
-        or BuildRecCard()
-    card:SetSize(w, cardH)
-    card:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    SetBD(card, t.card, isCustom and t.ok or t.border)
-    SetCT(card._stripe, isCustom and t.ok or t.accent)
 
-    card._cName:SetText(build.name or "Recommended Build")
-    SetTC(card._cName, t.text)
-    card._badge:SetText(isCustom and "YOUR SAVED" or (hasString and "REFERENCE" or "NO STRING"))
-    SetTC(card._badge, isCustom and t.ok or (hasString and t.gold or t.dim))
-    card._cDesc:SetText((build.desc and build.desc ~= "") and build.desc or "Save your current loadout or import a build string to switch with one click.")
-    card._cDesc:SetWidth(w - 24)
-    SetTC(card._cDesc, t.sub)
-
-    local applyBtn, cpBtn, impBtn, saveBtn = card._applyBtn, card._cpBtn, card._impBtn, card._saveBtn
-    applyBtn:ClearAllPoints()
-    cpBtn:ClearAllPoints()
-    impBtn:ClearAllPoints()
-    saveBtn:ClearAllPoints()
-
-    if hasString then
-        applyBtn:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 12, 9)
-        SetBD(applyBtn, t.ctaBg, t.ctaBorder)
-        applyBtn._lbl:SetText("Apply Loadout")
-        SetTC(applyBtn._lbl, t.text)
-        applyBtn:SetScript("OnClick", function()
-            if PM and PM.ApplyImportString then
-                local ok, err = PM.ApplyImportString(build.string, "ToonAge " .. (self.viewBuildType or "Build"))
-                TA:Raw(TA.LOG.OUTPUT, ok
-                    and ("|cFFFFD100[ToonAge]|r Applied talent build: " .. (build.name or "Build"))
-                    or  ("|cFFFFD100[ToonAge]|r " .. tostring(err)))
-                if ok then RefreshTalentsTab() end
+    for idx = 1, #entries, cols do
+        local rowHasMatch = false
+        for c = 0, cols - 1 do
+            local e = entries[idx + c]
+            if e and e.build.nodes and #e.build.nodes > 0 then
+                rowHasMatch = true
             end
-        end)
-        applyBtn:Show()
-
-        cpBtn:SetPoint("LEFT", applyBtn, "RIGHT", 6, 0)
-        SetBD(cpBtn, t.well, t.border)
-        cpBtn._lbl:SetText("Copy String")
-        SetTC(cpBtn._lbl, t.sub)
-        cpBtn:SetScript("OnClick", function()
-            if InCombatLockdown() then
-                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Cannot copy talent string during combat.")
-                return
-            end
-            self:OpenSafeCopyFrame(build.name, build.string)
-        end)
-        cpBtn:Show()
-
-        impBtn:SetPoint("LEFT", cpBtn, "RIGHT", 6, 0)
-        SetBD(impBtn, t.well, t.border)
-        impBtn._lbl:SetText("Import / Replace")
-        SetTC(impBtn._lbl, t.plan)
-        impBtn:SetScript("OnClick", function() self:OpenImportFrame() end)
-        impBtn:Show()
-    else
-        applyBtn:Hide()
-        cpBtn:Hide()
-        impBtn:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 12, 9)
-        SetBD(impBtn, t.ctaBg, t.plan)
-        impBtn._lbl:SetText("Import Build")
-        SetTC(impBtn._lbl, t.text)
-        impBtn:SetScript("OnClick", function() self:OpenImportFrame() end)
-        impBtn:Show()
-    end
-
-    -- Save Current as this content build (active spec only)
-    if specID == activeSpecID and C_ClassTalents and C_ClassTalents.GetActiveConfigID
-        and C_Traits and C_Traits.GenerateImportString then
-        local exportStr = C_Traits.GenerateImportString(C_ClassTalents.GetActiveConfigID() or 0)
-        if exportStr and exportStr ~= "" then
-            saveBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -12, 9)
-            SetBD(saveBtn, t.well, t.ok)
-            saveBtn._lbl:SetText("Save Current")
-            SetTC(saveBtn._lbl, t.ok)
-            local capExport, capView, capSpec = exportStr, self.viewBuildType or "solo", specID
-            saveBtn:SetScript("OnClick", function()
-                TA.charDB.customBuilds = TA.charDB.customBuilds or {}
-                TA.charDB.customBuilds[capSpec] = TA.charDB.customBuilds[capSpec] or {}
-                TA.charDB.customBuilds[capSpec][capView] = capExport
-                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Saved current loadout as " .. capView:upper() .. " build.")
-                RefreshTalentsTab()
-            end)
-            saveBtn:Show()
-        else
-            saveBtn:Hide()
         end
-    else
-        saveBtn:Hide()
-    end
+        local rowH = rowHasMatch and 126 or 98
 
-    Track(card)
-    y = y - cardH - 10
+        for c = 0, cols - 1 do
+            local e = entries[idx + c]
+            if e then
+                local b = e.build
+                local hasString = (b.string and b.string ~= "") and true or false
+                local card = (L and L.Acquire)
+                    and L:Acquire("retail_talents_grid_card", content, BuildGridCard)
+                    or BuildGridCard()
+                card:SetSize(cardW, rowH)
+                card:SetPoint("TOPLEFT", content, "TOPLEFT", padL + c * (cardW + gap), y)
+                SetBD(card, t.card, e.isCustom and t.ok or t.border)
+                SetCT(card._stripe, e.isCustom and t.ok or (hasString and t.accent or t.dim))
+
+                card._cLabel:SetText(e.label)
+                SetTC(card._cLabel, t.text)
+
+                -- Hero/archetype pill next to content label when distinct
+                local pillText = b.name
+                if pillText and pillText ~= "" and pillText:lower() ~= e.label:lower() then
+                    local short = U.Truncate(pillText, 14)
+                    local pw = math.max(54, math.min(92, (#short * 6) + 12))
+                    card._heroPill:ClearAllPoints()
+                    card._heroPill:SetSize(pw, 16)
+                    card._heroPill:SetPoint("LEFT", card._cLabel, "RIGHT", 6, 0)
+                    SetBD(card._heroPill, t.well, t.plan, 1)
+                    card._heroLbl:SetText(short)
+                    SetTC(card._heroLbl, t.plan)
+                    card._heroPill:Show()
+                else
+                    card._heroPill:Hide()
+                end
+
+                card._badge:SetText(e.isCustom and "YOUR SAVED" or (hasString and "REFERENCE" or "NO STRING"))
+                SetTC(card._badge, e.isCustom and t.ok or (hasString and t.gold or t.dim))
+
+                local descTxt = (b.desc and b.desc ~= "") and b.desc
+                    or "Save your active loadout or import a build string to switch in one click."
+                card._cDesc:SetText(descTxt)
+                card._cDesc:SetWidth(cardW - 22)
+                SetTC(card._cDesc, t.sub)
+
+                -- Inline build match bar
+                if b.nodes and #b.nodes > 0 then
+                    local hitCount, totalNodes = 0, #b.nodes
+                    for _, id in ipairs(b.nodes) do
+                        if activeSet[id] then hitCount = hitCount + 1 end
+                    end
+                    local pct = math.floor((hitCount / totalNodes) * 100)
+                    local mc = (pct >= 80) and t.ok or ((pct >= 50) and t.warn or t.danger)
+                    card._mWell:ClearAllPoints()
+                    card._mWell:SetSize(cardW - 22, 24)
+                    card._mWell:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 11, 36)
+                    SetBD(card._mWell, t.well, t.border, 1)
+                    card._mPct:SetText(pct .. "%")
+                    SetTC(card._mPct, mc)
+                    local barW = math.max(cardW - 76, 36)
+                    card._mBarBG:SetWidth(barW)
+                    SetCT(card._mBarBG, t.card)
+                    card._mBarFG:SetWidth(math.max(2, math.floor(barW * pct / 100)))
+                    SetCT(card._mBarFG, mc)
+                    card._mNodes:SetText(hitCount .. " of " .. totalNodes .. " key talents match")
+                    SetTC(card._mNodes, t.dim)
+                    card._mWell:Show()
+                else
+                    card._mWell:Hide()
+                end
+
+                -- Action buttons
+                local applyBtn, sbBtn, cpBtn, impBtn, saveBtn =
+                    card._applyBtn, card._sbBtn, card._cpBtn, card._impBtn, card._saveBtn
+                applyBtn:ClearAllPoints(); sbBtn:ClearAllPoints()
+                cpBtn:ClearAllPoints(); impBtn:ClearAllPoints(); saveBtn:ClearAllPoints()
+
+                local capKey, capBuild = e.key, b
+                if hasString then
+                    applyBtn:SetSize(52, 22)
+                    applyBtn:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 11, 8)
+                    SetBD(applyBtn, t.ctaBg, t.ctaBorder)
+                    applyBtn._lbl:SetText("Apply")
+                    SetTC(applyBtn._lbl, t.text)
+                    applyBtn:SetScript("OnClick", function()
+                        if PM and PM.ApplyImportString then
+                            local ok, err = PM.ApplyImportString(capBuild.string, "ToonAge " .. capKey)
+                            TA:Raw(TA.LOG.OUTPUT, ok
+                                and ("|cFFFFD100[ToonAge]|r Applied build: " .. (capBuild.name or capKey))
+                                or  ("|cFFFFD100[ToonAge]|r " .. tostring(err)))
+                            if ok then RefreshTalentsTab() end
+                        end
+                    end)
+                    applyBtn:Show()
+
+                    sbBtn:SetSize(58, 22)
+                    sbBtn:SetPoint("LEFT", applyBtn, "RIGHT", 4, 0)
+                    SetBD(sbBtn, t.well, t.plan)
+                    sbBtn._lbl:SetText("Sandbox")
+                    SetTC(sbBtn._lbl, t.plan)
+                    sbBtn:SetScript("OnClick", function()
+                        self.viewBuildType = capKey
+                        self.viewMode = "sandbox"
+                        RefreshTalentsTab()
+                    end)
+                    sbBtn:Show()
+
+                    cpBtn:SetSize(44, 22)
+                    cpBtn:SetPoint("LEFT", sbBtn, "RIGHT", 4, 0)
+                    SetBD(cpBtn, t.well, t.border)
+                    cpBtn._lbl:SetText("Copy")
+                    SetTC(cpBtn._lbl, t.sub)
+                    cpBtn:SetScript("OnClick", function()
+                        if InCombatLockdown() then
+                            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Cannot copy talent string during combat.")
+                            return
+                        end
+                        self:OpenSafeCopyFrame(capBuild.name, capBuild.string)
+                    end)
+                    cpBtn:Show()
+
+                    impBtn:SetSize(50, 22)
+                    impBtn:SetPoint("LEFT", cpBtn, "RIGHT", 4, 0)
+                    SetBD(impBtn, t.well, t.border)
+                    impBtn._lbl:SetText("Import")
+                    SetTC(impBtn._lbl, t.sub)
+                    impBtn:SetScript("OnClick", function()
+                        self.viewBuildType = capKey
+                        self:OpenImportFrame()
+                    end)
+                    impBtn:Show()
+
+                    if exportStr then
+                        saveBtn:SetSize(44, 22)
+                        saveBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -11, 8)
+                        SetBD(saveBtn, t.well, t.ok)
+                        saveBtn._lbl:SetText("Save")
+                        SetTC(saveBtn._lbl, t.ok)
+                        saveBtn:SetScript("OnClick", function()
+                            TA.charDB.customBuilds = TA.charDB.customBuilds or {}
+                            TA.charDB.customBuilds[specID] = TA.charDB.customBuilds[specID] or {}
+                            TA.charDB.customBuilds[specID][capKey] = exportStr
+                            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Saved current loadout as " .. capKey:upper() .. " build.")
+                            RefreshTalentsTab()
+                        end)
+                        saveBtn:Show()
+                    else
+                        saveBtn:Hide()
+                    end
+                else
+                    applyBtn:Hide()
+                    sbBtn:Hide()
+                    cpBtn:Hide()
+
+                    impBtn:SetSize(88, 22)
+                    impBtn:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 11, 8)
+                    SetBD(impBtn, t.ctaBg, t.plan)
+                    impBtn._lbl:SetText("Import Build")
+                    SetTC(impBtn._lbl, t.text)
+                    impBtn:SetScript("OnClick", function()
+                        self.viewBuildType = capKey
+                        self:OpenImportFrame()
+                    end)
+                    impBtn:Show()
+
+                    if exportStr then
+                        saveBtn:SetSize(86, 22)
+                        saveBtn:SetPoint("LEFT", impBtn, "RIGHT", 6, 0)
+                        SetBD(saveBtn, t.well, t.ok)
+                        saveBtn._lbl:SetText("Save Current")
+                        SetTC(saveBtn._lbl, t.ok)
+                        saveBtn:SetScript("OnClick", function()
+                            TA.charDB.customBuilds = TA.charDB.customBuilds or {}
+                            TA.charDB.customBuilds[specID] = TA.charDB.customBuilds[specID] or {}
+                            TA.charDB.customBuilds[specID][capKey] = exportStr
+                            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Saved current loadout as " .. capKey:upper() .. " build.")
+                            RefreshTalentsTab()
+                        end)
+                        saveBtn:Show()
+                    else
+                        saveBtn:Hide()
+                    end
+                end
+
+                Track(card)
+            end
+        end
+        y = y - rowH - gap
+    end
 
     -- ── Leveling Milestone Card (ONLY when below max level — no ENDGAME iLvl box) ─
+    local build = activeBuildForLeveling
     local playerLevel = UnitLevel("player") or 1
     local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion())
         or (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 90
-    if playerLevel < maxLevel then
+    if playerLevel < maxLevel and build then
         local hasLevelPath = build.levelPath and next(build.levelPath)
         local mh = hasLevelPath and 108 or 72
         local function BuildMilestoneCard()
@@ -768,13 +859,12 @@ function Talents:RenderSavedLoadoutsStrip(content, activeSpecID, loadouts, padL,
     Track(hdr)
     y = y - 14
 
-    local maxPerRow = math.min(#loadouts, 4)
-    local chipW = math.floor((w - (maxPerRow - 1) * 4) / maxPerRow)
-    local cx, col = padL, 0
+    local gap = 6
+    local chipW = math.min(150, math.max(96, math.floor((w - 3 * gap) / 4)))
+    local cx = padL
     for _, lo in ipairs(loadouts) do
-        if col >= maxPerRow then
+        if cx + chipW > padL + w then
             cx = padL
-            col = 0
             y = y - 28
         end
         local btn = AcquireStyledButton(L, "retail_talents_loadout_chip", content, t)
@@ -784,10 +874,10 @@ function Talents:RenderSavedLoadoutsStrip(content, activeSpecID, loadouts, padL,
         if lo.isActive then
             SetCT(btn._accent, t.ok)
             btn._accent:Show()
-            btn._lbl:SetText(U.Truncate(lo.name, 16) .. " *")
+            btn._lbl:SetText(U.Truncate(lo.name, 15) .. " *")
             SetTC(btn._lbl, t.ok)
         else
-            btn._lbl:SetText(U.Truncate(lo.name, 18))
+            btn._lbl:SetText(U.Truncate(lo.name, 17))
             SetTC(btn._lbl, t.text)
         end
         btn._lbl:SetFont(t.font, 9, lo.isActive and "OUTLINE" or "")
@@ -806,8 +896,7 @@ function Talents:RenderSavedLoadoutsStrip(content, activeSpecID, loadouts, padL,
             end
         end)
         Track(btn)
-        cx = cx + chipW + 4
-        col = col + 1
+        cx = cx + chipW + gap
     end
     return y - 34
 end
@@ -841,11 +930,14 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
     local spent = PM.SandboxSpent(self._sandbox, treeData)
     local diff = PM.SandboxDiff(self._sandbox, treeData)
 
+    local heroSubs = treeData.heroSubTrees or {}
+    local heroTabLabel = (#heroSubs >= 2) and "Hero Trees" or (treeData.heroName or "Hero")
+
     -- ── Tree tabs: Class | Spec | Hero ───────────────────────────────────
     local treeDefs = {
         { key = "class", label = "Class",                 s = spent.class, l = treeData.activeSpent.class },
         { key = "spec",  label = GetSpecNameByID(specID), s = spent.spec,  l = treeData.activeSpent.spec  },
-        { key = "hero",  label = treeData.heroName or "Hero", s = spent.hero, l = treeData.activeSpent.hero },
+        { key = "hero",  label = heroTabLabel,            s = spent.hero,  l = treeData.activeSpent.hero  },
     }
     local tw = math.floor((w - 8) / #treeDefs)
     local tx = padL
@@ -902,49 +994,117 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
         Track(b)
         ax = ax + act.bw + 5
     end
+    y = y - 28
 
-    local diffTxt = string.format("Draft: %s  ·  +%d / -%d vs active  (left +1 · right -1)",
-        self._sandbox.name or "Draft", diff.totalAdded, diff.totalRemoved)
-    local df = (L and L.AcquireFontString)
-        and L:AcquireFontString(content, "OVERLAY")
-        or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    df:SetFont(t.font, 8, "")
-    df:SetText(diffTxt)
-    SetTC(df, (diff.totalAdded > 0 or diff.totalRemoved > 0) and t.plan or t.dim)
-    df:SetPoint("LEFT", content, "TOPLEFT", ax + 6, y - 11)
-    Track(df)
-    y = y - 30
-
-    -- ── Interactive Node Grid Well ───────────────────────────────────────
-    local grid = treeData.trees[self.sandboxTree] or treeData.trees.spec
-    local cols = math.max(grid.cols or 1, 1)
-    local rows = math.max(grid.rows or 1, 1)
-    local padGrid = 12
-    local cellW = math.min(46, math.max(30, math.floor((w - padGrid * 2) / cols)))
-    local cellH = 38
-    local nodeSz = math.min(28, cellW - 6)
-    local wellH = rows * cellH + padGrid * 2
-    if #grid.nodes == 0 then
-        wellH = 60
+    -- ── Dedicated Full-Width Diff Status Strip ───────────────────────────
+    local function BuildDiffBar()
+        local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        f._left = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._left:SetFont(t.font, 8, "")
+        f._left:SetPoint("LEFT", f, "LEFT", 10, 0)
+        f._right = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f._right:SetFont(t.font, 8, "OUTLINE")
+        f._right:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+        return f
     end
+    local dbar = (L and L.Acquire)
+        and L:Acquire("retail_talents_sb_diff_bar", content, BuildDiffBar)
+        or BuildDiffBar()
+    dbar:SetSize(w, 22)
+    dbar:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    SetBD(dbar, t.card, t.border, 1)
+    dbar._left:SetText("Draft: " .. (self._sandbox.name or "Draft") .. "  ·  Left-click +1  ·  Right-click -1  ·  Shift-click <> choice")
+    SetTC(dbar._left, t.sub)
+    dbar._right:SetText(string.format("+%d added  ·  -%d removed vs active", diff.totalAdded, diff.totalRemoved))
+    SetTC(dbar._right, (diff.totalAdded > 0 or diff.totalRemoved > 0) and t.plan or t.dim)
+    Track(dbar)
+    y = y - 28
 
-    local function BuildWell()
-        return CreateFrame("Frame", nil, content, "BackdropTemplate")
-    end
-    local well = (L and L.Acquire) and L:Acquire("retail_talents_sb_well", content, BuildWell) or BuildWell()
-    well:SetSize(w, wellH)
-    well:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    SetBD(well, t.well, t.border)
-    Track(well)
+    -- ── Shared Pooled Grid + Edge Line + <> Choice Badge Drawer ──────────
+    local function DrawTreeIntoContainer(container, grid, padGrid, cellW, cellH, nodeSz, offX, yOff)
+        local nodes = grid and grid.nodes or {}
+        if #nodes == 0 then return end
 
-    if #grid.nodes == 0 then
-        AddText("No nodes found in this tree yet.", 9, t.dim)
-    else
-        local usedW = cols * cellW
-        local offX = math.max(padGrid, math.floor((w - usedW) * 0.5))
-        for _, node in ipairs(grid.nodes) do
+        local posByID = {}
+        for _, node in ipairs(nodes) do
+            local gx = offX + (node.col - 1) * cellW + math.floor((cellW - nodeSz) * 0.5)
+            local gy = -(padGrid + yOff + (node.row - 1) * cellH + math.floor((cellH - nodeSz) * 0.5))
+            posByID[node.nodeID] = {
+                node = node,
+                gx   = gx,
+                gy   = gy,
+                cx   = gx + nodeSz * 0.5,
+                cy   = gy - nodeSz * 0.5,
+            }
+        end
+
+        -- 1. Pooled prerequisite connector lines (drawn first, under nodes)
+        local drawnEdge = {}
+        for _, node in ipairs(nodes) do
+            local p1 = posByID[node.nodeID]
+            if p1 and type(node.edges) == "table" then
+                for _, targetID in ipairs(node.edges) do
+                    local p2 = posByID[targetID]
+                    if p2 then
+                        local eKey = (node.nodeID < targetID)
+                            and (tostring(node.nodeID) .. ":" .. tostring(targetID))
+                            or  (tostring(targetID) .. ":" .. tostring(node.nodeID))
+                        if not drawnEdge[eKey] then
+                            drawnEdge[eKey] = true
+                            local function BuildEdge()
+                                local ef = CreateFrame("Frame", nil, container)
+                                if ef.CreateLine then
+                                    local ln = ef:CreateLine(nil, "BORDER")
+                                    if ln.SetThickness then ln:SetThickness(2) end
+                                    ef._line = ln
+                                end
+                                return ef
+                            end
+                            local ef = (L and L.Acquire)
+                                and L:Acquire("retail_talents_edge_line", container, BuildEdge)
+                                or BuildEdge()
+                            ef:ClearAllPoints()
+                            ef:SetAllPoints(container)
+                            if ef.SetFrameLevel and container.GetFrameLevel then
+                                ef:SetFrameLevel((container:GetFrameLevel() or 1) + 1)
+                            end
+                            if ef._line then
+                                local r1 = (self._sandbox.ranks and self._sandbox.ranks[node.nodeID]) or 0
+                                local r2 = (self._sandbox.ranks and self._sandbox.ranks[targetID]) or 0
+                                local l1 = node.activeRank or 0
+                                local l2 = p2.node.activeRank or 0
+                                local ec = t.border
+                                local ea = 0.65
+                                if (r1 > l1 or r2 > l2) and r1 > 0 and r2 > 0 then
+                                    ec, ea = t.plan, 0.85
+                                elseif (r1 < l1 or r2 < l2) then
+                                    ec, ea = t.danger, 0.65
+                                elseif r1 > 0 and r2 > 0 then
+                                    ec, ea = t.ok, 0.72
+                                end
+                                if ef._line.SetColorTexture then
+                                    ef._line:SetColorTexture(ec[1], ec[2], ec[3], ea)
+                                end
+                                if ef._line.SetStartPoint then
+                                    ef._line:SetStartPoint("TOPLEFT", container, p1.cx, p1.cy)
+                                end
+                                if ef._line.SetEndPoint then
+                                    ef._line:SetEndPoint("TOPLEFT", container, p2.cx, p2.cy)
+                                end
+                                ef._line:Show()
+                            end
+                            Track(ef)
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2. Pooled node buttons on top of edge lines
+        for _, node in ipairs(nodes) do
+            local p = posByID[node.nodeID]
             local function BuildNodeBtn()
-                local b = CreateFrame("Button", nil, well, "BackdropTemplate")
+                local b = CreateFrame("Button", nil, container, "BackdropTemplate")
                 b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
                 b._ico = b:CreateTexture(nil, "ARTWORK")
                 b._ico:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
@@ -953,16 +1113,21 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
                 b._rank = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 b._rank:SetFont(t.font, 8, "OUTLINE")
                 b._rank:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+                b._choice = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                b._choice:SetFont(t.font, 7, "OUTLINE")
+                b._choice:SetText("<>")
+                b._choice:SetPoint("TOPRIGHT", b, "TOPRIGHT", 1, 2)
                 return b
             end
             local nb = (L and L.Acquire)
-                and L:Acquire("retail_talents_node_btn", well, BuildNodeBtn)
+                and L:Acquire("retail_talents_node_btn", container, BuildNodeBtn)
                 or BuildNodeBtn()
             nb:SetSize(nodeSz, nodeSz)
-            local gx = offX + (node.col - 1) * cellW + math.floor((cellW - nodeSz) * 0.5)
-            local gy = -(padGrid + (node.row - 1) * cellH + math.floor((cellH - nodeSz) * 0.5))
             nb:ClearAllPoints()
-            nb:SetPoint("TOPLEFT", well, "TOPLEFT", gx, gy)
+            nb:SetPoint("TOPLEFT", container, "TOPLEFT", p.gx, p.gy)
+            if nb.SetFrameLevel and container.GetFrameLevel then
+                nb:SetFrameLevel((container:GetFrameLevel() or 1) + 3)
+            end
 
             local liveR = node.activeRank or 0
             local planR = (self._sandbox.ranks and self._sandbox.ranks[node.nodeID]) or 0
@@ -970,19 +1135,15 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
             local entry = (node.entries and node.entries[cIdx]) or node
 
             nb._ico:SetTexture(entry.icon or node.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-            local borderCol = t.border
-            local rankCol = t.dim
+            local borderCol, rankCol = t.border, t.dim
             if planR > liveR then
-                borderCol = t.plan
-                rankCol = t.plan
+                borderCol, rankCol = t.plan, t.plan
                 nb._ico:SetVertexColor(1, 1, 1, 1)
             elseif planR < liveR then
-                borderCol = t.danger
-                rankCol = t.danger
+                borderCol, rankCol = t.danger, t.danger
                 nb._ico:SetVertexColor(0.85, 0.45, 0.45, 0.75)
             elseif planR > 0 then
-                borderCol = t.ok
-                rankCol = t.ok
+                borderCol, rankCol = t.ok, t.ok
                 nb._ico:SetVertexColor(1, 1, 1, 1)
             else
                 nb._ico:SetVertexColor(0.45, 0.45, 0.48, 0.65)
@@ -990,9 +1151,14 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
             SetBD(nb, t.card, borderCol, 1)
             nb._rank:SetText(planR .. "/" .. (node.maxRanks or 1))
             SetTC(nb._rank, rankCol)
+            if node.isChoice then
+                SetTC(nb._choice, t.gold)
+                nb._choice:Show()
+            else
+                nb._choice:Hide()
+            end
 
-            local capNode = node
-            local capEntry = entry
+            local capNode, capEntry = node, entry
             nb:SetScript("OnClick", function(_, button)
                 if IsShiftKeyDown and IsShiftKeyDown() and capNode.isChoice then
                     PM.SandboxCycleChoice(self._sandbox, treeData, capNode.nodeID)
@@ -1014,7 +1180,7 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
                 GameTooltip:AddLine(string.format("Sandbox: %d/%d  (Live: %d/%d)",
                     planR, capNode.maxRanks or 1, liveR, capNode.maxRanks or 1), 0.31, 0.68, 1.0)
                 local hint = capNode.isChoice
-                    and "Left +1 · Right -1 · Shift: switch choice"
+                    and "Left +1 · Right -1 · Shift: switch choice (<>)"
                     or  "Left-click: +1 · Right-click: -1"
                 GameTooltip:AddLine(hint, 0.65, 0.65, 0.65)
                 GameTooltip:Show()
@@ -1025,7 +1191,87 @@ function Talents:RenderSandboxView(content, activeSpecID, padL, w, y, t, Track, 
             Track(nb)
         end
     end
-    y = y - wellH - 10
+
+    -- ── Side-by-Side Hero Sub-Trees vs Single Well ───────────────────────
+    if self.sandboxTree == "hero" and #heroSubs >= 2 then
+        local hGap = 8
+        local panelW = math.floor((w - hGap) / 2)
+        local maxRows = 1
+        for i = 1, 2 do
+            local r = heroSubs[i].grid and heroSubs[i].grid.rows or 1
+            if r > maxRows then maxRows = r end
+        end
+        local padGrid = 12
+        local hdrH = 26
+        local cellH = 38
+        local panelH = hdrH + maxRows * cellH + padGrid * 2
+
+        for i = 1, 2 do
+            local sub = heroSubs[i]
+            local subSpent = (PM.SandboxHeroSpent and PM.SandboxHeroSpent(self._sandbox, sub)) or sub.activeSpent or 0
+            local subActive = (subSpent > 0)
+            local function BuildHeroPanel()
+                local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+                f._stripe = f:CreateTexture(nil, "OVERLAY")
+                f._stripe:SetWidth(3)
+                f._stripe:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+                f._stripe:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
+                f._title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f._title:SetFont(t.font, 10, "OUTLINE")
+                f._title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+                f._pts = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                f._pts:SetFont(t.font, 9, "OUTLINE")
+                f._pts:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+                return f
+            end
+            local panel = (L and L.Acquire)
+                and L:Acquire("retail_talents_hero_panel", content, BuildHeroPanel)
+                or BuildHeroPanel()
+            panel:SetSize(panelW, panelH)
+            panel:SetPoint("TOPLEFT", content, "TOPLEFT", padL + (i - 1) * (panelW + hGap), y)
+            SetBD(panel, t.card, subActive and t.plan or t.border, 1)
+            SetCT(panel._stripe, subActive and t.plan or t.border)
+            panel._title:SetText((sub.name or "Hero"):upper())
+            SetTC(panel._title, subActive and t.text or t.sub)
+            panel._pts:SetText(subActive and ("ACTIVE · " .. subSpent) or (subSpent .. " pts"))
+            SetTC(panel._pts, subActive and t.plan or t.dim)
+            Track(panel)
+
+            local cols = math.max(sub.grid and sub.grid.cols or 1, 1)
+            local cellW = math.min(48, math.max(32, math.floor((panelW - padGrid * 2) / cols)))
+            local nodeSz = math.min(30, cellW - 8)
+            local offX = math.max(padGrid, math.floor((panelW - cols * cellW) * 0.5))
+            DrawTreeIntoContainer(panel, sub.grid, padGrid, cellW, cellH, nodeSz, offX, hdrH)
+        end
+        y = y - panelH - 10
+    else
+        local grid = (self.sandboxTree == "hero" and heroSubs[1] and heroSubs[1].grid)
+            or treeData.trees[self.sandboxTree] or treeData.trees.spec
+        local cols = math.max(grid.cols or 1, 1)
+        local rows = math.max(grid.rows or 1, 1)
+        local padGrid = 12
+        local cellW = math.min(46, math.max(30, math.floor((w - padGrid * 2) / cols)))
+        local cellH = 38
+        local nodeSz = math.min(28, cellW - 6)
+        local wellH = (#grid.nodes == 0) and 60 or (rows * cellH + padGrid * 2)
+
+        local function BuildWell()
+            return CreateFrame("Frame", nil, content, "BackdropTemplate")
+        end
+        local well = (L and L.Acquire) and L:Acquire("retail_talents_sb_well", content, BuildWell) or BuildWell()
+        well:SetSize(w, wellH)
+        well:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+        SetBD(well, t.well, t.border)
+        Track(well)
+
+        if #grid.nodes == 0 then
+            AddText("No nodes found in this tree yet.", 9, t.dim)
+        else
+            local offX = math.max(padGrid, math.floor((w - cols * cellW) * 0.5))
+            DrawTreeIntoContainer(well, grid, padGrid, cellW, cellH, nodeSz, offX, 0)
+        end
+        y = y - wellH - 10
+    end
 
     -- ── Saved Sandbox Plans Strip ────────────────────────────────────────
     local plans = PM.ListSandboxPlans(specID)
