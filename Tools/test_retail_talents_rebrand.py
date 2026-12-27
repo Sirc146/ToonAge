@@ -50,6 +50,7 @@ GetMaxLevelForPlayerExpansion = function() return 90 end
 GetMaxPlayerLevel = function() return 90 end
 GetAverageItemLevel = function() return 209, 209 end
 GetNumSpecializations = function() return 3 end
+GetSpecialization = function() return 3 end
 GetSpecializationInfo = function(i)
     local specs = {
         { 253, "Beast Mastery", "BM", 461112, "DAMAGER" },
@@ -64,9 +65,27 @@ GetSpecializationInfoByID = function(id)
     if id == 254 then return 254, "Marksmanship", "MM", 236179, "DAMAGER" end
     return 253, "Beast Mastery", "BM", 461112, "DAMAGER"
 end
+LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Mage", ROGUE = "Rogue", WARRIOR = "Warrior" }
+RAID_CLASS_COLORS = {
+    MAGE    = { colorStr = "ff3fc7eb" },
+    ROGUE   = { colorStr = "fffff468" },
+    WARRIOR = { colorStr = "ffc69b6d" },
+}
+C_PvP = { IsWarModeDesired = function() return true end }
+C_SpecializationInfo = {
+    GetAllSelectedPvpTalentIDs = function() return { 501, 502, 0 } end,
+    GetPvpTalentSlotInfo = function() return { availableTalentIDs = { 501, 502, 503, 504 } } end,
+}
+GetPvpTalentInfoByID = function(id)
+    return id, "PvPTalent_" .. tostring(id), 134400, (id == 501 or id == 502), false, 90000 + id
+end
 IsInRaid = function() return false end
 IsInGroup = function() return false end
-GetInventoryItemLink = function() return nil end
+GetInventoryItemLink = function(_, slot)
+    if slot == 16 then return "item:90016" end
+    if slot == 5 then return "item:90005" end
+    return nil
+end
 _combat = false
 InCombatLockdown = function() return _combat end
 time = function() return 1798400000 end
@@ -251,11 +270,37 @@ ToonAge = {
                             nodes = { 1, 2 },
                         },
                         mplus = { name = "M+ Draft", desc = "AoE build", string = "", nodes = {} },
+                        raid = {
+                            name = "Sentinel",
+                            desc = "Exact active loadout match.",
+                            string = "C8PAD57yiELKEty14ekTDtZEqMgxMG2IbwMM0gFzMzMzwy",
+                            nodes = {},
+                        },
+                        delves = {
+                            name = "Pack Leader (Delves)",
+                            desc = "Same hero tree, different string.",
+                            string = "C8PADDIFFERENTSTRING00000000000000000000000000",
+                            nodes = {},
+                        },
                     },
                 }
             end,
         },
-        StatWeights = {},
+        TalentsPvP = {
+            GetForSpec = function() return { heroSpec = "Sentinel" } end,
+        },
+        PvPMatchups = {
+            GetForSpec = function()
+                return {
+                    favorable = { "MAGE" },
+                    unfavorable = { { class = "ROGUE", tip = "Flare stealth openers." } },
+                }
+            end,
+        },
+        StatWeights = {
+            [253] = { pve = { ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_CRIT_RATING_SHORT = 0.5 } },
+            [255] = { pve = { ITEM_MOD_AGILITY_SHORT = 2.0, ITEM_MOD_MASTERY_RATING_SHORT = 1.5 } },
+        },
     },
     TalentsAPI = {
         GetActiveTalentIDs = function() return { 1 } end,
@@ -267,8 +312,18 @@ ToonAge = {
         Truncate = function(s, n) return tostring(s or ""):sub(1, n or 20) end,
     },
     Compat = {
-        GetItemInfo = function() return nil end,
-        GetItemStats = function() return nil end,
+        GetItemInfo = function(link)
+            if link == "item:90016" then
+                return "Polearm", link, 4, 290, 90, "Weapon", "Polearms", 1, "INVTYPE_2HWEAPON"
+            end
+            return "Chest", link, 4, 290, 90, "Armor", "Mail", 1, "INVTYPE_CHEST"
+        end,
+        GetItemStats = function(link)
+            if link == "item:90016" then
+                return { ITEM_MOD_AGILITY_SHORT = 100, ITEM_MOD_MASTERY_RATING_SHORT = 60 }
+            end
+            return { ITEM_MOD_AGILITY_SHORT = 50, ITEM_MOD_MASTERY_RATING_SHORT = 30 }
+        end,
     },
     AddonBridge = {
         _loaded = {},
@@ -291,6 +346,7 @@ def main():
         "Core/Layout.lua",
         "Modules/Character/TalentLoadoutPill.lua",
         "Modules/Character/Talents.lua",
+        "Modules/Character/TalentsPvP.lua",
     ]:
         lua.execute(read(rel))
 
@@ -399,18 +455,76 @@ def main():
     """)
     check("trees: missing C_Traits degrades cleanly (available == false)", miss, False)
 
-    # 5. Rebranded UI invariants & zero-leak check in builds (Option A 2x2), sandbox (spec), and sandbox (hero side-by-side)
-    for label, mode, sbtree in (
-        ("builds", "builds", "spec"),
-        ("sandbox spec", "sandbox", "spec"),
-        ("sandbox hero", "sandbox", "hero"),
+    # 4b. Hot-swappable customizable tile helpers + CleanHeroBadge
+    tiles = lua.execute(r"""
+        local T = ToonAge:GetModule("Talents")
+        local d90 = T.DefaultBuildSlots(90, 90)
+        local d45 = T.DefaultBuildSlots(45, 90)
+        local db = {}
+        local act0 = T.ActiveBuildSlots(db, 90, 90)
+        T.ToggleBuildSlot(db, "pvp", 90, 90)
+        local afterOff = table.concat(db.talentBuildSlots, ",")
+        T.ToggleBuildSlot(db, "pvp", 90, 90)
+        local afterOn = table.concat(db.talentBuildSlots, ",")
+
+        local oneDB = { talentBuildSlots = { "pvp" } }
+        T.ToggleBuildSlot(oneDB, "pvp", 90, 90)
+        local neverEmpty = table.concat(oneDB.talentBuildSlots, ",")
+
+        local swapDB = { talentBuildSlots = { "mplus", "raid", "delves", "pvp" } }
+        T.SwapBuildSlotOrder(swapDB, 1, 2, 90, 90)
+        local afterSwap = table.concat(swapDB.talentBuildSlots, ",")
+
+        T.CycleBuildSlotAt(swapDB, 2, 90, 90)
+        local afterCycleHidden = table.concat(swapDB.talentBuildSlots, ",")
+
+        local fullDB = { talentBuildSlots = { "mplus", "raid", "delves", "pvp", "solo" } }
+        T.CycleBuildSlotAt(fullDB, 5, 90, 90)
+        local afterCycleFull = table.concat(fullDB.talentBuildSlots, ",")
+
+        return {
+            d90 = table.concat(d90, ","),
+            d45 = table.concat(d45, ","),
+            act0 = table.concat(act0, ","),
+            afterOff = afterOff,
+            afterOn = afterOn,
+            neverEmpty = neverEmpty,
+            afterSwap = afterSwap,
+            afterCycleHidden = afterCycleHidden,
+            afterCycleFull = afterCycleFull,
+            clean1 = T.CleanHeroBadge("Sentinel (Delves)", "Delves"),
+            clean2 = T.CleanHeroBadge("Mythic+", "Mythic+"),
+        }
+    """)
+    check("tiles: max-level default is mplus,raid,delves,pvp", tiles.d90, "mplus,raid,delves,pvp")
+    check("tiles: leveling default is solo,delves,mplus,raid", tiles.d45, "solo,delves,mplus,raid")
+    check("tiles: ActiveBuildSlots respects default when unset", tiles.act0, "mplus,raid,delves,pvp")
+    check("tiles: ToggleBuildSlot removes and re-adds tile", (tiles.afterOff, tiles.afterOn), ("mplus,raid,delves", "mplus,raid,delves,pvp"))
+    check("tiles: ToggleBuildSlot never removes last tile", tiles.neverEmpty, "pvp")
+    check("tiles: SwapBuildSlotOrder swaps indices 1 and 2", tiles.afterSwap, "raid,mplus,delves,pvp")
+    check("tiles: CycleBuildSlotAt swaps in hidden 'solo' tile", tiles.afterCycleHidden, "raid,solo,delves,pvp")
+    check("tiles: CycleBuildSlotAt swaps with neighbor when all 5 visible", tiles.afterCycleFull, "solo,raid,delves,pvp,mplus")
+    check("tiles: CleanHeroBadge strips trailing '(Delves)'", tiles.clean1, "Sentinel")
+    check("tiles: CleanHeroBadge suppresses duplicate content label", tiles.clean2, None)
+
+    # 5. Rebranded UI invariants & zero-leak check across builds, customize tiles, sandbox, and PvP
+    for label, mode, sbtree, editing, pvp_panel in (
+        ("builds", "builds", "spec", False, "pvp"),
+        ("builds (customize tiles)", "builds", "spec", True, "pvp"),
+        ("sandbox spec", "sandbox", "spec", False, "pvp"),
+        ("sandbox hero", "sandbox", "hero", False, "pvp"),
+        ("pvp (talents)", "pvp", "spec", False, "pvp"),
+        ("pvp (matchups)", "pvp", "spec", False, "matchups"),
     ):
         ui = lua.execute(f"""
             allTexts = {{}}
             local T = ToonAge:GetModule("Talents")
+            local P = ToonAge:GetModule("TalentsPvP")
             T.viewMode = "{mode}"
             T.viewBuildType = "solo"
             T.sandboxTree = "{sbtree}"
+            T._editingSlots = {"true" if editing else "false"}
+            P.activePanel = "{pvp_panel}"
             local c = CreateFrame("Frame"); c:SetSize(660, 1); c._laPane = true
             local s = CreateFrame("Frame"); s:SetSize(202, 1); s._laPane = true
 
@@ -423,21 +537,33 @@ def main():
             local oc2, os2 = CountDescendants(c), CountDescendants(s)
             local df, dfs, dtx = createdFrames - f0, createdFS - fs0, createdTex - tx0
 
-            local sawRawBase64, sawEndgameBox = false, false
+            local sawRawBase64, sawEndgameBox, sawUnknown = false, false, false
+            local sawGoodMatch, sawExact100, sawExactMsg, sawHeroStatus = false, false, false, false
             for _, txt in ipairs(allTexts) do
                 if txt:find("C8PAD57", 1, true) then sawRawBase64 = true end
                 if txt:find("ENDGAME", 1, true) and txt:find("iLvl", 1, true) then sawEndgameBox = true end
+                if txt:find("Unknown / Unknown", 1, true) then sawUnknown = true end
+                if txt == "Good Match" then sawGoodMatch = true end
+                if txt == "100%" then sawExact100 = true end
+                if txt == "Matches your active loadout" then sawExactMsg = true end
+                if txt == "HERO" then sawHeroStatus = true end
             end
             ToonAge.Layout:ReleasePane(c); ToonAge.Layout:ReleasePane(s)
             return {{
                 oc1=oc1, os1=os1, oc2=oc2, os2=os2, df=df, dfs=dfs, dtx=dtx,
-                sawRawBase64=sawRawBase64, sawEndgameBox=sawEndgameBox,
+                sawRawBase64=sawRawBase64, sawEndgameBox=sawEndgameBox, sawUnknown=sawUnknown,
+                sawGoodMatch=sawGoodMatch, sawExact100=sawExact100, sawExactMsg=sawExactMsg, sawHeroStatus=sawHeroStatus,
             }}
         """)
         check(f"UI ({label}): pass 1 & 2 orphans == 0", (ui.oc1, ui.os1, ui.oc2, ui.os2), (0, 0, 0, 0))
         check(f"UI ({label}): pass 2 new (frames, fs, tex) == (0, 0, 0)", (ui.df, ui.dfs, ui.dtx), (0, 0, 0))
         check(f"UI ({label}): zero raw base64 strings rendered", ui.sawRawBase64, False)
         check(f"UI ({label}): zero max-level ENDGAME iLvl box", ui.sawEndgameBox, False)
+        check(f"UI ({label}): zero 'Unknown / Unknown' rows", ui.sawUnknown, False)
+        if label == "builds":
+            check("UI (builds): GEAR-TO-SPEC FIT renders 'Good Match' on best-fit spec", ui.sawGoodMatch, True)
+            check("UI (builds): exact loadout match renders '100%' + message when nodes empty", (ui.sawExact100, ui.sawExactMsg), (True, True))
+            check("UI (builds): differing string with matching active Hero renders 'HERO' status", ui.sawHeroStatus, True)
 
     # 6. Pill UI renders and reuses pooled dropdown rows (0 new frames on re-open)
     pill = lua.execute(r"""

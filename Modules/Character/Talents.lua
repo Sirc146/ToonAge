@@ -212,6 +212,119 @@ local function AcquireStyledButton(L, kind, parent, t)
     return btn
 end
 
+-- ── Per-Character Hot-Swappable Build Tile Helpers ───────────────────────────
+
+local ALL_SLOT_KEYS = { "mplus", "raid", "delves", "pvp", "solo" }
+local VALID_SLOT_KEY = { mplus = true, raid = true, delves = true, pvp = true, solo = true }
+local SLOT_LABELS = {
+    mplus  = "Mythic+",
+    raid   = "Raid",
+    delves = "Delves",
+    pvp    = "PvP",
+    solo   = "Leveling",
+}
+local SLOT_FALLBACKS = {
+    mplus  = { name = "Mythic+",  desc = "Dungeon cleave and utility for Mythic+ keys." },
+    raid   = { name = "Raid",     desc = "Boss-focused throughput for raid encounters." },
+    delves = { name = "Delves",   desc = "Self-sustain and control for solo or group Delves." },
+    pvp    = { name = "PvP",      desc = "Arena, Solo Shuffle, Battlegrounds, and War Mode." },
+    solo   = { name = "Leveling", desc = "Open-world questing and low-downtime pulling." },
+}
+
+function Talents.DefaultBuildSlots(playerLevel, maxLevel)
+    local lvl = tonumber(playerLevel) or 1
+    local mx  = tonumber(maxLevel) or 90
+    if lvl >= mx then
+        return { "mplus", "raid", "delves", "pvp" }
+    end
+    return { "solo", "delves", "mplus", "raid" }
+end
+
+function Talents.ActiveBuildSlots(charDB, playerLevel, maxLevel)
+    local saved = type(charDB) == "table" and charDB.talentBuildSlots
+    if type(saved) == "table" and #saved > 0 then
+        local out, seen = {}, {}
+        for _, k in ipairs(saved) do
+            if VALID_SLOT_KEY[k] and not seen[k] then
+                seen[k] = true
+                out[#out + 1] = k
+            end
+        end
+        if #out > 0 then return out end
+    end
+    return Talents.DefaultBuildSlots(playerLevel, maxLevel)
+end
+
+local function EnsureMutableSlots(charDB, playerLevel, maxLevel)
+    local cur = Talents.ActiveBuildSlots(charDB, playerLevel, maxLevel)
+    if type(charDB) == "table" then
+        charDB.talentBuildSlots = cur
+    end
+    return cur
+end
+
+function Talents.ToggleBuildSlot(charDB, key, playerLevel, maxLevel)
+    if not VALID_SLOT_KEY[key] then
+        return Talents.ActiveBuildSlots(charDB, playerLevel, maxLevel)
+    end
+    local cur = EnsureMutableSlots(charDB, playerLevel, maxLevel)
+    local foundIdx = nil
+    for i, k in ipairs(cur) do
+        if k == key then foundIdx = i; break end
+    end
+    if foundIdx then
+        if #cur > 1 then
+            table.remove(cur, foundIdx)
+        end
+    else
+        cur[#cur + 1] = key
+    end
+    return cur
+end
+
+function Talents.SwapBuildSlotOrder(charDB, idxA, idxB, playerLevel, maxLevel)
+    local cur = EnsureMutableSlots(charDB, playerLevel, maxLevel)
+    if cur[idxA] and cur[idxB] and idxA ~= idxB then
+        cur[idxA], cur[idxB] = cur[idxB], cur[idxA]
+    end
+    return cur
+end
+
+function Talents.CycleBuildSlotAt(charDB, idx, playerLevel, maxLevel)
+    local cur = EnsureMutableSlots(charDB, playerLevel, maxLevel)
+    local oldKey = cur[idx]
+    if not oldKey then return cur end
+
+    local shown = {}
+    for _, k in ipairs(cur) do shown[k] = true end
+
+    local startPos = 1
+    for i, k in ipairs(ALL_SLOT_KEYS) do
+        if k == oldKey then startPos = i; break end
+    end
+    for offset = 1, #ALL_SLOT_KEYS - 1 do
+        local cand = ALL_SLOT_KEYS[((startPos - 1 + offset) % #ALL_SLOT_KEYS) + 1]
+        if not shown[cand] then
+            cur[idx] = cand
+            return cur
+        end
+    end
+    -- All 5 tiles are already visible; swap with next neighbor instead.
+    local nxt = (idx % #cur) + 1
+    cur[idx], cur[nxt] = cur[nxt], cur[idx]
+    return cur
+end
+
+function Talents.CleanHeroBadge(buildName, contentLabel)
+    if type(buildName) ~= "string" then return nil end
+    local s = buildName:gsub("%s*%b()%s*$", ""):match("^%s*(.-)%s*$")
+    if not s or s == "" then return nil end
+    if type(contentLabel) == "string" and s:lower() == contentLabel:lower() then
+        return nil
+    end
+    return s
+end
+
 -- ── Main Render Entry ────────────────────────────────────────────────────────
 
 function Talents:Render(content, sidebar)
@@ -224,11 +337,7 @@ function Talents:Render(content, sidebar)
 
     if not self.selectedSpecID then self.selectedSpecID = activeSpecID end
     if not self.viewBuildType  then self.viewBuildType  = GetGroupMode() end
-    if self.viewBuildType == "pvp" and self.viewMode ~= "pvp" then
-        self.viewMode = "pvp"
-    elseif not self.viewMode then
-        self.viewMode = "builds"
-    end
+    if not self.viewMode then self.viewMode = "builds" end
 
     -- Apply a pending sandbox plan queued from the HUD Loadout Pill
     if self._pendingPlan then
@@ -435,7 +544,7 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         return
     end
 
-    -- ── Builds & Loadouts View (Option A — Adaptive 2×2 At-a-Glance Grid) ─
+    -- ── Builds & Loadouts View (Option A — Customizable Hot-Swappable Grid) ─
     y = self:RenderSavedLoadoutsStrip(content, activeSpecID, loadouts, padL, w, y, t, Track)
 
     local dbSpec = T:GetBySpecID(specID)
@@ -445,63 +554,105 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         return
     end
 
-    local rawTypes = T.BuildTypes or {
-        { key = "mplus", label = "Mythic+" }, { key = "raid", label = "Raid" },
-        { key = "delves", label = "Delves" }, { key = "pvp", label = "PvP" },
-        { key = "solo", label = "Leveling" },
-    }
+    local playerLevel = UnitLevel("player") or 1
+    local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion())
+        or (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 90
+    local activeSlots = Talents.ActiveBuildSlots(TA.charDB, playerLevel, maxLevel)
+
+    local labelByKey = {}
+    for _, bt in ipairs(T.BuildTypes or {}) do
+        labelByKey[bt.key] = bt.label
+    end
+
     local entries = {}
     local activeBuildForLeveling = nil
-    for _, bt in ipairs(rawTypes) do
-        if bt.key ~= "pvp" then
-            local baseBuild = dbSpec.builds and dbSpec.builds[bt.key]
-            local customStr = TA.charDB and TA.charDB.customBuilds
-                and TA.charDB.customBuilds[specID]
-                and TA.charDB.customBuilds[specID][bt.key]
-            local isCustom = (customStr and customStr ~= "") and true or false
-            if baseBuild or isCustom then
-                local merged = {
-                    name      = baseBuild and baseBuild.name or bt.label,
-                    desc      = baseBuild and baseBuild.desc or "",
-                    string    = isCustom and customStr or (baseBuild and baseBuild.string) or "",
-                    nodes     = baseBuild and baseBuild.nodes or nil,
-                    levelPath = baseBuild and baseBuild.levelPath or nil,
-                }
-                entries[#entries + 1] = { key = bt.key, label = bt.label, build = merged, isCustom = isCustom }
-                if bt.key == (self.viewBuildType or "solo") then
-                    activeBuildForLeveling = merged
-                elseif not activeBuildForLeveling then
-                    activeBuildForLeveling = merged
-                end
-            end
+    for _, key in ipairs(activeSlots) do
+        local label = labelByKey[key] or SLOT_LABELS[key] or key
+        local baseBuild = dbSpec.builds and dbSpec.builds[key]
+        local customStr = TA.charDB and TA.charDB.customBuilds
+            and TA.charDB.customBuilds[specID]
+            and TA.charDB.customBuilds[specID][key]
+        local isCustom = (customStr and customStr ~= "") and true or false
+        local fb = SLOT_FALLBACKS[key] or { name = label, desc = "" }
+        local merged = {
+            name      = (baseBuild and baseBuild.name) or fb.name,
+            desc      = (baseBuild and baseBuild.desc) or fb.desc,
+            string    = isCustom and customStr or (baseBuild and baseBuild.string) or "",
+            nodes     = baseBuild and baseBuild.nodes or nil,
+            levelPath = baseBuild and baseBuild.levelPath or nil,
+        }
+        entries[#entries + 1] = { key = key, label = label, build = merged, isCustom = isCustom }
+        if key == "solo" then
+            activeBuildForLeveling = merged
+        elseif not activeBuildForLeveling then
+            activeBuildForLeveling = merged
         end
     end
 
-    if #entries == 0 then
-        AddText("No builds configured for this specialization yet.", 10, t.dim)
-        content:SetHeight(math.abs(y) + 20)
-        return
-    end
-
-    -- Grid header
+    -- Grid header + Customize Tiles toggle
     local gHdr = (L and L.AcquireFontString)
         and L:AcquireFontString(content, "OVERLAY")
         or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     gHdr:SetFont(t.font, 8, "OUTLINE")
-    gHdr:SetText("CONTENT BUILDS")
+    gHdr:SetText(self._editingSlots and "CONTENT BUILDS  (use < > to reorder, Swap to change tile)" or "CONTENT BUILDS")
     SetTC(gHdr, t.gold)
-    gHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+    gHdr:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y - 3)
     Track(gHdr)
 
-    local gHint = (L and L.AcquireFontString)
-        and L:AcquireFontString(content, "OVERLAY")
-        or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    gHint:SetFont(t.font, 8, "")
-    gHint:SetText("All builds at a glance")
-    SetTC(gHint, t.dim)
-    gHint:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
-    Track(gHint)
-    y = y - 14
+    local slotToggle = AcquireStyledButton(L, "retail_talents_slots_toggle_btn", content, t)
+    slotToggle:SetSize(self._editingSlots and 58 or 98, 20)
+    slotToggle:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
+    SetBD(slotToggle, self._editingSlots and t.ctaBg or t.well, self._editingSlots and t.ok or t.border)
+    slotToggle._lbl:SetFont(t.font, 8, "OUTLINE")
+    slotToggle._lbl:SetText(self._editingSlots and "Done" or "Customize Tiles")
+    SetTC(slotToggle._lbl, self._editingSlots and t.ok or t.sub)
+    slotToggle:SetScript("OnClick", function()
+        self._editingSlots = not self._editingSlots
+        RefreshTalentsTab()
+    end)
+    Track(slotToggle)
+    y = y - 24
+
+    -- Inline tile toggle bar when customizing
+    if self._editingSlots then
+        local activeSetSlots = {}
+        for _, k in ipairs(activeSlots) do activeSetSlots[k] = true end
+        local optGap = 4
+        local resetW = 54
+        local optW = math.floor((w - resetW - #ALL_SLOT_KEYS * optGap) / #ALL_SLOT_KEYS)
+        local ox = padL
+        for _, key in ipairs(ALL_SLOT_KEYS) do
+            local on = activeSetSlots[key] == true
+            local btn = AcquireStyledButton(L, "retail_talents_slot_opt_btn", content, t)
+            btn:SetSize(optW, 22)
+            btn:SetPoint("TOPLEFT", content, "TOPLEFT", ox, y)
+            SetBD(btn, on and t.ctaBg or t.card, on and t.ok or t.border)
+            btn._lbl:SetFont(t.font, 8, on and "OUTLINE" or "")
+            local nm = labelByKey[key] or SLOT_LABELS[key] or key
+            btn._lbl:SetText(nm .. (on and " *" or ""))
+            SetTC(btn._lbl, on and t.ok or t.sub)
+            local capKey = key
+            btn:SetScript("OnClick", function()
+                Talents.ToggleBuildSlot(TA.charDB, capKey, playerLevel, maxLevel)
+                RefreshTalentsTab()
+            end)
+            Track(btn)
+            ox = ox + optW + optGap
+        end
+        local rstBtn = AcquireStyledButton(L, "retail_talents_slot_opt_btn", content, t)
+        rstBtn:SetSize(resetW, 22)
+        rstBtn:SetPoint("TOPLEFT", content, "TOPLEFT", ox, y)
+        SetBD(rstBtn, t.well, t.warn)
+        rstBtn._lbl:SetFont(t.font, 8, "OUTLINE")
+        rstBtn._lbl:SetText("Reset")
+        SetTC(rstBtn._lbl, t.warn)
+        rstBtn:SetScript("OnClick", function()
+            if type(TA.charDB) == "table" then TA.charDB.talentBuildSlots = nil end
+            RefreshTalentsTab()
+        end)
+        Track(rstBtn)
+        y = y - 28
+    end
 
     local activeIDs = TAPI.GetActiveTalentIDs() or {}
     local activeSet = {}
@@ -514,6 +665,27 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         and C_Traits and C_Traits.GenerateImportString) and true or false
     local exportStr = canSave and C_Traits.GenerateImportString(C_ClassTalents.GetActiveConfigID() or 0) or nil
     if exportStr == "" then exportStr = nil end
+
+    local activeHeroName = nil
+    if specID == activeSpecID and PM and PM.ReadLiveTrees then
+        if not self._treeCache then
+            self._treeCache = PM.ReadLiveTrees()
+        end
+        local td = self._treeCache
+        if td and td.available then
+            if type(td.heroSubTrees) == "table" then
+                for _, sub in ipairs(td.heroSubTrees) do
+                    if (sub.activeSpent or 0) > 0 and sub.name and sub.name ~= "" then
+                        activeHeroName = sub.name
+                        break
+                    end
+                end
+            end
+            if not activeHeroName and td.heroName and td.heroName ~= "" then
+                activeHeroName = td.heroName
+            end
+        end
+    end
 
     local function BuildGridCard()
         local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
@@ -536,6 +708,23 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         f._badge = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f._badge:SetFont(t.font, 8, "OUTLINE")
         f._badge:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -11)
+
+        -- Hot-swap header controls (shown only when self._editingSlots is true)
+        local function MkMini(bw, txt)
+            local b = CreateFrame("Button", nil, f, "BackdropTemplate")
+            b:SetSize(bw, 17)
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(t.font, 8, "OUTLINE")
+            lbl:SetText(txt)
+            lbl:SetAllPoints(b)
+            lbl:SetJustifyH("CENTER")
+            b._lbl = lbl
+            b:Hide()
+            return b
+        end
+        f._swapBtn = MkMini(40, "Swap")
+        f._moveR   = MkMini(18, ">")
+        f._moveL   = MkMini(18, "<")
 
         f._cDesc = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         f._cDesc:SetFont(t.font, 9, "")
@@ -581,14 +770,19 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
         local rowHasMatch = false
         for c = 0, cols - 1 do
             local e = entries[idx + c]
-            if e and e.build.nodes and #e.build.nodes > 0 then
-                rowHasMatch = true
+            if e then
+                local hasNodes = (e.build.nodes and #e.build.nodes > 0)
+                local hasLiveCmp = (specID == activeSpecID and e.build.string and e.build.string ~= "" and exportStr)
+                if hasNodes or hasLiveCmp then
+                    rowHasMatch = true
+                end
             end
         end
         local rowH = rowHasMatch and 126 or 98
 
         for c = 0, cols - 1 do
-            local e = entries[idx + c]
+            local posIdx = idx + c
+            local e = entries[posIdx]
             if e then
                 local b = e.build
                 local hasString = (b.string and b.string ~= "") and true or false
@@ -597,16 +791,16 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
                     or BuildGridCard()
                 card:SetSize(cardW, rowH)
                 card:SetPoint("TOPLEFT", content, "TOPLEFT", padL + c * (cardW + gap), y)
-                SetBD(card, t.card, e.isCustom and t.ok or t.border)
+                SetBD(card, t.card, self._editingSlots and t.plan or (e.isCustom and t.ok or t.border))
                 SetCT(card._stripe, e.isCustom and t.ok or (hasString and t.accent or t.dim))
 
                 card._cLabel:SetText(e.label)
                 SetTC(card._cLabel, t.text)
 
-                -- Hero/archetype pill next to content label when distinct
-                local pillText = b.name
-                if pillText and pillText ~= "" and pillText:lower() ~= e.label:lower() then
-                    local short = U.Truncate(pillText, 14)
+                -- Clean Hero pill badge (strips trailing parentheticals like "(Delves)")
+                local cleanHero = Talents.CleanHeroBadge(b.name, e.label)
+                if cleanHero then
+                    local short = U.Truncate(cleanHero, 14)
                     local pw = math.max(54, math.min(92, (#short * 6) + 12))
                     card._heroPill:ClearAllPoints()
                     card._heroPill:SetSize(pw, 16)
@@ -619,8 +813,53 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
                     card._heroPill:Hide()
                 end
 
-                card._badge:SetText(e.isCustom and "YOUR SAVED" or (hasString and "REFERENCE" or "NO STRING"))
-                SetTC(card._badge, e.isCustom and t.ok or (hasString and t.gold or t.dim))
+                if self._editingSlots then
+                    card._badge:Hide()
+                    card._swapBtn:ClearAllPoints()
+                    card._swapBtn:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -8)
+                    SetBD(card._swapBtn, t.well, t.plan)
+                    SetTC(card._swapBtn._lbl, t.plan)
+                    card._swapBtn:SetScript("OnClick", function()
+                        Talents.CycleBuildSlotAt(TA.charDB, posIdx, playerLevel, maxLevel)
+                        RefreshTalentsTab()
+                    end)
+                    card._swapBtn:Show()
+
+                    if posIdx < #entries then
+                        card._moveR:ClearAllPoints()
+                        card._moveR:SetPoint("RIGHT", card._swapBtn, "LEFT", -3, 0)
+                        SetBD(card._moveR, t.well, t.border)
+                        SetTC(card._moveR._lbl, t.text)
+                        card._moveR:SetScript("OnClick", function()
+                            Talents.SwapBuildSlotOrder(TA.charDB, posIdx, posIdx + 1, playerLevel, maxLevel)
+                            RefreshTalentsTab()
+                        end)
+                        card._moveR:Show()
+                    else
+                        card._moveR:Hide()
+                    end
+
+                    if posIdx > 1 then
+                        card._moveL:ClearAllPoints()
+                        card._moveL:SetPoint("RIGHT", (posIdx < #entries) and card._moveR or card._swapBtn, "LEFT", -3, 0)
+                        SetBD(card._moveL, t.well, t.border)
+                        SetTC(card._moveL._lbl, t.text)
+                        card._moveL:SetScript("OnClick", function()
+                            Talents.SwapBuildSlotOrder(TA.charDB, posIdx, posIdx - 1, playerLevel, maxLevel)
+                            RefreshTalentsTab()
+                        end)
+                        card._moveL:Show()
+                    else
+                        card._moveL:Hide()
+                    end
+                else
+                    card._swapBtn:Hide()
+                    card._moveR:Hide()
+                    card._moveL:Hide()
+                    card._badge:SetText(e.isCustom and "YOUR SAVED" or (hasString and "REFERENCE" or "NO STRING"))
+                    SetTC(card._badge, e.isCustom and t.ok or (hasString and t.gold or t.dim))
+                    card._badge:Show()
+                end
 
                 local descTxt = (b.desc and b.desc ~= "") and b.desc
                     or "Save your active loadout or import a build string to switch in one click."
@@ -628,7 +867,9 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
                 card._cDesc:SetWidth(cardW - 22)
                 SetTC(card._cDesc, t.sub)
 
-                -- Inline build match bar
+                -- Inline build match bar (honest: exact nodes % or exact string / live Hero status)
+                local barW = math.max(cardW - 76, 36)
+                card._mNodes:ClearAllPoints()
                 if b.nodes and #b.nodes > 0 then
                     local hitCount, totalNodes = 0, #b.nodes
                     for _, id in ipairs(b.nodes) do
@@ -642,13 +883,52 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
                     SetBD(card._mWell, t.well, t.border, 1)
                     card._mPct:SetText(pct .. "%")
                     SetTC(card._mPct, mc)
-                    local barW = math.max(cardW - 76, 36)
                     card._mBarBG:SetWidth(barW)
                     SetCT(card._mBarBG, t.card)
+                    card._mBarBG:Show()
                     card._mBarFG:SetWidth(math.max(2, math.floor(barW * pct / 100)))
                     SetCT(card._mBarFG, mc)
+                    card._mBarFG:Show()
+                    card._mNodes:SetPoint("LEFT", card._mWell, "LEFT", 42, -5)
                     card._mNodes:SetText(hitCount .. " of " .. totalNodes .. " key talents match")
                     SetTC(card._mNodes, t.dim)
+                    card._mWell:Show()
+                elseif specID == activeSpecID and hasString and exportStr and b.string == exportStr then
+                    card._mWell:ClearAllPoints()
+                    card._mWell:SetSize(cardW - 22, 24)
+                    card._mWell:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 11, 36)
+                    SetBD(card._mWell, t.well, t.border, 1)
+                    card._mPct:SetText("100%")
+                    SetTC(card._mPct, t.ok)
+                    card._mBarBG:SetWidth(barW)
+                    SetCT(card._mBarBG, t.card)
+                    card._mBarBG:Show()
+                    card._mBarFG:SetWidth(barW)
+                    SetCT(card._mBarFG, t.ok)
+                    card._mBarFG:Show()
+                    card._mNodes:SetPoint("LEFT", card._mWell, "LEFT", 42, -5)
+                    card._mNodes:SetText("Matches your active loadout")
+                    SetTC(card._mNodes, t.ok)
+                    card._mWell:Show()
+                elseif specID == activeSpecID and hasString and exportStr then
+                    card._mWell:ClearAllPoints()
+                    card._mWell:SetSize(cardW - 22, 24)
+                    card._mWell:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 11, 36)
+                    SetBD(card._mWell, t.well, t.border, 1)
+                    card._mBarBG:Hide()
+                    card._mBarFG:Hide()
+                    card._mNodes:SetPoint("LEFT", card._mWell, "LEFT", 48, 0)
+                    if cleanHero and activeHeroName and cleanHero:lower() == activeHeroName:lower() then
+                        card._mPct:SetText("HERO")
+                        SetTC(card._mPct, t.plan)
+                        card._mNodes:SetText("Hero: " .. activeHeroName .. " active · different loadout")
+                        SetTC(card._mNodes, t.sub)
+                    else
+                        card._mPct:SetText("DIFF")
+                        SetTC(card._mPct, t.dim)
+                        card._mNodes:SetText("Different from active loadout · click Apply")
+                        SetTC(card._mNodes, t.dim)
+                    end
                     card._mWell:Show()
                 else
                     card._mWell:Hide()
@@ -775,9 +1055,6 @@ function Talents:RenderContent(content, activeSpecID, sidebar)
 
     -- ── Leveling Milestone Card (ONLY when below max level — no ENDGAME iLvl box) ─
     local build = activeBuildForLeveling
-    local playerLevel = UnitLevel("player") or 1
-    local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion())
-        or (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 90
     if playerLevel < maxLevel and build then
         local hasLevelPath = build.levelPath and next(build.levelPath)
         local mh = hasLevelPath and 108 or 72
@@ -1318,7 +1595,7 @@ function Talents:RenderGearFitCard(content, activeSpecID, padL, w, y, t, Track)
 
     local numSpecs = (GetNumSpecializations and GetNumSpecializations()) or 0
     local pvxMode = (self.viewBuildType == "pvp") and "pvp" or "pve"
-    local scores, bestSpec, bestScore, weaponNotes = {}, nil, 0, {}
+    local scores, bestSpec, bestScore, secondScore, weaponNotes = {}, nil, 0, 0, {}
 
     local mhLink = GetInventoryItemLink and GetInventoryItemLink("player", 16)
     local ohLink = GetInventoryItemLink and GetInventoryItemLink("player", 17)
@@ -1365,7 +1642,7 @@ function Talents:RenderGearFitCard(content, activeSpecID, padL, w, y, t, Track)
                     if slotID ~= 4 and not ((slotID == 16 or slotID == 17) and not weaponsOK) then
                         local link = GetInventoryItemLink("player", slotID)
                         if link and readStats(link) then
-                            local stats = U.ReadItemStats(link)
+                            local stats = (U and U.ReadItemStats) and U.ReadItemStats(link) or readStats(link)
                             local weights = sw[pvxMode] or sw.pve
                             if weights and stats then
                                 for stat, value in pairs(stats) do
@@ -1378,38 +1655,71 @@ function Talents:RenderGearFitCard(content, activeSpecID, padL, w, y, t, Track)
                 if not weaponsOK then weaponNotes[sID] = true end
                 scores[sID] = math.floor(total)
                 if total > bestScore then bestScore = total; bestSpec = sID end
+                if sID ~= activeSpecID and total > secondScore then secondScore = total end
             end
         end
     end
 
     local activeScore = scores[activeSpecID] or 0
-    if bestSpec and bestSpec ~= activeSpecID and activeScore > 0 then
-        local pctDiff = math.floor(((bestScore - activeScore) / activeScore) * 100)
-        if pctDiff >= 5 then
-            local function BuildFitCard()
-                local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
-                f._hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                f._hdr:SetFont(t.font, 9, "OUTLINE")
-                f._hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
-                f._body = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                f._body:SetFont(t.font, 9, "")
-                f._body:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -24)
-                f._body:SetJustifyH("LEFT")
-                f._body:SetWordWrap(true)
-                return f
-            end
+    if activeScore > 0 then
+        local function BuildFitCard()
+            local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            f._hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._hdr:SetFont(t.font, 9, "OUTLINE")
+            f._hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
+            f._body = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._body:SetFont(t.font, 9, "")
+            f._body:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -24)
+            f._body:SetJustifyH("LEFT")
+            f._body:SetWordWrap(true)
+            f._badge = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            f._badge:SetFont(t.font, 9, "OUTLINE")
+            f._badge:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+            return f
+        end
+
+        local pctDiff = (bestSpec and bestSpec ~= activeSpecID)
+            and math.floor(((bestScore - activeScore) / activeScore) * 100)
+            or 0
+
+        if bestSpec and bestSpec ~= activeSpecID and pctDiff >= 5 then
             local fcard = (L and L.Acquire) and L:Acquire("retail_talents_fit_card", content, BuildFitCard) or BuildFitCard()
-            fcard:SetSize(w, 64)
+            fcard:SetSize(w, 56)
             fcard:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
             SetBD(fcard, t.card, t.warn)
             fcard._hdr:SetText("GEAR-TO-SPEC FIT  ·  +" .. pctDiff .. "% for " .. GetSpecNameByID(bestSpec))
             SetTC(fcard._hdr, t.warn)
             local note = weaponNotes[bestSpec] and " (armor + accessories only; weapon type differs)" or ""
             fcard._body:SetText("Equipped stats lean toward " .. GetSpecNameByID(bestSpec) .. " (" .. pvxMode:upper() .. ")" .. note .. ".")
-            fcard._body:SetWidth(w - 24)
+            fcard._body:SetWidth(math.max(w - 110, 140))
             SetTC(fcard._body, t.sub)
+            fcard._badge:SetText("Alt Fit")
+            SetTC(fcard._badge, t.warn)
+            fcard._badge:Show()
             Track(fcard)
-            y = y - 72
+            y = y - 64
+        else
+            local leadPct = (bestSpec == activeSpecID and secondScore > 0)
+                and math.floor(((activeScore - secondScore) / secondScore) * 100)
+                or 0
+            local fcard = (L and L.Acquire) and L:Acquire("retail_talents_fit_card", content, BuildFitCard) or BuildFitCard()
+            fcard:SetSize(w, 48)
+            fcard:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+            SetBD(fcard, t.card, t.ctaBorder)
+            if leadPct >= 1 then
+                fcard._hdr:SetText("GEAR-TO-SPEC FIT  ·  +" .. leadPct .. "% for " .. GetSpecNameByID(activeSpecID))
+            else
+                fcard._hdr:SetText("GEAR-TO-SPEC FIT  ·  " .. GetSpecNameByID(activeSpecID))
+            end
+            SetTC(fcard._hdr, t.gold)
+            fcard._body:SetText("Equipped stats match your active spec for " .. pvxMode:upper() .. ".")
+            fcard._body:SetWidth(math.max(w - 110, 140))
+            SetTC(fcard._body, t.sub)
+            fcard._badge:SetText("Good Match")
+            SetTC(fcard._badge, t.ok)
+            fcard._badge:Show()
+            Track(fcard)
+            y = y - 56
         end
     end
     return y

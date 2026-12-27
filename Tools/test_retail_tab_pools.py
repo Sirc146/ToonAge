@@ -126,7 +126,20 @@ Enum = {
 RAID_CLASS_COLORS = {
     HUNTER = { r = 0.667, g = 0.827, b = 0.447, colorStr = "ffabd473" },
     MAGE   = { r = 0.247, g = 0.780, b = 0.922, colorStr = "ff3fc7eb" },
+    ROGUE  = { r = 1.000, g = 0.957, b = 0.408, colorStr = "fffff468" },
 }
+LOCALIZED_CLASS_NAMES_MALE = {
+    HUNTER = "Hunter",
+    MAGE   = "Mage",
+    ROGUE  = "Rogue",
+}
+C_SpecializationInfo = {
+    GetAllSelectedPvpTalentIDs = function() return { 501, 502, 0 } end,
+    GetPvpTalentSlotInfo = function() return { availableTalentIDs = { 501, 502, 503, 504 } } end,
+}
+GetPvpTalentInfoByID = function(id)
+    return id, "PvPTalent_" .. tostring(id), 134400, (id == 501 or id == 502), false, 90000 + id
+end
 C_Timer = {
     After = function() end,
     NewTicker = function() return { Cancel = function() end } end,
@@ -554,6 +567,7 @@ def main():
         "Modules/Gear/Gear.lua",
         "Modules/Character/TalentLoadoutPill.lua",
         "Modules/Character/Talents.lua",
+        "Modules/Character/TalentsPvP.lua",
         "Modules/Combat/Rotation.lua",
         "Modules/Progression/Delves.lua",
         "Modules/Progression/Weekly.lua",
@@ -563,6 +577,17 @@ def main():
 
     # Stub non-tab collaborators
     lua.execute(r"""
+        ToonAge.Data.TalentsPvP = {
+            GetForSpec = function() return { heroSpec = "Sentinel" } end,
+        }
+        ToonAge.Data.PvPMatchups = {
+            GetForSpec = function()
+                return {
+                    favorable = { "MAGE" },
+                    unfavorable = { { class = "ROGUE", tip = "Flare stealth openers." } },
+                }
+            end,
+        }
         ToonAge:RegisterModule("CombatState", {
             state = { inCombat = false },
             GetNextAbility = function() return 1, nil end,
@@ -635,11 +660,14 @@ def main():
     test_tab("guide (missing timeline)", 'ToonAge.modules.QuestTracker._forcedChoice = { mode="missing", header="Missing" }; ToonAge.modules.QuestTracker._expansionPinned = false; ToonAge.modules.QuestTracker._showMissedForGuide = nil', "QuestTracker")
     test_tab("gear (player)", 'ToonAge.modules.Gear.viewMode = "player"', "Gear")
     test_tab("gear (target)", 'ToonAge.modules.Gear.viewMode = "target"', "Gear")
-    test_tab("talents (with string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "solo"', "Talents")
-    test_tab("talents (no string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
-    test_tab("talents (sandbox spec)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "spec"', "Talents")
-    test_tab("talents (sandbox hero)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents.sandboxTree = "hero"', "Talents")
-    test_tab("rotation", 'ToonAge.modules.Talents.viewMode = "builds"', "Rotation")
+    test_tab("talents (with string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.Talents.viewBuildType = "solo"', "Talents")
+    test_tab("talents (no string)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
+    test_tab("talents (customize tiles)", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents._editingSlots = true; ToonAge.modules.Talents.viewBuildType = "mplus"', "Talents")
+    test_tab("talents (sandbox spec)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.Talents.sandboxTree = "spec"', "Talents")
+    test_tab("talents (sandbox hero)", 'ToonAge.modules.Talents.viewMode = "sandbox"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.Talents.sandboxTree = "hero"', "Talents")
+    test_tab("talents (pvp talents)", 'ToonAge.modules.Talents.viewMode = "pvp"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.TalentsPvP.activePanel = "pvp"', "Talents")
+    test_tab("talents (pvp matchups)", 'ToonAge.modules.Talents.viewMode = "pvp"; ToonAge.modules.Talents._editingSlots = false; ToonAge.modules.TalentsPvP.activePanel = "matchups"', "Talents")
+    test_tab("rotation", 'ToonAge.modules.Talents.viewMode = "builds"; ToonAge.modules.Talents._editingSlots = false', "Rotation")
     test_tab("delves (bountiful)", 'GetAverageItemLevel = function() return 296, 296 end', "Delves")
     test_tab("delves (low tier)", 'GetAverageItemLevel = function() return 245, 245 end', "Delves")
     test_tab("weekly (+ WorldQuests sidebar)", "", "Weekly")
