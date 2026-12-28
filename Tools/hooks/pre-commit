@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PY=""
+if [ -n "${TOONAGE_PYTHON:-}" ] && [ -x "${TOONAGE_PYTHON}" ]; then
+    PY="$TOONAGE_PYTHON"
+fi
+if [ -z "$PY" ]; then
+    for cand in python3 python "py -3.12" "py -3"; do
+        # shellcheck disable=SC2086
+        if $cand -c "import luaparser" >/dev/null 2>&1; then
+            PY="$cand"
+            break
+        fi
+    done
+fi
+if [ -z "$PY" ] && [ -n "${LOCALAPPDATA:-}" ]; then
+    WIN_PY312="$(printf '%s' "$LOCALAPPDATA" | tr '\\' '/')/Programs/Python/Python312/python.exe"
+    if [ -x "$WIN_PY312" ] && "$WIN_PY312" -c "import luaparser" >/dev/null 2>&1; then
+        PY="$WIN_PY312"
+    fi
+fi
+if [ -z "$PY" ]; then
+    for cand in python python3 "py -3"; do
+        # shellcheck disable=SC2086
+        if $cand -c "import sys" >/dev/null 2>&1; then
+            PY="$cand"
+            break
+        fi
+    done
+fi
+if [ -z "$PY" ]; then
+    echo "[BLOCKED] No working Python interpreter found for pre-commit hook." >&2
+    exit 1
+fi
+# shellcheck disable=SC2086
+exec $PY "$HOOK_DIR/pre_commit.py" "$@"
