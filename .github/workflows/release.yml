@@ -87,6 +87,7 @@ jobs:
                    --exclude='*.pyc' \
                    --exclude='*.py' \
                    --exclude='CLAUDE.md' \
+                   --exclude='REPO-MAINTENANCE.md' \
                    --exclude='.rules.md' \
                    --exclude='.gitignore' \
                    ./ release/ToonAge/
