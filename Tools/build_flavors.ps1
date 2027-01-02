@@ -201,6 +201,75 @@ function Get-TocFiles {
     return $files
 }
 
+function Get-WowClientBuild {
+    param(
+        [string] $WowRoot,
+        [string] $ClientDir
+    )
+    $buildInfo = Join-Path $WowRoot '.build.info'
+    if (-not (Test-Path -LiteralPath $buildInfo)) { return 'unknown' }
+    $productMap = @{
+        '_retail_'      = 'wow'
+        '_ptr_'         = 'wowt'
+        '_xptr_'        = 'wowxptr'
+        '_forever_'     = 'wow_classic_titan'
+        '_anniversary_' = 'wow_anniversary'
+        '_classic_'     = 'wow_classic'
+        '_classic_era_' = 'wow_classic_era'
+    }
+    $lines = @(Get-Content -LiteralPath $buildInfo -ErrorAction SilentlyContinue)
+    if ($lines.Count -lt 2) { return 'unknown' }
+    $headers = @($lines[0] -split '\|' | ForEach-Object { ($_ -split '!')[0] })
+    $verIdx = [array]::IndexOf($headers, 'Version')
+    $prodIdx = [array]::IndexOf($headers, 'Product')
+    if ($verIdx -lt 0 -or $prodIdx -lt 0) { return 'unknown' }
+    $wanted = $productMap[$ClientDir]
+    if ($wanted) {
+        for ($i = 1; $i -lt $lines.Count; $i++) {
+            $cols = @($lines[$i] -split '\|')
+            if ($cols.Count -gt [Math]::Max($verIdx, $prodIdx) -and $cols[$prodIdx] -eq $wanted) {
+                return $cols[$verIdx]
+            }
+        }
+    }
+    return 'unknown'
+}
+
+function Write-ToonAgeInstallLog {
+    param(
+        [string] $WowRoot,
+        [string] $RepoRoot,
+        [string] $FlavorName,
+        [string] $ClientDir,
+        [string] $BackupLocation,
+        [string] $BackupSha256
+    )
+    # Local append-only install log stored strictly outside git.
+    $logDir = Join-Path $WowRoot 'ToonAge_Backups'
+    if (-not (Test-Path -LiteralPath $logDir)) {
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    }
+    $logPath = Join-Path $logDir 'install_log.tsv'
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        $header = "timestamp_utc`tflavor`tclient_dir`tclient_build`tbranch`tcommit`tbackup_location`tbackup_sha256"
+        [System.IO.File]::WriteAllText($logPath, $header + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $stampUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $buildVer = Get-WowClientBuild -WowRoot $WowRoot -ClientDir $ClientDir
+    $branch = 'unknown'
+    $commit = 'unknown'
+    try {
+        $bOut = (git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $bOut) { $branch = "$bOut".Trim() }
+        $cOut = (git -C $RepoRoot rev-parse --short HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $cOut) { $commit = "$cOut".Trim() }
+    } catch { }
+    $bkLoc = if ($BackupLocation) { $BackupLocation } else { 'none' }
+    $bkSha = if ($BackupSha256) { $BackupSha256 } else { 'none' }
+    $row = "$stampUtc`t$FlavorName`t$ClientDir`t$buildVer`t$branch`t$commit`t$bkLoc`t$bkSha`n"
+    [System.IO.File]::AppendAllText($logPath, $row, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 # Scaffold flavors omitted from public -Release packaging (still buildable by name).
 # Classic Era (incl. Hardcore & Season of Discovery) graduated to a full shipped
 # Anniversary-style Lv 60 advisor; Cata and Wrath are not in $Builds.
@@ -438,6 +507,8 @@ foreach ($name in $targets.Keys) {
             # Pre-install SavedVariables backup (Rubric v2 #8). Stored strictly
             # under <WoW>\ToonAge_Backups\<client>\<timestamp>\ (never inside the
             # git repo or release zips), keeping the 10 most recent snapshots.
+            $savedBackupDir = 'none'
+            $savedBackupSha = 'none'
             try {
                 $wtfRoot = Join-Path (Join-Path $WowPath $clientDir) 'WTF\Account'
                 if (Test-Path -LiteralPath $wtfRoot) {
@@ -447,10 +518,25 @@ foreach ($name in $targets.Keys) {
                         $backupBase = Join-Path (Join-Path $WowPath 'ToonAge_Backups') $clientDir
                         $backupDir  = Join-Path $backupBase $stamp
                         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+                        $hashes = @()
                         foreach ($sv in $svFiles) {
                             $acct = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $sv.FullName))
                             $destName = if ($acct) { "{0}_{1}" -f $acct, $sv.Name } else { $sv.Name }
-                            Copy-Item -LiteralPath $sv.FullName -Destination (Join-Path $backupDir $destName) -Force
+                            $destPath = Join-Path $backupDir $destName
+                            Copy-Item -LiteralPath $sv.FullName -Destination $destPath -Force
+                            $fh = (Get-FileHash -LiteralPath $destPath -Algorithm SHA256).Hash
+                            $hashes += "$destName`:$fh"
+                        }
+                        if ($hashes.Count -gt 0) {
+                            $savedBackupDir = $backupDir
+                            $joined = ($hashes | Sort-Object) -join '|'
+                            $shaObj = [System.Security.Cryptography.SHA256]::Create()
+                            try {
+                                $bytes = [System.Text.Encoding]::UTF8.GetBytes($joined)
+                                $savedBackupSha = [System.BitConverter]::ToString($shaObj.ComputeHash($bytes)).Replace('-', '').ToLower()
+                            } finally {
+                                $shaObj.Dispose()
+                            }
                         }
                         # Keep last 10 snapshots per flavor
                         $old = @(Get-ChildItem -LiteralPath $backupBase -Directory -ErrorAction SilentlyContinue |
@@ -479,6 +565,11 @@ foreach ($name in $targets.Keys) {
                 }
                 Copy-Item -LiteralPath $out -Destination $target -Recurse -Force -ErrorAction Stop
                 Write-Host "  installed -> $clientDir" -ForegroundColor Green
+                try {
+                    Write-ToonAgeInstallLog -WowRoot $WowPath -RepoRoot $Root -FlavorName $name -ClientDir $clientDir -BackupLocation $savedBackupDir -BackupSha256 $savedBackupSha
+                } catch {
+                    Write-Warning "  install log write skipped: $($_.Exception.Message)"
+                }
             } catch {
                 $msg = $_.Exception.Message
                 if ($msg -match 'being used by another process|denied.*because it is') {

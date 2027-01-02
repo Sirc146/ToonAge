@@ -13,6 +13,8 @@ ignore:
     - .agents
     - .rules.md
     - CLAUDE.md
+    - AGENTS.md
+    - .gitattributes
     - REPO-MAINTENANCE.md
     - _workflows
     - deepseek-tui

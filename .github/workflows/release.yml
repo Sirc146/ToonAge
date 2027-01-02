@@ -87,6 +87,8 @@ jobs:
                    --exclude='*.pyc' \
                    --exclude='*.py' \
                    --exclude='CLAUDE.md' \
+                   --exclude='AGENTS.md' \
+                   --exclude='.gitattributes' \
                    --exclude='REPO-MAINTENANCE.md' \
                    --exclude='.rules.md' \
                    --exclude='.gitignore' \
