@@ -217,7 +217,13 @@ probes = re.findall(r"^== (.+) ==$", report[report.index("== Probes =="):report.
 check("probe sections in Forever's order", probes,
       ["Probes", "Client", "Professions and skills", "Professions", "Character sheet",
        "Skill lines: C_SkillInfo", "Talent tree geometry", "Spell ranks", "Combat", "Map",
-       "Reputation", "Scroll tooltips in your bags"])
+       "Reputation", "Scroll tooltips in your bags", "Wave 9 & Calendar APIs"])
+check("Wave 9 & Calendar probe names C_Calendar, C_TransmogCollection, GetNumSavedInstances",
+      all(s in report for s in (
+          "C_Calendar.GetMonthInfo(0)",
+          "C_TransmogCollection.GetItemInfo(19019)",
+          "GetNumSavedInstances()",
+      )))
 check("a missing API probes as 'missing', not an error",
       "UnitDefense(player)  ->  missing" in report)
 check("Forever's map probe names the waypoint APIs",

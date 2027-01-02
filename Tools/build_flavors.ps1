@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds a per-client working copy of ToonAge into each version folder.
 
@@ -77,6 +77,7 @@ param(
     [switch] $Install,
     [switch] $Prune,
     [switch] $Check,
+    [switch] $Release,
     [string] $WowPath = 'C:\Program Files (x86)\World of Warcraft'
 )
 
@@ -174,19 +175,17 @@ $InstallDirs = @{
 # would otherwise be missing from the folder WoW loads.
 #
 # Forever, Anniversary, Mists and Classic Era load Core\Utils.lua, Core\UI.lua,
-# Core\Layout.lua and Core\Theme.lua, which point at Media\icons and
-# Media\frame (glyphs, tab art, the classic ring). Forever also points at both
-# folders from Modules\Forever\Talents.lua and CastLog.lua. Theme.lua names a
-# Media\glass kit, but those files are not in the repo and Theme:Select("classic")
-# does not read them, so that folder is not copied.
-#
-# Retail, PTR and Remix load the same core files and omit the same folders.
-# Their build contents stay as they are.
+# Core\Layout.lua and Core\Theme.lua, which point at Media\icons, Media\frame,
+# and Media\glass (glyphs, tab art, talent frames, and the Modern Azeroth glass
+# crown/control kit).
 $AssetDirs = @{
-    'Forever'     = @('Media\icons', 'Media\frame')
-    'Anniversary' = @('Media\icons', 'Media\frame')
-    'Mists'       = @('Media\icons', 'Media\frame')
-    'Classic Era' = @('Media\icons', 'Media\frame')
+    'Retail'      = @('Media\icons', 'Media\frame', 'Media\glass')
+    'PTR'         = @('Media\icons', 'Media\frame', 'Media\glass')
+    'Remix'       = @('Media\icons', 'Media\frame', 'Media\glass')
+    'Forever'     = @('Media\icons', 'Media\frame', 'Media\glass')
+    'Anniversary' = @('Media\icons', 'Media\frame', 'Media\glass')
+    'Mists'       = @('Media\icons', 'Media\frame', 'Media\glass')
+    'Classic Era' = @('Media\icons', 'Media\frame', 'Media\glass')
 }
 
 function Get-TocFiles {
@@ -202,11 +201,22 @@ function Get-TocFiles {
     return $files
 }
 
+# Scaffold flavors omitted from public -Release packaging (still buildable by name).
+# Classic Era (incl. Hardcore & Season of Discovery) graduated to a full shipped
+# Anniversary-style Lv 60 advisor; Cata and Wrath are not in $Builds.
+$ScaffoldFlavors = @()
+
 $targets = if ($Flavor) {
     if (-not $Builds.Contains($Flavor)) {
         throw "Unknown flavor '$Flavor'. Known: $($Builds.Keys -join ', ')"
     }
     @{ $Flavor = $Builds[$Flavor] }
+} elseif ($Release) {
+    $ship = [ordered]@{}
+    foreach ($k in $Builds.Keys) {
+        if ($ScaffoldFlavors -notcontains $k) { $ship[$k] = $Builds[$k] }
+    }
+    $ship
 } else { $Builds }
 
 # ── Check ────────────────────────────────────────────────────────────────
@@ -425,6 +435,34 @@ foreach ($name in $targets.Keys) {
         }
 
         if ($PSCmdlet.ShouldProcess($target, 'replace installed addon')) {
+            # Pre-install SavedVariables backup (Rubric v2 #8). Stored strictly
+            # under <WoW>\ToonAge_Backups\<client>\<timestamp>\ (never inside the
+            # git repo or release zips), keeping the 10 most recent snapshots.
+            try {
+                $wtfRoot = Join-Path (Join-Path $WowPath $clientDir) 'WTF\Account'
+                if (Test-Path -LiteralPath $wtfRoot) {
+                    $svFiles = @(Get-ChildItem -LiteralPath $wtfRoot -Recurse -File -Filter 'ToonAge*.lua' -ErrorAction SilentlyContinue)
+                    if ($svFiles.Count -gt 0) {
+                        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                        $backupBase = Join-Path (Join-Path $WowPath 'ToonAge_Backups') $clientDir
+                        $backupDir  = Join-Path $backupBase $stamp
+                        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+                        foreach ($sv in $svFiles) {
+                            $acct = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $sv.FullName))
+                            $destName = if ($acct) { "{0}_{1}" -f $acct, $sv.Name } else { $sv.Name }
+                            Copy-Item -LiteralPath $sv.FullName -Destination (Join-Path $backupDir $destName) -Force
+                        }
+                        # Keep last 10 snapshots per flavor
+                        $old = @(Get-ChildItem -LiteralPath $backupBase -Directory -ErrorAction SilentlyContinue |
+                                 Sort-Object Name -Descending | Select-Object -Skip 10)
+                        foreach ($d in $old) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+                        Write-Host "  backed up $($svFiles.Count) SavedVariables file(s) -> $backupDir" -ForegroundColor DarkCyan
+                    }
+                }
+            } catch {
+                Write-Warning "  SavedVariables backup skipped: $($_.Exception.Message)"
+            }
+
             # Catch EVERYTHING here, and never rethrow.
             #
             # One client being open must not stop the others. With

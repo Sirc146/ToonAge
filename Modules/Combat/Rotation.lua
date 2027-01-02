@@ -83,7 +83,15 @@ function Rotation:OnEvent(event, ...)
         self.currentRole = UnitGroupRolesAssigned("player") or "DAMAGER"
 
         if TA.UI and TA.UI.activeTab == "rotation" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh()
+            else
+                if TA.Layout and TA.Layout.ReleasePane then
+                    TA.Layout:ReleasePane(TA.UI.contentChild)
+                    TA.Layout:ReleasePane(TA.UI.sideChild)
+                end
+                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            end
         end
         if self.predictBar then self:UpdatePrediction() end
     end
@@ -102,7 +110,15 @@ function Rotation:OnEvent(event, ...)
             -- currentView but never refreshed the visible tab, so the old
             -- view stayed on screen until something else forced a rebuild.
             if TA.UI and TA.UI.activeTab == "rotation" then
-                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                if TA.QueueUIRefresh then
+                    TA:QueueUIRefresh()
+                else
+                    if TA.Layout and TA.Layout.ReleasePane then
+                        TA.Layout:ReleasePane(TA.UI.contentChild)
+                        TA.Layout:ReleasePane(TA.UI.sideChild)
+                    end
+                    self:Render(TA.UI.contentChild, TA.UI.sideChild)
+                end
             end
             if self.predictBar then self:UpdatePrediction() end
         end
@@ -186,8 +202,10 @@ end
 -- ── Main render ────────────────────────────────────────────────────────
 function Rotation:Render(content, sidebar)
     for _, f in ipairs(self.frames) do
-        f:Hide()
-        f:SetParent(nil)
+        if not f._laKind then
+            f:Hide()
+            f:SetParent(nil)
+        end
     end
     self.frames = {}
 
@@ -204,8 +222,24 @@ end
 function Rotation:RenderSidebar(parent, specID, level, groupType)
     local y = -8
 
+    local L = TA.Layout
+    local function FS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(parent, layer or "OVERLAY")
+            or parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
+    local function Tex(layer)
+        local t = (L and L.AcquireTexture)
+            and L:AcquireTexture(parent, layer or "ARTWORK")
+            or parent:CreateTexture(nil, layer or "ARTWORK")
+        if not t._laRegion then table.insert(self.frames, t) end
+        return t
+    end
+
     local function AddLabel(text, r, g, b, size)
-        local f = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, size or 10, "OUTLINE")
         f:SetText(text)
         f:SetTextColor(r or 1, g or 0.82, b or 0, 1)
@@ -213,18 +247,16 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         f:SetWidth(parent:GetWidth() - 12)
         f:SetJustifyH("LEFT")
         y = y - (f:GetStringHeight() + 4)
-        table.insert(self.frames, f)
         return f
     end
 
     local function AddDivider()
-        local line = parent:CreateTexture(nil, "ARTWORK")
+        local line = Tex("ARTWORK")
         line:SetHeight(1)
         line:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
         line:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
         line:SetColorTexture(0.30, 0.30, 0.35, 0.4)
         y = y - 8
-        table.insert(self.frames, line)
     end
 
     AddLabel("View", 0.62, 0.59, 0.55, 9)
@@ -236,18 +268,31 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         { id = "aoe", label = viewLabels.aoe, dot = { 1.00, 0.60, 0.10 } },
         { id = "st", label = viewLabels.st, dot = { 0.29, 1.00, 0.48 } },
     }
-
     for _, view in ipairs(views) do
-        local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        local btn = (L and L.Acquire)
+            and L:Acquire("rot_view_btn", parent, function()
+                local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+                b:SetBackdrop({
+                    bgFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeSize = 1,
+                })
+                local dot = b:CreateTexture(nil, "ARTWORK")
+                dot:SetSize(8, 8)
+                dot:SetPoint("LEFT", b, "LEFT", 8, 0)
+                b._dot = dot
+                local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                lbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+                lbl:SetPoint("LEFT", b, "LEFT", 22, 0)
+                lbl:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+                lbl:SetJustifyH("LEFT")
+                b._lbl = lbl
+                return b
+            end)
+            or CreateFrame("Button", nil, parent, "BackdropTemplate")
         btn:SetHeight(24)
         btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
         btn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
-        btn:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-
         local isActive = (self.currentView == view.id)
         if isActive then
             btn:SetBackdropColor(0.10, 0.08, 0.00, 1)
@@ -256,27 +301,21 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
             btn:SetBackdropColor(0.06, 0.06, 0.06, 1)
             btn:SetBackdropBorderColor(0.55, 0.40, 0.08, 0.3)
         end
-
-        local dot = btn:CreateTexture(nil, "ARTWORK")
-        dot:SetSize(8, 8)
-        dot:SetPoint("LEFT", btn, "LEFT", 8, 0)
-        dot:SetColorTexture(view.dot[1], view.dot[2], view.dot[3], 1)
-
-        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        lbl:SetText(view.label)
-        lbl:SetTextColor(isActive and 1 or 0.55, isActive and 0.82 or 0.44, isActive and 0 or 0.25, 1)
-        lbl:SetPoint("LEFT", btn, "LEFT", 22, 0)
-        lbl:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
-        lbl:SetJustifyH("LEFT")
+        if btn._dot then
+            btn._dot:SetColorTexture(view.dot[1], view.dot[2], view.dot[3], 1)
+            btn._lbl:SetText(view.label)
+            btn._lbl:SetTextColor(isActive and 1 or 0.55, isActive and 0.82 or 0.44, isActive and 0 or 0.25, 1)
+        end
 
         btn:SetScript("OnClick", function()
             self.currentView = view.id
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then TA:QueueUIRefresh("ROT_VIEW")
+            elseif TA.UI and TA.UI.SetTab then TA.UI:SetTab("rotation")
+            else self:Render(TA.UI.contentChild, TA.UI.sideChild) end
         end)
 
         y = y - 28
-        table.insert(self.frames, btn)
+        if not btn._laKind then table.insert(self.frames, btn) end
     end
 
     AddDivider()
@@ -289,28 +328,36 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         { "Group", groupType == "solo" and "Solo" or groupType == "party" and "Party" or "Raid" },
     }
     for _, row in ipairs(statRows) do
-        local f = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         f:SetText("|cFF8B7040" .. row[1] .. "|r  " .. row[2])
         f:SetPoint("TOPLEFT", parent, "TOPLEFT", 6, y)
         f:SetWidth(parent:GetWidth() - 12)
         y = y - 16
-        table.insert(self.frames, f)
     end
 
     AddDivider()
     AddLabel("Overlay", 0.62, 0.59, 0.55, 9)
 
-    -- Prediction bar toggle
-    local predictBtn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    -- Prediction bar toggle (pooled)
+    local predictBtn = (L and L.Acquire)
+        and L:Acquire("rot_predict_btn", parent, function()
+            local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+            b:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            lbl:SetPoint("LEFT", b, "LEFT", 8, 0)
+            b._lbl = lbl
+            return b
+        end)
+        or CreateFrame("Button", nil, parent, "BackdropTemplate")
     predictBtn:SetHeight(22)
     predictBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, y)
     predictBtn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, y)
-    predictBtn:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
-    })
 
     local isBarVisible = self.predictBar and self.predictBar:IsVisible()
     predictBtn:SetBackdropColor(
@@ -325,27 +372,26 @@ function Rotation:RenderSidebar(parent, specID, level, groupType)
         isBarVisible and 0.40 or 0.06,
         0.8
     )
-
-    local predictLbl = predictBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    predictLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    predictLbl:SetText((isBarVisible and (ToonAge.Utils.Glyph("pip", "4AFF7A") .. " ") or (ToonAge.Utils.Glyph("pip", "666666") .. " ")) .. "Next 3 Bar")
-    predictLbl:SetPoint("LEFT", predictBtn, "LEFT", 8, 0)
-    predictLbl:SetTextColor(
-        isBarVisible and 0.92 or 0.55,
-        isBarVisible and 0.90 or 0.44,
-        isBarVisible and 0.87 or 0.30,
-        1
-    )
+    if predictBtn._lbl then
+        predictBtn._lbl:SetText((isBarVisible and (ToonAge.Utils.Glyph("pip", "4AFF7A") .. " ") or (ToonAge.Utils.Glyph("pip", "666666") .. " ")) .. "Next 3 Bar")
+        predictBtn._lbl:SetTextColor(
+            isBarVisible and 0.92 or 0.55,
+            isBarVisible and 0.90 or 0.44,
+            isBarVisible and 0.87 or 0.30,
+            1
+        )
+    end
 
     predictBtn:SetScript("OnClick", function()
         self:TogglePredictBar()
-        -- Refresh sidebar to update button state
         if TA.UI and TA.UI.activeTab == "rotation" then
-            self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then TA:QueueUIRefresh("ROT_PREDICT")
+            elseif TA.UI.SetTab then TA.UI:SetTab("rotation")
+            else self:Render(TA.UI.contentChild, TA.UI.sideChild) end
         end
     end)
     y = y - 26
-    table.insert(self.frames, predictBtn)
+    if not predictBtn._laKind then table.insert(self.frames, predictBtn) end
 
     parent:SetHeight(math.abs(y) + 10)
 end
@@ -354,13 +400,40 @@ end
 -- Returns the pixel height consumed (caller advances y by this amount).
 function Rotation:RenderSpellRow(parent, y, w, padL, entry, isCD, isNext)
     local h = isCD and 36 or 46
+    local L = TA.Layout
 
-    local row = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    local function BuildRow()
+        local r = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+        r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        r._badgeLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._badgeLbl:SetPoint("LEFT", r, "LEFT", 6, 0)
+        r._badgeLbl:SetWidth(26)
+        r._badgeLbl:SetJustifyH("CENTER")
+
+        r._ico = r:CreateTexture(nil, "ARTWORK")
+        r._ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+        r._nameLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._nameLbl:SetJustifyH("LEFT")
+
+        r._whyLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._whyLbl:SetFont(STANDARD_TEXT_FONT, 9)
+        r._whyLbl:SetTextColor(0.52, 0.48, 0.34, 1)
+        r._whyLbl:SetJustifyH("LEFT")
+        r._whyLbl:SetWordWrap(false)
+
+        r._nextLbl = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r._nextLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        r._nextLbl:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+        return r
+    end
+
+    local row = (L and L.Acquire)
+        and L:Acquire("rot_spell_row", parent, BuildRow)
+        or BuildRow()
     row:SetSize(w, h)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", padL, y)
-    row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     if isNext then
-        -- "Press Next" highlight: bright green glow border
         row:SetBackdropColor(0.04, 0.12, 0.02, 0.98)
         row:SetBackdropBorderColor(0.20, 0.92, 0.40, 0.95)
     elseif entry.isMajorCd then
@@ -373,60 +446,55 @@ function Rotation:RenderSpellRow(parent, y, w, padL, entry, isCD, isNext)
         row:SetBackdropColor(0.03, 0.03, 0.03, 0.95)
         row:SetBackdropBorderColor(0.35, 0.28, 0.06, 0.40)
     end
-    table.insert(self.frames, row)
+    if not row._laKind then table.insert(self.frames, row) end
 
-    -- Left badge: priority number or CD tag
     local badgeW = 26
-    local badgeLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local badgeLbl = row._badgeLbl
     badgeLbl:SetFont(STANDARD_TEXT_FONT, entry.priority and 13 or 8, "OUTLINE")
     badgeLbl:SetText(entry.priority and tostring(entry.priority) or (entry.isMajorCd and "MJCD" or "CD"))
     badgeLbl:SetTextColor(1, entry.priority and 0.82 or 0.55, 0, 1)
-    badgeLbl:SetPoint("LEFT", row, "LEFT", 6, 0)
-    badgeLbl:SetWidth(badgeW)
-    badgeLbl:SetJustifyH("CENTER")
 
-    -- Spell icon
     local iconSize = h - 10
     local iconLeft = badgeW + 10
     if entry.spellID then
         local tex = U.GetSpellTexture(entry.spellID)
-        local ico = row:CreateTexture(nil, "ARTWORK")
-        ico:SetSize(iconSize, iconSize)
-        ico:SetPoint("LEFT", row, "LEFT", iconLeft, 0)
-        ico:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
-        ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row._ico:ClearAllPoints()
+        row._ico:SetSize(iconSize, iconSize)
+        row._ico:SetPoint("LEFT", row, "LEFT", iconLeft, 0)
+        row._ico:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+        row._ico:Show()
+    else
+        row._ico:Hide()
     end
     local textLeft = iconLeft + iconSize + 6
 
-    -- Spell name
-    local nameLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local nameLbl = row._nameLbl
     nameLbl:SetFont(STANDARD_TEXT_FONT, isCD and 10 or 11, "OUTLINE")
     local shown = entry.name or "Unknown"
     if entry.approximate then shown = shown .. " (approximate)" end
     nameLbl:SetText(shown)
     nameLbl:SetTextColor(isCD and 0.90 or 1, isCD and 0.72 or 0.82, isCD and 0.42 or 0, 1)
+    nameLbl:ClearAllPoints()
     nameLbl:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -5)
     nameLbl:SetWidth(w - textLeft - 8)
-    nameLbl:SetJustifyH("LEFT")
 
-    -- Why explanation (bottom of row)
     if entry.why then
-        local whyLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        whyLbl:SetFont(STANDARD_TEXT_FONT, 9)
-        whyLbl:SetText(entry.why)
-        whyLbl:SetTextColor(0.52, 0.48, 0.34, 1)
-        whyLbl:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", textLeft, 5)
-        whyLbl:SetWidth(w - textLeft - 8)
-        whyLbl:SetJustifyH("LEFT")
-        whyLbl:SetWordWrap(false)
+        row._whyLbl:SetText(entry.why)
+        row._whyLbl:ClearAllPoints()
+        row._whyLbl:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", textLeft, 5)
+        row._whyLbl:SetWidth(w - textLeft - 8)
+        row._whyLbl:Show()
+    else
+        row._whyLbl:SetText("")
+        row._whyLbl:Hide()
     end
 
-    -- "Press Next" indicator on right side
     if isNext then
-        local nextLbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        nextLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        nextLbl:SetText(("|cFF4AFF7ANEXT " .. ToonAge.Utils.Glyph("arrow", "4AFF7A") .. "|r"))
-        nextLbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        row._nextLbl:SetText(("|cFF4AFF7ANEXT " .. ToonAge.Utils.Glyph("arrow", "4AFF7A") .. "|r"))
+        row._nextLbl:Show()
+    else
+        row._nextLbl:SetText("")
+        row._nextLbl:Hide()
     end
 
     return h + 4
@@ -437,35 +505,48 @@ function Rotation:RenderContent(content, rotData, specID, level)
     local y = -10
     local padL = 14
     local w = content:GetWidth() - 28
+    local L = TA.Layout
+
+    local function FS(layer)
+        local f = (L and L.AcquireFontString)
+            and L:AcquireFontString(content, layer or "OVERLAY")
+            or content:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        if not f._laRegion then table.insert(self.frames, f) end
+        return f
+    end
+    local function Tex(layer)
+        local t = (L and L.AcquireTexture)
+            and L:AcquireTexture(content, layer or "ARTWORK")
+            or content:CreateTexture(nil, layer or "ARTWORK")
+        if not t._laRegion then table.insert(self.frames, t) end
+        return t
+    end
 
     local function AddDivider(label)
         if label then
-            local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            local f = FS("OVERLAY")
             f:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
             f:SetText(label)
             f:SetTextColor(0.62, 0.59, 0.55, 1)
             f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
             y = y - 14
-            table.insert(self.frames, f)
         end
-        local line = content:CreateTexture(nil, "ARTWORK")
+        local line = Tex("ARTWORK")
         line:SetHeight(1)
         line:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
         line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
         line:SetColorTexture(0.30, 0.30, 0.35, 0.35)
         y = y - 8
-        table.insert(self.frames, line)
     end
 
     local listed = self:ListedView()
     if listed and (listed.empty or not listed.spells or #listed.spells == 0) then
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
         f:SetText("No suggestions for this spec")
         f:SetTextColor(0.85, 0.86, 0.88, 1)
         f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
         f:SetWidth(w)
-        table.insert(self.frames, f)
         content:SetHeight(80)
         return
     end
@@ -483,27 +564,50 @@ function Rotation:RenderContent(content, rotData, specID, level)
     end
 
     if specID and not self:HasVerified(specID) then
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        f:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-        f:SetText("No suggestions for this spec")
-        f:SetTextColor(0.85, 0.86, 0.88, 1)
-        f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-        f:SetWidth(w)
-        table.insert(self.frames, f)
-        content:SetHeight(80)
-        return
+        if not (rotData and rotData.priorities and #rotData.priorities > 0) then
+            local f = FS("OVERLAY")
+            f:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+            f:SetText("No suggestions for this spec")
+            f:SetTextColor(0.85, 0.86, 0.88, 1)
+            f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+            f:SetWidth(w)
+            content:SetHeight(80)
+            return
+        end
+        local function BuildBanner()
+            local b = CreateFrame("Frame", nil, content, "BackdropTemplate")
+            b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            b:SetBackdropColor(0.10, 0.08, 0.02, 0.92)
+            b:SetBackdropBorderColor(0.85, 0.65, 0.18, 0.55)
+            local bTxt = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            bTxt:SetFont(STANDARD_TEXT_FONT, 9, "")
+            bTxt:SetText("|cFFFFD100Reference guide (unverified):|r In-combat next-cast uses Blizzard's Assisted Combat. Priority list below is reference data.")
+            bTxt:SetTextColor(0.86, 0.84, 0.76, 1)
+            bTxt:SetPoint("LEFT", b, "LEFT", 10, 0)
+            bTxt:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+            bTxt:SetJustifyH("LEFT")
+            bTxt:SetWordWrap(true)
+            b._txt = bTxt
+            return b
+        end
+        local banner = (L and L.Acquire)
+            and L:Acquire("rot_unverified_banner", content, BuildBanner)
+            or BuildBanner()
+        banner:SetSize(w, 34)
+        banner:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
+        if not banner._laKind then table.insert(self.frames, banner) end
+        y = y - 42
     end
 
     -- Guard: empty data
     if not rotData or not rotData.priorities then
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
         f:SetText("No suggestions for this spec")
         f:SetTextColor(0.55, 0.50, 0.36, 1)
         f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
         f:SetWidth(w)
         f:SetWordWrap(true)
-        table.insert(self.frames, f)
         content:SetHeight(120)
         return
     end
@@ -511,7 +615,7 @@ function Rotation:RenderContent(content, rotData, specID, level)
     -- Overview tip
     if rotData.tip and rotData.tip ~= "" then
         AddDivider("OVERVIEW")
-        local tipF = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local tipF = FS("OVERLAY")
         tipF:SetFont(STANDARD_TEXT_FONT, 10)
         tipF:SetText(rotData.tip)
         tipF:SetTextColor(0.72, 0.68, 0.52, 1)
@@ -520,7 +624,6 @@ function Rotation:RenderContent(content, rotData, specID, level)
         tipF:SetJustifyH("LEFT")
         tipF:SetWordWrap(true)
         y = y - tipF:GetStringHeight() - 12
-        table.insert(self.frames, tipF)
     end
 
     -- Split priorities into normal vs cooldown vs defensive sections
@@ -575,7 +678,7 @@ function Rotation:RenderContent(content, rotData, specID, level)
                 contentHeight = (#cds * 40) + 8,
             })
             cdSection.frame:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-            table.insert(self.frames, cdSection.frame)
+            if not cdSection.frame._laKind then table.insert(self.frames, cdSection.frame) end
 
             local cdY = -4
             for _, entry in ipairs(cds) do
@@ -604,7 +707,7 @@ function Rotation:RenderContent(content, rotData, specID, level)
                 contentHeight = (#defensives * 40) + 8,
             })
             defSection.frame:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-            table.insert(self.frames, defSection.frame)
+            if not defSection.frame._laKind then table.insert(self.frames, defSection.frame) end
 
             local defY = -4
             for _, entry in ipairs(defensives) do
@@ -623,13 +726,12 @@ function Rotation:RenderContent(content, rotData, specID, level)
     end
 
     if #rotData.priorities == 0 then
-        local f = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local f = FS("OVERLAY")
         f:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
         f:SetText("Rotation priorities for this spec are being filled in.")
         f:SetTextColor(0.55, 0.50, 0.36, 1)
         f:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
         f:SetWidth(w)
-        table.insert(self.frames, f)
         y = y - 20
     end
 
@@ -1053,7 +1155,8 @@ function Rotation:UpdatePrediction()
         if t and IsInGroup and IsInGroup() then
             local pct = math.floor(t.pct + 0.5)
             local col = (pct < 40 and "|cFFFF4444") or (pct < 70 and "|cFFFF9A1A") or "|cFF4AFF7A"
-            self.triageLabel:SetText(string.format("Heal: %s%s|r %s%d%%|r%s", col, t.name, col, pct,
+            local tName = (t.name and not (U.IsSecret and U.IsSecret(t.name))) and tostring(t.name) or (t.unit or "Ally")
+            self.triageLabel:SetText(string.format("Heal: %s%s|r %s%d%%|r%s", col, tName, col, pct,
                 t.role == "TANK" and " |cFF888780(tank)|r" or ""))
             self.triageLabel:Show()
         else
@@ -1212,68 +1315,78 @@ function Rotation:RenderPredictionInline(content, y, w, padL, rotData, level)
     end
 
     -- Section header
-    local headerLbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local L = TA.Layout
+    local headerLbl = (L and L.AcquireFontString)
+        and L:AcquireFontString(content, "OVERLAY")
+        or content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     headerLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     headerLbl:SetText("SIMULATED LOOKAHEAD")
     headerLbl:SetTextColor(0.62, 0.59, 0.55, 1)
     headerLbl:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
-    table.insert(self.frames, headerLbl)
+    if not headerLbl._laRegion then table.insert(self.frames, headerLbl) end
     y = y - 14
 
-    local line = content:CreateTexture(nil, "ARTWORK")
+    local line = (L and L.AcquireTexture)
+        and L:AcquireTexture(content, "ARTWORK")
+        or content:CreateTexture(nil, "ARTWORK")
     line:SetHeight(1)
     line:SetPoint("TOPLEFT", content, "TOPLEFT", padL, y)
     line:SetPoint("TOPRIGHT", content, "TOPRIGHT", -padL, y)
     line:SetColorTexture(0.30, 0.30, 0.35, 0.35)
     y = y - 10
-    table.insert(self.frames, line)
+    if not line._laRegion then table.insert(self.frames, line) end
 
     -- Render 3 icon buttons in a horizontal row
     local inlineSize = 44
     local inlineGap = 10
     local totalW2 = (inlineSize * PREDICTION_COUNT) + (inlineGap * (PREDICTION_COUNT - 1))
     local startX = padL + (w - totalW2) / 2 -- centered
-
     for i, prediction in ipairs(next3) do
         local entry = prediction.entry
-        local frame = CreateFrame("Frame", nil, content, "BackdropTemplate")
+        local frame = (L and L.Acquire)
+            and L:Acquire("rot_inline_pred", content, function()
+                local f = CreateFrame("Frame", nil, content, "BackdropTemplate")
+                f:SetBackdrop({
+                    bgFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeFile = "Interface\\Buttons\\WHITE8X8",
+                    edgeSize = 1,
+                })
+                f:SetBackdropColor(0.06, 0.04, 0.00, 0.98)
+                f:SetBackdropBorderColor(SLOT_GOLD[1], SLOT_GOLD[2], SLOT_GOLD[3], 0.85)
+                local tex = f:CreateTexture(nil, "ARTWORK")
+                tex:SetPoint("CENTER")
+                tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                f._tex = tex
+                local numLbl = f:CreateFontString(nil, "OVERLAY")
+                numLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+                numLbl:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -2)
+                f._numLbl = numLbl
+                local nameLbl = f:CreateFontString(nil, "OVERLAY")
+                nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+                nameLbl:SetPoint("TOP", f, "BOTTOM", 0, -2)
+                nameLbl:SetHeight(22)
+                nameLbl:SetJustifyH("CENTER")
+                nameLbl:SetJustifyV("TOP")
+                nameLbl:SetWordWrap(true)
+                if nameLbl.SetMaxLines then nameLbl:SetMaxLines(2) end
+                f._nameLbl = nameLbl
+                return f
+            end)
+            or CreateFrame("Frame", nil, content, "BackdropTemplate")
         frame:SetSize(inlineSize, inlineSize)
         frame:SetPoint("TOPLEFT", content, "TOPLEFT", startX + (i - 1) * (inlineSize + inlineGap), y)
-        frame:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-
-        frame:SetBackdropColor(0.06, 0.04, 0.00, 0.98)
-        frame:SetBackdropBorderColor(SLOT_GOLD[1], SLOT_GOLD[2], SLOT_GOLD[3], 0.85)
-
-        local tex = frame:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(inlineSize - 6, inlineSize - 6)
-        tex:SetPoint("CENTER")
-        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local texPath = entry.spellID and U.GetSpellTexture(entry.spellID)
-        tex:SetTexture(texPath or "Interface\\Icons\\INV_Misc_QuestionMark")
-
-        local numLbl = frame:CreateFontString(nil, "OVERLAY")
-        numLbl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-        numLbl:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -2)
-        numLbl:SetText("|cFFFFD100" .. tostring(i) .. "|r")
-
-        local nameLbl = frame:CreateFontString(nil, "OVERLAY")
-        nameLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-        nameLbl:SetPoint("TOP", frame, "BOTTOM", 0, -2)
-        nameLbl:SetWidth(inlineSize + 16)
-        nameLbl:SetHeight(22)
-        nameLbl:SetJustifyH("CENTER")
-        nameLbl:SetJustifyV("TOP")
-        nameLbl:SetWordWrap(true)
-        if nameLbl.SetMaxLines then nameLbl:SetMaxLines(2) end
-        nameLbl:SetText(entry.name or "")
-        nameLbl:SetTextColor(BODY_TEXT[1], BODY_TEXT[2], BODY_TEXT[3])
-
-        table.insert(self.frames, frame)
-        table.insert(self.frames, nameLbl)
+        if frame._tex then
+            frame._tex:SetSize(inlineSize - 6, inlineSize - 6)
+            local texPath = entry.spellID and U.GetSpellTexture(entry.spellID)
+            frame._tex:SetTexture(texPath or "Interface\\Icons\\INV_Misc_QuestionMark")
+            frame._numLbl:SetText("|cFFFFD100" .. tostring(i) .. "|r")
+            frame._nameLbl:SetWidth(inlineSize + 16)
+            frame._nameLbl:SetText(entry.name or "")
+            frame._nameLbl:SetTextColor(BODY_TEXT[1], BODY_TEXT[2], BODY_TEXT[3])
+        end
+        if not frame._laKind then
+            table.insert(self.frames, frame)
+        end
     end
 
     y = y - inlineSize - 20 -- space for icons + name labels

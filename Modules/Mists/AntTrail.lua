@@ -115,7 +115,7 @@ function AntTrail:UpdateOnNavHud()
             local dy = wp.y - playerY
             local dist = math.sqrt(dx * dx + dy * dy)
             local angle = math.atan2(dx, -dy)
-            local screenAngle = angle - bearing
+            local screenAngle = angle + bearing
             local normDist = math.min(dist / 0.15, 1.0)
             local hudDist = normDist * hudRadius * 0.85
             local screenX = math.sin(screenAngle) * hudDist
@@ -190,9 +190,9 @@ function AntTrail:PositionLine(line, x1, y1, x2, y2, parent)
     line:ClearAllPoints()
     line:SetPoint("CENTER", parent, "CENTER", cx, cy)
 
-    -- SetRotation is available on textures in MoP Classic
+    -- SetRotation expects counter-clockwise radians (same convention as atan2(dy, dx))
     if line.SetRotation then
-        line:SetRotation(-angle)
+        line:SetRotation(angle)
     end
 end
 

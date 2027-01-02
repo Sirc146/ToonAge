@@ -38,20 +38,23 @@ TA.Data.ProfessionSkills = {
     absent = { "Jewelcrafting", "Inscription", "Archaeology" },
     lines = {
         Line(171, "Alchemy"),
-        Line(164, "Blacksmithing"),
+        -- Confirmed on Forever 1.60.1 (build 71139) via C_SkillInfo (plus Forever alias 2938).
+        Line(164, "Blacksmithing", false, { verified = true }),
         Line(333, "Enchanting"),
         Line(202, "Engineering"),
         Line(182, "Herbalism"),
         Line(165, "Leatherworking"),
-        Line(186, "Mining"),
-        Line(393, "Skinning"),
-        Line(197, "Tailoring"),
-        Line(185, "Cooking",   true),
-        Line(129, "First Aid", true),
-        Line(356, "Fishing",   true),
-        -- Measured: not returned by GetProfessions(); shown as a secondary.
+        -- Confirmed on Forever 1.60.1 (build 71139) via C_SkillInfo (plus Forever aliases 2946/2947/2948).
+        Line(186, "Mining",        false, { verified = true }),
+        Line(393, "Skinning",      false, { verified = true }),
+        Line(197, "Tailoring",     false, { verified = true }),
+        -- Confirmed on Forever 1.60.1 (build 71139) via C_SkillInfo (plus Forever aliases 2939/2942/2943).
+        Line(185, "Cooking",       true,  { verified = true }),
+        Line(129, "First Aid",     true,  { verified = true }),
+        Line(356, "Fishing",       true,  { verified = true }),
+        -- Measured: not returned by GetProfessions(); confirmed on Forever 1.60.1 (build 71139).
         -- Mage only, and only from level 6. Other classes do not see the row.
-        Line(3012, "Comprehension", true, { class = "MAGE", minLevel = 6 }),
+        Line(3012, "Comprehension", true, { class = "MAGE", minLevel = 6, verified = true }),
         -- A rogue skill, matched by the name the client reports. No skill
         -- line id has been measured, so this row does not invent one.
         Line(nil, "Poisons", false, { class = "ROGUE" }),

@@ -280,30 +280,58 @@ SW[252] = { -- Unholy
 }
 
 
+-- Class fallback for MoP "Initial" unchosen specs (1444..1454, e.g. 1448 Hunter)
+-- or pre-level-10 characters so a Hunter never defaults to Intellect.
+SW.CLASS_FALLBACK = {
+    WARRIOR     = 71,  -- Arms (STR)
+    PALADIN     = 70,  -- Retribution (STR)
+    HUNTER      = 253, -- Beast Mastery (AGI)
+    ROGUE       = 259, -- Assassination (AGI)
+    PRIEST      = 258, -- Shadow (INT)
+    DEATHKNIGHT = 251, -- Frost (STR)
+    SHAMAN      = 262, -- Elemental (INT)
+    MAGE        = 64,  -- Frost (INT)
+    WARLOCK     = 267, -- Destruction (INT)
+    MONK        = 269, -- Windwalker (AGI)
+    DRUID       = 103, -- Feral (AGI)
+}
+
+local function ResolveSpecEntry(self, specID)
+    local spec = specID and self[specID]
+    if spec then return spec end
+    local _, cls = type(UnitClass) == "function" and UnitClass("player") or nil
+    local fbID = cls and self.CLASS_FALLBACK[cls]
+    return fbID and self[fbID] or nil
+end
+
 -- ── Lookup helpers ────────────────────────────────────────────────────
 function SW:GetWeights(specID, mode)
-    local spec = self[specID]
+    local spec = ResolveSpecEntry(self, specID)
     if not spec then return nil end
     return spec[mode or "pve"]
 end
 
 function SW:GetRole(specID)
-    local spec = self[specID]
+    local spec = ResolveSpecEntry(self, specID)
     return spec and spec.role or "DAMAGER"
 end
 
 function SW:GetPrimary(specID)
-    local spec = self[specID]
+    local spec = ResolveSpecEntry(self, specID)
     return spec and spec.primary or "INT"
 end
 
 function SW:ScoreItem(stats, specID, mode)
-    local weights = self:GetWeights(specID, mode)
+    local spec = ResolveSpecEntry(self, specID)
+    local weights = spec and spec[mode or "pve"]
     if not weights then return 0 end
     local score = 0
     local pvpStats = self.PVP_STATS[mode or "pve"] or self.PVP_STATS.pve
+    local weaponExtras = (spec.primary == "INT")
+        and { SP = 1.20, DPS = 0.00 }
+        or  { SP = 0.00, DPS = 2.80 }
     for stat, value in pairs(stats) do
-        local w = weights[stat] or pvpStats[stat] or 0.1
+        local w = weights[stat] or weaponExtras[stat] or pvpStats[stat] or 0.1
         score = score + w * value
     end
     return math.floor(score)

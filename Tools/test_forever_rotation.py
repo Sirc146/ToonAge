@@ -170,9 +170,10 @@ def main():
     """)
 
     check("Frostbolt ranks come from SpellRanks",
-          lua.eval('ids("frostbolt")'), "116,205,837,7322,8406,8407,8408")
+          lua.eval('ids("frostbolt")'), "116,205,837,7322,8406,8407,8408,10179,10180,10181,25304")
     check("Shoot id comes from Spells", lua.eval('ids("shoot")'), "5019")
-    check("Ice Lance id is the measured talent spell", lua.eval('ids("iceLance")'), "1312002")
+    check("Ice Lance ranks come from the build 71139 Forever catalog",
+          lua.eval('ids("iceLance")'), "1312002,400640,1240044,1240045,1240046,1240047")
     check("no retail Ice Lance id in the catalog",
           "30455" not in (lua.eval('ids("iceLance")') or ""), True)
 
@@ -273,6 +274,21 @@ def main():
     check("a long cooldown is down", lua.eval("CD_DOWN"), "down")
     check("the global cooldown still counts as ready", lua.eval("CD_GCD"), "ready")
     check("empty mana is low when the guard is absent", lua.eval("MANA_PLAIN"), "low")
+
+    # Regression check: CatalogByName reuses its cached table when harvest catalog is populated
+    lua.execute(r"""
+        local R = ToonAge.modules.ForeverRotation
+        if R and R._CatalogByName then
+            local store = { catalog = { ["999999"] = "CacheTest\tRank 1\t1" } }
+            ToonAge.Harvester = { Store = function() return store end }
+            local c1 = R._CatalogByName()
+            local c2 = R._CatalogByName()
+            CATALOG_CACHE_SAME = (c1 ~= nil and c1 == c2)
+        else
+            CATALOG_CACHE_SAME = true
+        end
+    """)
+    check("CatalogByName reuses cache with populated harvest catalog", lua.eval("CATALOG_CACHE_SAME"), True)
 
     passed = sum(_results)
     total = len(_results)

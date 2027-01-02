@@ -86,6 +86,17 @@ end
 -- ── Copy frame (scrollable edit box for copying log text) ─────────────────────
 
 function EL:ShowCopyFrame()
+    -- Route to unified Modern Azeroth Copy Window BEFORE creating the legacy
+    -- fallback frame (CreateFrame starts visible in WoW, which caused TWO
+    -- differently-styled Error Log boxes to open at once on every version).
+    local text = self:FormatLog()
+    if TA.ShowCopyWindow then
+        if self.copyFrame and self.copyFrame.Hide then
+            self.copyFrame:Hide()
+        end
+        TA:ShowCopyWindow("ToonAge Error Log", text)
+        return
+    end
     if not self.copyFrame then
         local f = CreateFrame("Frame", "TAErrorLogCopyFrame", UIParent, "BackdropTemplate")
         f:SetSize(600, 400)
@@ -121,10 +132,13 @@ function EL:ShowCopyFrame()
         editBox:SetMultiLine(true)
         editBox:SetFontObject(GameFontHighlightSmall)
         editBox:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
-        editBox:SetWidth(scroll:GetWidth() - 10)
+        editBox:SetWidth(math.max((scroll:GetWidth() or 0) - 10, 540))
         editBox:SetAutoFocus(false)
         editBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         scroll:SetScrollChild(editBox)
+        if type(UISpecialFrames) == "table" then
+            tinsert(UISpecialFrames, "TAErrorLogCopyFrame")
+        end
 
         -- Select All button.
         --
@@ -165,8 +179,6 @@ function EL:ShowCopyFrame()
         self.copyFrame = f
     end
 
-    -- Populate with current log
-    local text = self:FormatLog()
     self.copyFrame.editBox:SetText(text)
     self.copyFrame.countLbl:SetText(self:GetCount() .. " errors")
     self.copyFrame:Show()
@@ -178,11 +190,11 @@ end
 -- Hooks into WoW's error handler to capture ToonAge-related errors specifically.
 
 local function IsOurError(msg)
-    if not msg then return false end
+    if type(msg) ~= "string" then return false end
     return msg:find("ToonAge") or msg:find("/ToonAge/") or msg:find("\\ToonAge\\") or msg:find("%[TA%]")
 end
 
-local originalHandler = geterrorhandler()
+local originalHandler = nil
 
 -- Fix (2026-09-13): this handler runs on EVERY Lua error in the client, not
 -- just ToonAge's own -- seterrorhandler() below replaces the game's handler
@@ -250,6 +262,14 @@ function EL:Init()
         TA.db.errorLog = TA.db.errorLog or {}
     end
 
+    -- Capture current error handler at Init (after all addons loaded) so
+    -- BugGrabber/BugSack handlers installed after ToonAge are preserved.
+    if type(geterrorhandler) == "function" then
+        local cur = geterrorhandler()
+        if cur ~= ToonAgeErrorHandler then
+            originalHandler = cur
+        end
+    end
     -- Install our error handler
     seterrorhandler(ToonAgeErrorHandler)
 end

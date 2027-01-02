@@ -20,7 +20,7 @@ TA:RegisterModule("GuideContextMenu", GCM)
 -- ── Constants ─────────────────────────────────────────────────────────────────
 
 local POPUP_NAME       = "TOONAGE_SWITCH_GUIDE"
-local HYPERLINK_PREFIX = "toonage"  -- garble: |Htoonage:questID|h[text]|h
+local HYPERLINK_PREFIX = "addon:ToonAge"  -- Blizzard 10.x+/12.x sanctioned addon hyperlink prefix
 local MENU_BUTTON_TEXT = "ToonAge: Find Guide for Quest"
 
 -- ── Core switching logic ──────────────────────────────────────────────────────
@@ -171,6 +171,8 @@ StaticPopupDialogs[POPUP_NAME] = {
 -- SECTION 2 — CONTEXT MENU HOOK (Quest Right-Click Menus)
 -- ══════════════════════════════════════════════════════════════════════════════
 
+local SetupLegacyMenuHook
+
 --- Hook into Blizzard's modern Menu API (10.0+) to add a ToonAge button
 --- to quest context menus in the Objective Tracker and Quest Map.
 local function SetupMenuHooks()
@@ -185,8 +187,9 @@ local function SetupMenuHooks()
 
     -- Hook the Objective Tracker quest context menu
     local function AddToonAgeButton(ownerRegion, rootDescription, contextData)
-        -- contextData contains questID for quest menus
-        local questID = contextData and contextData.questID
+        -- contextData contains questID for quest menus; fall back to ownerRegion.id / .questID
+        local questID = (contextData and contextData.questID)
+                     or (ownerRegion and (ownerRegion.questID or ownerRegion.id))
         if TA.debug then
             TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[TA GCM]|r AddToonAgeButton fired. questID=" .. tostring(questID))
         end
@@ -233,26 +236,20 @@ local function SetupMenuHooks()
         end
     end
 
-    -- Hook both quest tracking menus
+    -- Hook both quest tracking menus (modern 11.x/12.x tags + legacy fallbacks)
     local ok1, err1 = pcall(function()
-        Menu.ModifyMenu("MENU_QUEST_TRACKING", AddToonAgeButton)
+        Menu.ModifyMenu("MENU_QUEST_OBJECTIVE_TRACKER", AddToonAgeButton)
     end)
 
     local ok2, err2 = pcall(function()
-        Menu.ModifyMenu("MENU_QUEST_MAP_LOG", AddToonAgeButton)
+        Menu.ModifyMenu("MENU_QUEST_MAP_LOG_TITLE", AddToonAgeButton)
     end)
 
-    -- Also try the older tag names used in some builds
     if not ok1 then
-        pcall(function()
-            Menu.ModifyMenu("MENU_QUEST_TRACKER", AddToonAgeButton)
-        end)
+        pcall(function() Menu.ModifyMenu("MENU_QUEST_TRACKING", AddToonAgeButton) end)
     end
-
     if not ok2 then
-        pcall(function()
-            Menu.ModifyMenu("MENU_QUEST_LOG", AddToonAgeButton)
-        end)
+        pcall(function() Menu.ModifyMenu("MENU_QUEST_MAP_LOG", AddToonAgeButton) end)
     end
 
     if TA.debug then
@@ -263,7 +260,7 @@ local function SetupMenuHooks()
 end
 
 --- Legacy fallback for pre-11.0 builds using UIDropDownMenu.
-local function SetupLegacyMenuHook()
+SetupLegacyMenuHook = function()
     -- In older builds (pre-11.0), we can hook QuestMapQuestOptions_Show
     -- or hooksecurefunc the dropdown initialization. However, this is
     -- increasingly deprecated. We attempt it but don't error if it fails.
@@ -347,10 +344,14 @@ local function SetupHyperlinkHook()
     hooksecurefunc("SetItemRef", function(link, text, button, chatFrame)
         -- SetItemRef fires for every hyperlink click of any kind, and can
         -- be called with a nil link in some cases — always guard first.
-        if not link then return end
-        -- Parse our custom hyperlink format: "toonage:questID:guideID"
-        local prefix, questIDStr, guideID = link:match("^(%a+):(%d+):(.+)$")
-        if prefix ~= HYPERLINK_PREFIX then return end
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
+        -- Parse our custom hyperlink format: "addon:ToonAge:questID:guideID" (or legacy "toonage:...")
+        local questIDStr, guideID = link:match("^addon:ToonAge:(%d+):(.+)$")
+        if not questIDStr then
+            questIDStr, guideID = link:match("^toonage:(%d+):(.+)$")
+        end
+        if not questIDStr then return end
 
         local questID = tonumber(questIDStr)
         if not questID then return end
@@ -370,9 +371,13 @@ end
 local function SetupHyperlinkTooltip()
     -- Hook all chat frames for OnHyperlinkEnter/Leave
     local function OnHyperlinkEnter(chatFrame, link)
-        if not link then return end
-        local prefix, questIDStr, guideID = link:match("^(%a+):(%d+):(.+)$")
-        if prefix ~= HYPERLINK_PREFIX then return end
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
+        local questIDStr, guideID = link:match("^addon:ToonAge:(%d+):(.+)$")
+        if not questIDStr then
+            questIDStr, guideID = link:match("^toonage:(%d+):(.+)$")
+        end
+        if not questIDStr then return end
 
         local guide = guideID and TA.Guides and TA.Guides[guideID]
         local guideName = guide and guide.title or guideID
@@ -385,9 +390,9 @@ local function SetupHyperlinkTooltip()
     end
 
     local function OnHyperlinkLeave(chatFrame, link)
-        if not link then return end
-        local prefix = link:match("^(%a+):")
-        if prefix == HYPERLINK_PREFIX then
+        if not link or (TA.Utils and TA.Utils.IsSecret and TA.Utils.IsSecret(link)) then return end
+        if type(link) ~= "string" then return end
+        if link:match("^addon:ToonAge:") or link:match("^toonage:") then
             GameTooltip:Hide()
         end
     end

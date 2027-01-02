@@ -96,7 +96,8 @@ end
 -- says what is true -- that the client is withholding it -- in a plain string
 -- of our own.
 local HIDDEN_TEXT = "—"
-local HIDDEN_FOOTNOTE = "Health and mana are secret in combat, so those rows show a dash until you leave combat."
+local HIDDEN_FOOTNOTE_COMBAT = "Health and mana are secret in combat, so those rows show a dash until you leave combat."
+local HIDDEN_FOOTNOTE_CLIENT = "This client withholds health and mana as secret values from addons, so those rows show a dash."
 
 --- "n/a" for a missing answer, the formatted number otherwise.
 local function Show(value, fmt)
@@ -155,8 +156,25 @@ local function LevelSkillCap()
     return level * 5
 end
 
+M._skillsDirty = true
+M._skillsCache = nil
+
+function M:InvalidateCache(reason)
+    self._skillsDirty = true
+    self._skillsCache = nil
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
 --- Every skill line as { name, rank, max, mod, id, cat, header }.
 local function ReadSkillLines()
+    local level = Num(Try(UnitLevel, "player"))
+    local cached = M._skillsCache
+    if not M._skillsDirty and cached and cached.level == level then
+        return cached.lines
+    end
     local out = {}
     if C_SkillInfo and C_SkillInfo.GetNumSkillLines and C_SkillInfo.GetSkillLineInfo then
         local n = Num(Try(C_SkillInfo.GetNumSkillLines)) or 0
@@ -172,7 +190,11 @@ local function ReadSkillLines()
                 }
             end
         end
-        if #out > 0 then return out end
+        if #out > 0 then
+            M._skillsCache = { level = level, lines = out }
+            M._skillsDirty = false
+            return out
+        end
     end
     if type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
         local n = Num(Try(GetNumSkillLines)) or 0
@@ -186,6 +208,10 @@ local function ReadSkillLines()
                     mod = Num(mod) or 0, cat = cat, header = isHeader and true or false }
             end
         end
+    end
+    if #out > 0 then
+        M._skillsCache = { level = level, lines = out }
+        M._skillsDirty = false
     end
     return out
 end
@@ -285,6 +311,43 @@ local function RenderHeadline(content, y)
 
     if cur and max and max > 0 then
         local rested = Num(GetXPExhaustion and GetXPExhaustion())
+        local noteBits = {}
+        if rested and rested > 0 then
+            noteBits[#noteBits + 1] = string.format("%d rested banked", rested)
+        end
+        local XPT = TA.GetModule and TA:GetModule("XPTracker")
+        if XPT and type(XPT.GetRate) == "function" then
+            local okR, xph = pcall(XPT.GetRate, XPT)
+            if okR and type(xph) == "number" and xph > 0 then
+                local rateStr = (xph >= 1000)
+                    and string.format("%.1fk XP/hr", xph / 1000)
+                    or string.format("%d XP/hr", math.floor(xph + 0.5))
+                noteBits[#noteBits + 1] = rateStr
+                if type(XPT.GetLevelETA) == "function" then
+                    local okE, eta = pcall(XPT.GetLevelETA, XPT)
+                    if okE and type(eta) == "number" and eta > 0 then
+                        local etaStr
+                        if eta < 60 then
+                            etaStr = "<1m"
+                        elseif eta < 3600 then
+                            etaStr = string.format("%dm", math.floor(eta / 60))
+                        else
+                            local hrs = math.floor(eta / 3600)
+                            local mins = math.floor((eta % 3600) / 60)
+                            etaStr = string.format("%dh %02dm", hrs, mins)
+                        end
+                        noteBits[#noteBits + 1] = string.format("Lv %d in ~%s", (level or 0) + 1, etaStr)
+                    end
+                end
+            end
+        end
+        local LH = TA.LevelingHelper or (TA.GetModule and TA:GetModule("ForeverLevelingHelper"))
+        if LH and type(LH.GetXPBuffStatus) == "function" then
+            local okX, xp = pcall(LH.GetXPBuffStatus, LH, level)
+            if okX and type(xp) == "table" and type(xp.compactTags) == "string" and xp.compactTags ~= "" then
+                noteBits[#noteBits + 1] = xp.compactTags
+            end
+        end
         -- A bar, not a row. Experience is one of the very few things on this
         -- client with a real denominator, so a fill genuinely means something
         -- -- unlike a stat bar, which would need weights nobody has verified.
@@ -294,8 +357,7 @@ local function RenderHeadline(content, y)
             current = cur,
             cap     = max,
             capped  = false,
-            note   = rested and rested > 0
-                     and string.format("%d rested experience banked", rested) or nil,
+            note   = #noteBits > 0 and table.concat(noteBits, "  ·  ") or nil,
         })
     end
 
@@ -305,6 +367,10 @@ local function RenderHeadline(content, y)
         y = L:CapBar(content, y, {
             label = "Health", value = string.format("%d / %d", hp, hpMax),
             current = hp, cap = hpMax, capped = hp >= hpMax,
+        })
+    elseif hpMax and hpMax > 0 then
+        y = L:DataRow(content, y, {
+            label = "Max Health", value = Show(hpMax),
         })
     elseif rawHP ~= nil and isSecret(rawHP) then
         y = L:DataRow(content, y, {
@@ -322,6 +388,10 @@ local function RenderHeadline(content, y)
             label = "Mana", value = string.format("%d / %d", mp, mpMax),
             current = mp, cap = mpMax, capped = mp >= mpMax,
         })
+    elseif mpMax and mpMax > 0 then
+        y = L:DataRow(content, y, {
+            label = "Max Mana", value = Show(mpMax),
+        })
     elseif rawMP ~= nil and isSecret(rawMP) then
         y = L:DataRow(content, y, {
             label = "Mana", value = HIDDEN_TEXT, status = "dim",
@@ -329,7 +399,9 @@ local function RenderHeadline(content, y)
         secretNote = true
     end
     if secretNote then
-        y = L:Paragraph(content, y, HIDDEN_FOOTNOTE, { color = L.C_DIM, size = 9 })
+        local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown() or false
+        local footnote = inCombat and HIDDEN_FOOTNOTE_COMBAT or HIDDEN_FOOTNOTE_CLIENT
+        y = L:Paragraph(content, y, footnote, { color = L.C_DIM, size = 9 })
     end
     return y
 end
@@ -390,9 +462,18 @@ local function RenderOffense(content, y)
     local rap = Num(rBase)
     if rap then rap = rap + (Num(rPos) or 0) + (Num(rNeg) or 0) end
 
-    -- Spell power is reported per school; arcane (6) stands in for "magic", the
-    -- same way the character sheet does.
-    local sp = Num(Try(GetSpellBonusDamage, 6))
+    -- Spell power is reported per school (2=Holy, 3=Fire, 4=Nature, 5=Frost,
+    -- 6=Shadow, 7=Arcane). Take the highest school so Fire/Frost/Shadow specs
+    -- see their actual spell power instead of only school 6.
+    local sp
+    local spSchool = 6
+    for school = 2, 7 do
+        local v = Num(Try(GetSpellBonusDamage, school))
+        if v and (not sp or v > sp) then
+            sp = v
+            spSchool = school
+        end
+    end
 
     -- One scale for the flat numbers in this section, so attack power and spell
     -- power are comparable. Percentages stay out of it -- they have their own
@@ -421,7 +502,11 @@ local function RenderOffense(content, y)
         y = L:StatBar(content, y, {
             label = "Spell Power", value = sp, scale = offenseScale, text = Show(sp),
         })
-        local spCrit = Num(Try(GetSpellCritChance, 6))
+        local spCrit = Num(Try(GetSpellCritChance, spSchool))
+        for school = 2, 7 do
+            local sc = Num(Try(GetSpellCritChance, school))
+            if sc and (not spCrit or sc > spCrit) then spCrit = sc end
+        end
         y = L:StatBar(content, y, {
             label = "Spell Critical Strike", value = spCrit, scale = PERCENT_SCALE,
             text = Show(spCrit, "%.2f%%"),
@@ -590,33 +675,28 @@ local function RenderProfessions(content, y)
     -- Everything else is labelled with the name the CLIENT gives for that
     -- skill line, which is right whatever order this game returns them in and
     -- in whatever language the player runs.
-    local slots = { Try(GetProfessions) }
-    if #slots == 0 then return y end
+    local p1, p2, p3, p4, p5, p6 = Try(GetProfessions)
+    local slots = { p1, p2, p3, p4, p5, p6 }
+    local hasAny = false
+    for i = 1, 6 do if slots[i] then hasAny = true; break end end
+    if not hasAny then return y end
 
     y = L:SectionHeader(content, y, "Professions")
     local printed = {}
-    for i, slot in ipairs(slots) do
+    for i = 1, 6 do
+        local slot = slots[i]
         if slot then
             local name, _, rank, maxRank = Try(GetProfessionInfo, slot)
             rank, maxRank = Num(rank), Num(maxRank)
-            local label
-            if i <= 2 then
-                label = (i == 1) and "First Profession" or "Second Profession"
-            else
-                label = "Secondary"
-            end
+            local slotRole = (i == 1) and "First Profession" or ((i == 2) and "Second Profession" or "Secondary")
             printed[tostring(name or "")] = true
-            -- A profession HAS a real denominator -- the client reports the cap
-            -- for the skill -- so this is a true progress bar, not a scaled
-            -- comparison. Coloured per profession where the name is one we know;
-            -- an unrecognised or localised name falls back to neutral rather
-            -- than to a wrong colour.
             y = L:StatBar(content, y, {
                 label = tostring(name or ("Slot " .. i)),
                 value = rank,
                 scale = maxRank,
                 color = L:ProfessionColor(name),
                 text  = string.format("%s / %s", Show(rank), Show(maxRank)),
+                note  = slotRole,
             })
         end
     end
@@ -670,16 +750,6 @@ local function RenderSkills(content, y, professionNames)
 end
 
 local function RenderFooter(content, y)
-    y = L:SectionHeader(content, y, "Not here yet")
-    y = L:Paragraph(content, y,
-        "Gear scoring, rotations, talents and profession advice need numbers "
-        .. "researched for this game specifically. Vanilla's are close but not "
-        .. "identical, and Midnight's are wrong outright, so ToonAge shows you "
-        .. "what your character IS and stays quiet about what to do until those "
-        .. "numbers exist.")
-    y = L:Paragraph(content, y,
-        "Anything reading n/a means this client did not answer that call — worth "
-        .. "reporting, since it maps what the API actually exposes here.")
     return y
 end
 
@@ -858,34 +928,6 @@ function M:Render(content, side)
 
     local y = -8
     y = RenderHeadline(content, y)
-    -- In-game quick actions. Each runs the same /ta command, so the button and
-    -- the typed command can never drift apart; a command whose module is not
-    -- loaded on this client simply has no button.
-    do
-        local buttons = {}
-        local function Add(cmd, label, module)
-            if TA:GetModule(module) then
-                buttons[#buttons + 1] = { label = label, onClick = function() TA:SlashCommand(cmd) end }
-            end
-        end
-        Add("since",  "Since last session", "ForeverSessionCheck")
-        Add("xp",     "XP rate",            "XPTracker")
-        Add("gather", "Gathering",          "GatherTracker")
-        local Pins = TA:GetModule("ForeverPins")
-        if Pins and Pins.SuggestLibrary then
-            buttons[#buttons + 1] = {
-                label = "Suggest library",
-                onClick = function() Pins:SuggestLibrary() end,
-            }
-        end
-        if Pins and Pins.SuggestFeathers then
-            buttons[#buttons + 1] = {
-                label = "Suggest Light Feathers",
-                onClick = function() Pins:SuggestFeathers() end,
-            }
-        end
-        if #buttons > 0 then y = L:ButtonRow(content, y, buttons) end
-    end
     y = L:Divider(content, y)
     y = RenderAttributes(content, y)
     y = L:Divider(content, y)
@@ -903,16 +945,23 @@ function M:Render(content, side)
 end
 
 function M:OnEvent(event)
+    if event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP"
+        or event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED"
+        or event == "PLAYER_ENTERING_WORLD" then
+        self:InvalidateCache(event)
+    end
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
 M.Events = {
     "PLAYER_LEVEL_UP",
     "PLAYER_EQUIPMENT_CHANGED",
+    "UNIT_INVENTORY_CHANGED",
     "UNIT_STATS",
     "UNIT_RESISTANCES",
     "SKILL_LINES_CHANGED",
     "PLAYER_XP_UPDATE",
+    "PLAYER_ENTERING_WORLD",
 }
 
 return M

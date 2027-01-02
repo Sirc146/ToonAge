@@ -117,8 +117,10 @@ local function CalculateItemScore(itemLink, specID, mode)
         EXP     = CleanProxyValue(rawStats["ITEM_MOD_EXPERTISE_RATING_SHORT"]),
         DODGE   = CleanProxyValue(rawStats["ITEM_MOD_DODGE_RATING_SHORT"]),
         PARRY   = CleanProxyValue(rawStats["ITEM_MOD_PARRY_RATING_SHORT"]),
-        RESIL   = CleanProxyValue(rawStats["ITEM_MOD_RESILIENCE_RATING_SHORT"]),
+        RESIL    = CleanProxyValue(rawStats["ITEM_MOD_RESILIENCE_RATING_SHORT"]),
         PVPPOWER = CleanProxyValue(rawStats["ITEM_MOD_PVP_POWER_SHORT"]),
+        SP       = CleanProxyValue(rawStats["ITEM_MOD_SPELL_POWER_SHORT"]),
+        DPS      = CleanProxyValue(rawStats["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"]),
     }
 
     local total = 0
@@ -137,11 +139,37 @@ end
 Gear.CalculateItemScore = CalculateItemScore
 
 
+local CLASS_USES_SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+local CLASS_DUAL_WIELD  = { WARRIOR = true, ROGUE = true, DEATHKNIGHT = true, SHAMAN = true, MONK = true }
+local CLASS_WEAPONS = {
+    WARRIOR     = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+    PALADIN     = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
+    DEATHKNIGHT = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Swords"]=1, ["Two-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Polearms"]=1 },
+    HUNTER      = { ["Bows"]=1, ["Crossbows"]=1, ["Guns"]=1 },
+    ROGUE       = { ["One-Handed Axes"]=1, ["One-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1 },
+    PRIEST      = { ["One-Handed Maces"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    SHAMAN      = { ["One-Handed Axes"]=1, ["Two-Handed Axes"]=1, ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Staves"]=1 },
+    MAGE        = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    WARLOCK     = { ["One-Handed Swords"]=1, ["Daggers"]=1, ["Staves"]=1, ["Wands"]=1 },
+    DRUID       = { ["One-Handed Maces"]=1, ["Two-Handed Maces"]=1, ["Daggers"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+    MONK        = { ["One-Handed Axes"]=1, ["One-Handed Swords"]=1, ["One-Handed Maces"]=1, ["Fist Weapons"]=1, ["Polearms"]=1, ["Staves"]=1 },
+}
+
 -- ── Bag scan for upgrades ─────────────────────────────────────────────
 -- Classic uses global GetContainerNumSlots/GetContainerItemLink/GetContainerItemInfo
 local function ScanBagsForUpgrades(slotID, specID, mode, currentScore, itemDef, claimedBags)
     local bestLink, bestBag, bestSlot = nil, nil, nil
     local bestScore = currentScore or 0
+    local _, playerClass = UnitClass and UnitClass("player")
+    local playerLevel = (UnitLevel and UnitLevel("player")) or 90
+
+    -- Check if currently wielding a 2H weapon in slot 16
+    local mhLink = GetInventoryItemLink and GetInventoryItemLink("player", 16)
+    local wearing2H = false
+    if mhLink then
+        local _, _, _, _, _, _, _, _, mhLoc = GetItemInfo(mhLink)
+        wearing2H = (mhLoc == "INVTYPE_2HWEAPON" or mhLoc == "INVTYPE_RANGED" or mhLoc == "INVTYPE_RANGEDRIGHT")
+    end
 
     if GetTime() - Gear.bagCache.time > 2.0 then
         Gear.bagCache.items = {}
@@ -150,11 +178,13 @@ local function ScanBagsForUpgrades(slotID, specID, mode, currentScore, itemDef, 
             for slot = 1, numSlots do
                 local link = U.GetContainerItemLink(bag, slot)
                 if link then
-                    local _, _, _, _, _, _, _, _, eLoc, _, _, cID, scID = GetItemInfo(link)
+                    local _, _, _, _, minLevel, _, itemSubType, _, eLoc, _, _, cID, scID = GetItemInfo(link)
                     table.insert(Gear.bagCache.items, {
                         bag  = bag,
                         slot = slot,
                         link = link,
+                        minLevel       = minLevel or 0,
+                        itemSubType    = itemSubType,
                         equipLoc       = eLoc,
                         itemClassID    = cID,
                         itemSubClassID = scID,
@@ -166,10 +196,10 @@ local function ScanBagsForUpgrades(slotID, specID, mode, currentScore, itemDef, 
     end
 
     for _, item in ipairs(Gear.bagCache.items) do
-        local bagSlotKey = item.bag .. "_" .. item.slot
+        local bagSlotKey = item.bag .. ":" .. item.slot
         local equipLoc = item.equipLoc
 
-        if equipLoc then
+        if equipLoc and (item.minLevel or 0) <= playerLevel then
             local isValid = false
             if     slotID == 1  and equipLoc == "INVTYPE_HEAD"      then isValid = true
             elseif slotID == 2  and equipLoc == "INVTYPE_NECK"      then isValid = true
@@ -186,16 +216,29 @@ local function ScanBagsForUpgrades(slotID, specID, mode, currentScore, itemDef, 
             elseif slotID == 16 and (equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_2HWEAPON"
                                   or equipLoc == "INVTYPE_WEAPONMAINHAND"
                                   or equipLoc == "INVTYPE_RANGED" or equipLoc == "INVTYPE_RANGEDRIGHT") then isValid = true
-            elseif slotID == 17 and (equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_WEAPONOFFHAND"
+            elseif slotID == 17 and not wearing2H and (equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_WEAPONOFFHAND"
                                   or equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE") then isValid = true
             end
 
-            -- Reject wrong armor types (accessories bypass)
+            -- Reject wrong armor/shield/weapon types for the player's class
             if isValid and item.itemClassID == 4 then
-                local isAccessory = equipLoc == "INVTYPE_NECK"    or equipLoc == "INVTYPE_CLOAK"
-                                 or equipLoc == "INVTYPE_FINGER"  or equipLoc == "INVTYPE_TRINKET"
-                                 or equipLoc == "INVTYPE_SHIELD"  or equipLoc == "INVTYPE_HOLDABLE"
-                if not isAccessory and not ArmorSubclassAllowed(item.itemSubClassID) then isValid = false end
+                if equipLoc == "INVTYPE_SHIELD" or item.itemSubClassID == 6 then
+                    if playerClass and not CLASS_USES_SHIELD[playerClass] then isValid = false end
+                else
+                    local isAccessory = equipLoc == "INVTYPE_NECK"    or equipLoc == "INVTYPE_CLOAK"
+                                     or equipLoc == "INVTYPE_FINGER"  or equipLoc == "INVTYPE_TRINKET"
+                                     or equipLoc == "INVTYPE_HOLDABLE"
+                    if not isAccessory and not ArmorSubclassAllowed(item.itemSubClassID) then isValid = false end
+                end
+            elseif isValid and item.itemClassID == 2 and playerClass then
+                local allowed = CLASS_WEAPONS[playerClass]
+                if allowed and type(item.itemSubType) == "string" and not allowed[item.itemSubType] then
+                    isValid = false
+                end
+                if slotID == 17 and (equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_WEAPONOFFHAND")
+                    and not CLASS_DUAL_WIELD[playerClass] then
+                    isValid = false
+                end
             end
 
             if isValid then
@@ -225,13 +268,18 @@ end
 
 
 -- ── Events ────────────────────────────────────────────────────────────
-local bagRenderTimer = nil
+local bagRenderTimer = false
 local function ScheduleBagRender()
     if bagRenderTimer then return end
-    bagRenderTimer = C_Timer.After(0.3, function()
-        bagRenderTimer = nil
+    bagRenderTimer = true
+    C_Timer.After(0.3, function()
+        bagRenderTimer = false
         if TA.UI and TA.UI.activeTab == "gear" and Gear.viewMode == "player" then
-            Gear:Render(TA.UI.contentChild, TA.UI.sideChild)
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh("BAG_UPDATE")
+            elseif TA.UI.SetTab then
+                TA.UI:SetTab("gear")
+            end
         end
     end)
 end
@@ -312,19 +360,15 @@ function Gear:InjectTooltipScore(tooltip, itemLink)
         equippedScore = CalculateItemScore(equippedLink, specID, pvxMode)
     end
 
-    -- For rings/trinkets, compare against the lower-scored slot
+    -- For rings/trinkets, compare against the lower-scored (or empty = 0) slot
     if equipLoc == "INVTYPE_FINGER" then
         local link2 = GetInventoryItemLink("player", 12)
-        if link2 then
-            local score2 = CalculateItemScore(link2, specID, pvxMode)
-            equippedScore = math.min(equippedScore, score2)
-        end
+        local score2 = link2 and CalculateItemScore(link2, specID, pvxMode) or 0
+        equippedScore = math.min(equippedScore, score2)
     elseif equipLoc == "INVTYPE_TRINKET" then
         local link2 = GetInventoryItemLink("player", 14)
-        if link2 then
-            local score2 = CalculateItemScore(link2, specID, pvxMode)
-            equippedScore = math.min(equippedScore, score2)
-        end
+        local score2 = link2 and CalculateItemScore(link2, specID, pvxMode) or 0
+        equippedScore = math.min(equippedScore, score2)
     end
 
     tooltip:AddLine(" ")
@@ -376,50 +420,114 @@ end
 -- ── Render (Gear tab in the ToonAge panel) ────────────────────────────────────
 -- ══════════════════════════════════════════════════════════════════════════════
 
+local SLOT_LABEL_BY_ID = {}
+for _, def in ipairs(CORE_GRID_SLOTS) do
+    SLOT_LABEL_BY_ID[def.slotID] = def.name
+end
+
 function Gear:Render(content, sidebar)
     if not content then return end
+    local L = TA.Layout
+    if sidebar and L and L.CharacterSidebar then
+        L:CharacterSidebar(sidebar)
+    end
 
-    local specID = U.GetPlayerSpec()
+    local specID, specName = U.GetPlayerSpec()
     local pvxMode = (TA.charDB and TA.charDB.pvxMode) or "pve"
+    local modeLabel = (pvxMode == "pvp") and "PvP" or "PvE"
+    local subtitle = "Mode: " .. modeLabel .. (specName and (" · " .. specName) or (specID and (" · Spec " .. specID) or ""))
 
-    -- Header
-    local header = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetPoint("TOPLEFT", 10, -10)
-    header:SetText("Equipped Gear")
+    if not L then
+        content:SetHeight(80)
+        return
+    end
 
-    local modeText = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    modeText:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    modeText:SetText("Mode: " .. pvxMode:upper() .. (specID and (" | Spec: " .. specID) or ""))
-    modeText:SetTextColor(0.6, 0.6, 0.6)
+    local y = -8
 
-    local yOff = -50
     local heirlooms = TA:GetModule("Heirlooms")
     if heirlooms and heirlooms.Draw then
-        yOff = heirlooms:Draw(content, yOff, (content:GetWidth() or 480) - 20) or yOff
+        local hasHeirlooms = (heirlooms._owned and heirlooms._owned > 0)
+            or (heirlooms._suggestions and #heirlooms._suggestions > 0)
+        if not heirlooms._scanned and heirlooms.Scan then
+            pcall(heirlooms.Scan, heirlooms)
+            hasHeirlooms = (heirlooms._owned and heirlooms._owned > 0)
+                or (heirlooms._suggestions and #heirlooms._suggestions > 0)
+        end
+        if hasHeirlooms then
+            y = heirlooms:Draw(content, y, L:Width(content)) or y
+        end
     end
-    for slot = 1, 17 do
-        local link = GetInventoryItemLink("player", slot)
+
+    local bagUpgrades = {}
+    local claimedBags = {}
+    local equippedRows = {}
+    for _, def in ipairs(CORE_GRID_SLOTS) do
+        local link = GetLiveEquippedLink(def, "player")
+        local score = link and CalculateItemScore(link, specID, pvxMode) or 0
+        local upgLink, upgScore, upgBag, upgSlot = ScanBagsForUpgrades(
+            def.slotID, specID, pvxMode, score, def, claimedBags)
+        if upgLink and upgScore and upgScore > score then
+            if upgBag and upgSlot then
+                claimedBags[upgBag .. ":" .. upgSlot] = true
+            end
+            local pct = (score > 0) and math.floor(((upgScore - score) / score) * 100 + 0.5) or 100
+            bagUpgrades[#bagUpgrades + 1] = {
+                slotName = def.name,
+                link = upgLink,
+                score = upgScore,
+                gain = upgScore - score,
+                pct = pct,
+            }
+        end
         if link then
             local name, _, quality = GetItemInfo(link)
             if name then
-                local score = CalculateItemScore(link, specID, pvxMode)
-                local colour = U.QualityColour(quality or 1)
-
-                local line = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                line:SetPoint("TOPLEFT", 10, yOff)
-                line:SetText(string.format("%s%s|r  %s%d|r",
-                    colour, name,
-                    U.GREY, score and math.floor(score) or 0))
-                yOff = yOff - 18
+                local ilvl = U.GetItemIlvl and U.GetItemIlvl(link) or 0
+                equippedRows[#equippedRows + 1] = {
+                    def = def, name = name, quality = quality,
+                    score = score, ilvl = ilvl,
+                }
             end
         end
     end
 
-    if yOff == -50 then
-        local empty = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        empty:SetPoint("TOPLEFT", 10, yOff)
-        empty:SetText("No gear equipped.")
-        empty:SetTextColor(0.6, 0.6, 0.6)
+    if #bagUpgrades > 0 then
+        table.sort(bagUpgrades, function(a, b) return a.gain > b.gain end)
+        y = L:SectionHeader(content, y, "Upgrades in Your Bags", string.format("%d found", #bagUpgrades))
+        for _, upg in ipairs(bagUpgrades) do
+            y = L:DataRow(content, y, {
+                label = string.format("|cFF888780%-9s|r  %s", upg.slotName, upg.link),
+                value = string.format("|cFF4AFF7A+%d%%|r  |cFF888780(%d)|r", upg.pct, math.floor(upg.score)),
+                status = "good",
+            })
+        end
+        y = L:Divider(content, y)
     end
-    content:SetHeight(math.abs(yOff) + 40)   -- size the pane to what was drawn
+
+    y = L:SectionHeader(content, y, "Equipped Gear", subtitle)
+
+    local count = #equippedRows
+    for _, r in ipairs(equippedRows) do
+        local colour = U.QualityColour and U.QualityColour(r.quality or 1) or "|cFFFFFFFF"
+        local valStr = (r.ilvl and r.ilvl > 0)
+            and string.format("iLvl %d  |cFF888780(%d)|r", r.ilvl, r.score and math.floor(r.score) or 0)
+            or string.format("Score %d", r.score and math.floor(r.score) or 0)
+
+        y = L:DataRow(content, y, {
+            label = string.format("|cFF888780%-9s|r  %s%s|r", r.def.name, colour, r.name),
+            value = valStr,
+            status = "neutral",
+            tooltipTitle = r.name,
+            tooltip = {
+                "Slot: " .. r.def.name,
+                "Item Level: " .. tostring(r.ilvl or 0),
+                "ToonAge Score (" .. modeLabel .. "): " .. tostring(r.score and math.floor(r.score) or 0),
+            },
+        })
+    end
+
+    if count == 0 then
+        y = L:Paragraph(content, y, "No gear equipped.", { color = L.C_DIM })
+    end
+    L:Finish(content, y)
 end

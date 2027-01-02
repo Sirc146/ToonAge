@@ -10,8 +10,12 @@ ignore:
     - .github
     - .gitignore
     - .claude
+    - .agents
     - .rules.md
     - CLAUDE.md
+    - REPO-MAINTENANCE.md
+    - _workflows
+    - deepseek-tui
     - Art
     - Docs
     - docs

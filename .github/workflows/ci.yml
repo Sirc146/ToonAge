@@ -100,3 +100,6 @@ jobs:
             exit 1
           fi
           echo "All suites passed."
+
+      - name: Run PII & hygiene scan
+        run: python Tools/check_pii_hygiene.py

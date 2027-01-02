@@ -364,9 +364,15 @@ do
         local learned = tonumber(f[3])
         -- Rank text required: NPC copies of a spell report a trained level
         -- too (Fireball 9053: level 20, no rank), rank text separates them.
-        if f[1] ~= "" and learned and learned > 0 and n then
-            byName[f[1]] = byName[f[1]] or {}
-            table.insert(byName[f[1]], { id = tonumber(id), n = n, learned = learned })
+        local nm = f[1] or ""
+        local isPlaceholder = nm:find("DONOTREUSE", 1, true)
+            or nm:find("(OLD)", 1, true)
+            or nm:find("^OLD")
+            or nm:find("ZZOLD", 1, true)
+            or nm:find("DEPRECATED", 1, true)
+        if nm ~= "" and not isPlaceholder and learned and learned > 0 and n then
+            byName[nm] = byName[nm] or {}
+            table.insert(byName[nm], { id = tonumber(id), n = n, learned = learned })
             count = count + 1
         end
     end
@@ -382,6 +388,7 @@ do
         for _, name in ipairs(SortedKeys(byName)) do
             local list = byName[name]
             table.sort(list, function(a, b)
+                if a.n ~= b.n then return a.n < b.n end
                 if a.learned ~= b.learned then return a.learned < b.learned end
                 return a.id < b.id
             end)
@@ -391,7 +398,7 @@ do
                     print(("spell rank %s id %d: subtext rank %s, chain position %d")
                         :format(name, r.id, tostring(r.n), i))
                 end
-                parts[#parts + 1] = ("{ id = %d, n = %d, learned = %d }"):format(r.id, i, r.learned)
+                parts[#parts + 1] = ("{ id = %d, n = %d, learned = %d }"):format(r.id, r.n, r.learned)
             end
             out[#out + 1] = ("    [%s] = { %s },"):format(Q(name), table.concat(parts, ", "))
         end

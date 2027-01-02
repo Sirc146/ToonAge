@@ -178,9 +178,11 @@ function DH:RecordQuest(questID)
     p(string.format("Recorded #%d: [%d] %s  (%.2f, %.2f)", #r.steps, questID, title, x, y))
 end
 
-function DH:OnEvent(event, questID)
+function DH:OnEvent(event, arg1, arg2)
     if event == "QUEST_ACCEPTED" and self.recording then
-        self:RecordQuest(questID)
+        -- MoP Classic fires QUEST_ACCEPTED(questLogIndex, questID); Retail fires (questID).
+        local questID = tonumber(arg2) or tonumber(arg1)
+        if questID then self:RecordQuest(questID) end
     end
 end
 

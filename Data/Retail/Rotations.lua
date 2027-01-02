@@ -45,7 +45,7 @@ local C = TA.Data.RotationConditions
 -- damage is spikier and less predictable.
 R[1468] = {
     solo = {
-        tip = "Solo at level 82: simpler loop — Living Flame for damage and self-healing. Dream Breath and Stasis unlock at higher levels.",
+        tip = "Solo loop: Living Flame for damage and self-healing, Echo + Reversion for sustained HoTs, and Dream Breath / Temporal Anomaly on larger pulls.",
         priorities = {
             {
                 spellID = 361469,
@@ -86,12 +86,12 @@ R[1468] = {
                 tags = {},
             },
             {
-                spellID = 363916,
-                name = "Obsidian Scales",
+                spellID = 355936,
+                name = "Dream Breath",
                 priority = 6,
-                why = "Personal defensive — use before difficult pulls.",
-                isCd = true,
-                tags = { "defensive" },
+                why = "Strong HoT cone on cooldown. With Flameshaper this gets a 2nd charge and guarantees a Merithra's Blessing proc on cast.",
+                condition = "On cooldown",
+                tags = {},
             },
             {
                 spellID = 373861,
@@ -102,14 +102,21 @@ R[1468] = {
                 tags = {},
             },
             {
-                spellID = 355936,
-                name = "Dream Breath",
+                spellID = 363916,
+                name = "Obsidian Scales",
                 priority = nil,
-                why = "Not yet unlocked. With Flameshaper this gets a 2nd charge and guarantees a Merithra's Blessing proc on cast.",
-                unlockLv = 85,
-                tags = {},
+                why = "Personal defensive — use before difficult pulls.",
+                isCd = true,
+                tags = { "defensive" },
             },
-            { spellID = 370537, name = "Stasis", priority = nil, why = "Not yet unlocked.", unlockLv = 90, tags = {} },
+            {
+                spellID = 370537,
+                name = "Stasis",
+                priority = nil,
+                why = "Store your next 3 healing spells to unleash together during heavy damage spikes.",
+                isCd = true,
+                tags = { "cooldown" },
+            },
         },
     },
     aoe = {

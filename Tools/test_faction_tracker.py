@@ -278,8 +278,8 @@ def main():
         FT:Render({})
     """)
     lines = [lua.eval(f"LAYOUT[{i}]") for i in range(1, int(lua.eval("#LAYOUT")) + 1)]
-    check("forever says the reads are unverified",
-          "P|Reputation reads are unverified until Harvest probes them." in lines)
+    check("forever no longer shows stale pre-harvest unverified disclaimer",
+          "P|Reputation reads are unverified until Harvest probes them." not in lines)
 
     # A nil probe of faction 72 is not the Horde list. The client walk is.
     lua.execute(read("Core/Compat/API.lua"))

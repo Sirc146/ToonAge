@@ -5,13 +5,14 @@ local TA = ToonAge
 local U  = TA.Utils
 
 -- ── Constants ─────────────────────────────────────────────────────────
-local FRAME_WIDTH   = 900
-local FRAME_HEIGHT  = 580
-local SIDEBAR_WIDTH = 210
-local TAB_HEIGHT    = 30
-local TITLEBAR_H    = 34
-local CONTENT_PAD   = 14   -- internal padding for content area
-local ROW_PAD       = 6    -- extra vertical space between rows
+local FRAME_WIDTH        = 900
+local FRAME_HEIGHT       = 580
+local SIDEBAR_WIDTH      = 210
+local TAB_HEIGHT_CLASSIC = 30
+local TAB_HEIGHT_MODERN  = 34   -- 34 title + 34 tabs = 68px Modern Azeroth crown
+local TITLEBAR_H         = 34
+local CONTENT_PAD        = 14   -- internal padding for content area
+local ROW_PAD            = 6    -- extra vertical space between rows
 
 -- Ordered for flow: your build (Character/Gear/Talents/Rotation), then
 -- what to do with it (Delves/Weekly), then side systems (Professions/Pets).
@@ -27,22 +28,99 @@ local DEFAULT_TABS = {
     { id = "professions", label = "Professions", module = "Professions" },
     { id = "pets",        label = "Pets",        module = "Pets"        },
 }
+TA.DEFAULT_TABS = DEFAULT_TABS
 
--- These three tabs have their own glyphs. The bar is 30px tall, so the
--- glyph is drawn at 20px from the _32 cut. The 64 master is the 32px size.
+local ICON_DIR  = "Interface\\AddOns\\ToonAge\\Media\\icons\\"
+local GLASS_DIR = "Interface\\AddOns\\ToonAge\\Media\\glass\\"
+
+-- Monochrome white silhouettes tinted via SetVertexColor. Modern Azeroth shows
+-- glyphs on every tab; Classic keeps the original three.
 local TAB_GLYPH = {
-    professions = "Interface\\AddOns\\ToonAge\\Media\\icons\\tab_professions_32.tga",
-    pets        = "Interface\\AddOns\\ToonAge\\Media\\icons\\tab_pets_32.tga",
-    racials     = "Interface\\AddOns\\ToonAge\\Media\\icons\\tab_racials_32.tga",
+    now         = ICON_DIR .. "tab_now_32.tga",
+    character   = ICON_DIR .. "tab_character_32.tga",
+    gear        = ICON_DIR .. "tab_gear_32.tga",
+    professions = ICON_DIR .. "tab_professions_32.tga",
+    reputations = ICON_DIR .. "tab_reputation_32.tga",
+    talents     = ICON_DIR .. "tab_talents_32.tga",
+    spells      = ICON_DIR .. "tab_spells_32.tga",
+    pets        = ICON_DIR .. "tab_pets_32.tga",
+    pvp         = ICON_DIR .. "tab_pvp_32.tga",
+    scrolls     = ICON_DIR .. "tab_scrolls_32.tga",
+    casts       = ICON_DIR .. "tab_casts_32.tga",
+    harvest     = ICON_DIR .. "tab_harvest_32.tga",
+    guide       = ICON_DIR .. "tab_guide_32.tga",
+    rotation    = ICON_DIR .. "tab_rotation_32.tga",
+    delves      = ICON_DIR .. "tab_delves_32.tga",
+    weekly      = ICON_DIR .. "tab_weekly_32.tga",
+    caps        = ICON_DIR .. "tab_caps_32.tga",
+    weapons     = ICON_DIR .. "tab_weapons_32.tga",
+    racials     = ICON_DIR .. "tab_racials_32.tga",
+    legacy      = ICON_DIR .. "util_star_16.tga",
+}
+local CLASSIC_TAB_GLYPH = {
+    professions = true,
+    pets        = true,
+    racials     = true,
 }
 local TAB_GLYPH_PX = 20
 
-local function TintTab(btn, hot)
-    local r, g, b = 0.55, 0.52, 0.48
-    if hot then r, g, b = 0.92, 0.90, 0.87 end
+local function IsModernSkin()
+    return TA.Theme and TA.Theme.active and TA.Theme.active.name == "modern_azeroth"
+end
+
+local function ActiveTabHeight()
+    return IsModernSkin() and TAB_HEIGHT_MODERN or TAB_HEIGHT_CLASSIC
+end
+
+local function ActiveAccent()
+    local a = TA.Theme and TA.Theme.active and TA.Theme.active.accent
+    if type(a) == "table" and type(a.primary) == "table" then
+        return a.primary
+    end
+    return { 0.40, 0.75, 1.00, 1.00 }
+end
+
+local function TintTab(btn, hot, isActive)
+    local modern = IsModernSkin()
+    local accent = ActiveAccent()
+    local r, g, b
+    if modern then
+        if isActive then
+            r, g, b = 0.961, 0.969, 0.980
+        elseif hot then
+            r, g, b = 0.788, 0.804, 0.824
+        else
+            r, g, b = 0.549, 0.576, 0.604
+        end
+    else
+        r, g, b = 0.55, 0.52, 0.48
+        if hot or isActive then r, g, b = 0.92, 0.90, 0.87 end
+    end
     if btn.label then btn.label:SetTextColor(r, g, b, 1) end
     if btn.glyph and btn.glyph.SetVertexColor then
-        btn.glyph:SetVertexColor(r, g, b, 1)
+        if modern and isActive then
+            btn.glyph:SetVertexColor(accent[1], accent[2], accent[3], 1)
+        else
+            btn.glyph:SetVertexColor(r, g, b, 1)
+        end
+    end
+    if btn.activeLine then
+        if modern then
+            btn.activeLine:SetColorTexture(accent[1], accent[2], accent[3], 1.00)
+        else
+            btn.activeLine:SetColorTexture(0.40, 0.75, 1.00, 1.00)
+        end
+    end
+    if btn.hoverBg then
+        if modern and isActive then
+            btn.hoverBg:SetColorTexture(accent[1], accent[2], accent[3], 0.14)
+            btn.hoverBg:Show()
+        elseif modern and hot then
+            btn.hoverBg:SetColorTexture(1, 1, 1, 0.06)
+            btn.hoverBg:Show()
+        else
+            btn.hoverBg:Hide()
+        end
     end
 end
 
@@ -61,65 +139,115 @@ local function ApplyBackdrop(frame, br, bg, bb, ba, er, eg, eb, ea)
     frame:SetBackdropBorderColor(er or 0.55, eg or 0.40, eb or 0.08, ea or 0.70)
 end
 
+local function ApplyDrawerTheme(drawer)
+    if not drawer then return end
+    local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
+    if IsModernSkin() then
+        local t = TA.Theme.active
+        local fill = (t.glass and t.glass.sheet_fill) or { 0.063, 0.094, 0.133, 0.86 }
+        local rim  = (t.glass and (t.glass.sheet_rim or t.glass.rim)) or { 1, 1, 1, 0.16 }
+        local alpha = math.max(0.55, math.min(0.98, (fill[4] or 0.86) * bgMult))
+        ApplyBackdrop(drawer, fill[1], fill[2], fill[3], alpha, rim[1], rim[2], rim[3], rim[4])
+    else
+        local alpha = math.max(0.55, math.min(0.98, 0.97 * bgMult))
+        ApplyBackdrop(drawer, 0.04, 0.04, 0.05, alpha, 0.55, 0.40, 0.08, 0.80)
+    end
+end
+
 -- ── Clean a frame's content completely ───────────────────────────────
 -- WoW's GetChildren() only returns Frame objects, not FontStrings or
 -- Textures. To truly clear a content pane we destroy and recreate it.
 -- Frame recycler pool (file-scope, persists across tab switches)
-local _framePool = { content = {}, side = {} }
+local _framePool = { content = {}, side = {}, settings = {} }
+local _combatDeferredPanes = {}
 
-local function RebuildChild(scrollFrame, width)
+local function DrainCombatDeferredPanes()
+    local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+    if inCombat or #_combatDeferredPanes == 0 then return end
+    for i = #_combatDeferredPanes, 1, -1 do
+        local entry = _combatDeferredPanes[i]
+        _combatDeferredPanes[i] = nil
+        local old = entry.pane
+        if old then
+            if TA.Layout and TA.Layout.ReleasePane then
+                pcall(TA.Layout.ReleasePane, TA.Layout, old)
+            end
+            for _, c in ipairs({ old:GetChildren() }) do
+                c:Hide()
+                c:SetParent(nil)
+            end
+            old:Hide()
+            old:SetParent(nil)
+            _framePool[entry.key] = _framePool[entry.key] or {}
+            table.insert(_framePool[entry.key], old)
+        end
+    end
+end
+
+local function RebuildChild(scrollFrame, width, preserveScroll, poolKey)
     -- Frame recycler pool: prevents memory inflation from creating new frames
     -- on every tab switch. WoW's C-engine does NOT release unparented widget
     -- memory — so we reuse frames instead of abandoning them.
-    -- Pool is defined at file scope (persists across calls).
+    DrainCombatDeferredPanes()
+    local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
+    local key = poolKey or ((width > 200) and "content" or "side")
+    _framePool[key] = _framePool[key] or {}
+
     local old = scrollFrame:GetScrollChild()
     if old then
-        -- Hand Core/Layout.lua's pooled rows and regions back first, so the
-        -- orphaning below only touches frames nobody can reuse.
         if TA.Layout and TA.Layout.ReleasePane then
             pcall(TA.Layout.ReleasePane, TA.Layout, old)
         end
         old:Hide()
-        -- Purge child regions (FontStrings, Textures) to prevent bleed-through
         for _, region in ipairs({ old:GetRegions() }) do
             region:Hide()
             if region.SetText then region:SetText("") end
         end
-        -- Hide all child frames
+        local heldSecure = false
         for _, child in ipairs({ old:GetChildren() }) do
-            child:Hide()
-            child:SetParent(nil)
+            if child._laSecure and inCombat then
+                heldSecure = true
+            else
+                child:Hide()
+                child:SetParent(nil)
+            end
         end
-        old:SetParent(nil)
-        -- Return to pool based on width heuristic
-        local key = (width > 200) and "content" or "side"
-        table.insert(_framePool[key], old)
+        if heldSecure then
+            -- Never SetParent(nil) or pool a pane holding a secure frame during combat
+            _combatDeferredPanes[#_combatDeferredPanes + 1] = { pane = old, key = old._poolKey or key }
+        else
+            old:SetParent(nil)
+            table.insert(_framePool[old._poolKey or key], old)
+        end
     end
 
     -- Try to reuse a pooled frame
-    local key = (width > 200) and "content" or "side"
     local child = table.remove(_framePool[key])
     if child then
         child:SetParent(scrollFrame)
         child:SetSize(width, 1)
         child:Show()
-        -- Re-purge in case anything lingered
         for _, region in ipairs({ child:GetRegions() }) do
             region:Hide()
             if region.SetText then region:SetText("") end
         end
         for _, c in ipairs({ child:GetChildren() }) do
-            c:Hide()
-            c:SetParent(nil)
+            if not (c._laSecure and inCombat) then
+                c:Hide()
+                c:SetParent(nil)
+            end
         end
     else
         child = CreateFrame("Frame", nil, scrollFrame)
         child:SetSize(width, 1)
     end
 
+    child._poolKey = key
     child._laPane = true          -- Core/Layout.lua recycles what it draws here
     scrollFrame:SetScrollChild(child)
-    scrollFrame:SetVerticalScroll(0)
+    if not preserveScroll then
+        scrollFrame:SetVerticalScroll(0)
+    end
     return child
 end
 
@@ -214,9 +342,52 @@ local function RetailPetTabWanted()
     return false
 end
 
+--- Window background opacity multiplier (0.50..1.00, default 1.00).
+--- Scales only the backdrop fills so text, icons, portrait, and bars stay crisp.
+function TA:GetBgOpacity()
+    local v = self.db and tonumber(self.db.bgOpacity)
+    if not v then return 1.00 end
+    if v < 0.50 then v = 0.50 end
+    if v > 1.00 then v = 1.00 end
+    return v
+end
+
+function TA:SetBgOpacity(val)
+    local v = tonumber(val)
+    if not v then return end
+    if v > 1.00 then v = v / 100 end
+    if v < 0.50 then v = 0.50 end
+    if v > 1.00 then v = 1.00 end
+    v = math.floor(v * 100 + 0.5) / 100
+    if self.db then self.db.bgOpacity = v end
+    if self.UI and self.UI.ApplyTheme then
+        pcall(self.UI.ApplyTheme, self.UI)
+    end
+end
+
+--- Developer Tools gate (OFF by default across all flavors so regular players
+--- do not see Harvest tab or Self-test button until they opt in).
+function TA:IsDevMode()
+    return (self.db and self.db.devMode == true) or self.debug == true
+end
+
+function TA:SetDevMode(flag)
+    if self.db then
+        self.db.devMode = flag and true or false
+    end
+    if self.UI and type(self.UI.RebuildTabs) == "function" then
+        pcall(self.UI.RebuildTabs, self.UI)
+    end
+    if self.TestHarness and type(self.TestHarness.SyncTitleButton) == "function" then
+        pcall(self.TestHarness.SyncTitleButton, self.TestHarness)
+    end
+    return self:IsDevMode()
+end
+
 local function TabAvailable(tabDef)
     if not TA:GetModule(tabDef.module) then return false end
     if TA.ModuleAllowed and not TA:ModuleAllowed(tabDef.module) then return false end
+    if tabDef.id == "harvest" and TA.IsDevMode and not TA:IsDevMode() then return false end
     if tabDef.id == "guide" and not HasGuideContent() then return false end
     if tabDef.id == "pets" and TA.flavor == "retail" and not RetailPetTabWanted() then return false end
     if tabDef.condition then
@@ -288,7 +459,19 @@ function TA:IsTabEnabled(tabID) return IsTabEnabled(tabID) end
 
 function TA:InitUI()
     if self.UI then return end
+    self.db = self.db or {}
+    self.charDB = self.charDB or {}
     self.db.disabledTabs = self.db.disabledTabs or {}
+
+    -- Activate saved or default Modern Azeroth skin + Class Color accent pack.
+    if self.Theme and self.Theme.Select then
+        local skin = self.db.themeSkin or "modern_azeroth"
+        local pack = self.db.themePack or "class"
+        if self.Theme.SetReducedMotion then
+            self.Theme:SetReducedMotion(self.db.reducedMotion == true)
+        end
+        self.Theme:Select(skin, pack)
+    end
 
     -- ── Outer frame ───────────────────────────────────────────────────
     local frame = CreateFrame("Frame", "ToonAgeFrame", UIParent, "BackdropTemplate")
@@ -301,7 +484,6 @@ function TA:InitUI()
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop",  frame.StopMovingOrSizing)
     frame:SetClampedToScreen(true)
-    -- Main frame gets glass backdrop (applied after M loads via InitDrawer hook)
     ApplyBackdrop(frame, 0.05, 0.05, 0.06, 0.94)
     frame:SetBackdropBorderColor(0.30, 0.30, 0.35, 1.00)
     frame:Hide()
@@ -309,97 +491,220 @@ function TA:InitUI()
     -- The frame's Hide override below also closes the settings drawer.
     tinsert(UISpecialFrames, "ToonAgeFrame")
 
-    -- ── Title bar ─────────────────────────────────────────────────────
+    -- ── Title bar (34px) ──────────────────────────────────────────────
     local titleBar = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     titleBar:SetPoint("TOPLEFT",  frame, "TOPLEFT",  0, 0)
     titleBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
     titleBar:SetHeight(TITLEBAR_H)
     ApplyBackdrop(titleBar, 0.10, 0.10, 0.12, 1.00)
 
+    -- Subtle top specular sheen for Liquid Glass crown (hidden on classic)
+    local specTop = titleBar:CreateTexture(nil, "ARTWORK")
+    specTop:SetPoint("TOPLEFT",  titleBar, "TOPLEFT",  1, -1)
+    specTop:SetPoint("TOPRIGHT", titleBar, "TOPRIGHT", -1, -1)
+    specTop:SetHeight(16)
+    specTop:SetTexture(GLASS_DIR .. "spec_top.tga")
+    specTop:Hide()
+    titleBar.specTop = specTop
+
+    local titleRule = titleBar:CreateTexture(nil, "OVERLAY")
+    titleRule:SetHeight(1)
+    titleRule:SetPoint("BOTTOMLEFT",  titleBar, "BOTTOMLEFT",  1, 0)
+    titleRule:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", -1, 0)
+    titleRule:SetColorTexture(1, 1, 1, 0.08)
+    titleRule:Hide()
+    titleBar.bottomRule = titleRule
+
     local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
     titleIcon:SetSize(18, 18)
     titleIcon:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
     titleIcon:SetTexture("Interface\\Icons\\Achievement_Character_Human_Female")
     titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    titleBar.titleIcon = titleIcon
 
     local titleLabel = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     titleLabel:SetFont("Fonts\\FRIZQT__.TTF", 13, "OUTLINE")
     titleLabel:SetText("ToonAge")
     titleLabel:SetTextColor(0.92, 0.90, 0.87, 1.00)
     titleLabel:SetPoint("LEFT", titleBar, "LEFT", 34, 0)
+    titleBar.titleLabel = titleLabel
 
     local versionLabel = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     versionLabel:SetFont("Fonts\\FRIZQT__.TTF", 9, "OUTLINE")
-    -- Label from the running client, not a hardcoded Retail string (the TBC
-    -- Anniversary window used to say "Midnight 12.0.5").
     local FLAVOR_NAME = {
         retail = "Midnight", tbc = "TBC Anniversary", mists = "Mists Classic",
-        vanilla = "Classic Era", wrath = "Wrath Classic", cata = "Cataclysm Classic",
+        vanilla = (TA.ClassicModeLabel and TA.ClassicModeLabel()) or "Classic Era",
+        wrath = "Wrath Classic", cata = "Cataclysm Classic",
         forever = "Forever",
     }
     local build = (GetBuildInfo and select(1, GetBuildInfo())) or ""
     versionLabel:SetText("v" .. TA.version .. "  ·  "
         .. (FLAVOR_NAME[TA.flavor] or "WoW") .. (build ~= "" and (" " .. build) or ""))
     versionLabel:SetTextColor(0.55, 0.52, 0.45, 1.00)
-    -- Right-to-left anchor chain: Close → Options → Help → Copy → Version
-    local closeBtn = CreateFrame("Button", nil, titleBar, "UIPanelCloseButton")
+    titleBar.versionLabel = versionLabel
+
+    -- Custom 24x24 r6 window controls (no macOS traffic lights, no red Blizzard chrome).
+    local function StyleControlPlate(btn, hover, isClose)
+        if not btn.plate then return end
+        if IsModernSkin() then
+            btn.plate:Show()
+            if hover then
+                if isClose then
+                    btn.plate:SetVertexColor(0.75, 0.24, 0.24, 0.72)
+                else
+                    local ac = ActiveAccent()
+                    btn.plate:SetVertexColor(ac[1] * 0.30, ac[2] * 0.30, ac[3] * 0.30, 0.92)
+                end
+            else
+                btn.plate:SetVertexColor(0.08, 0.12, 0.16, 0.85)
+            end
+        else
+            if isClose then
+                btn.plate:Show()
+                btn.plate:SetVertexColor(hover and 0.65 or 0.42, 0.14, 0.14, 0.90)
+            else
+                btn.plate:Hide()
+            end
+        end
+    end
+
+    -- Right-to-left anchor chain: Close -> Options -> Help -> Copy -> Version
+    local closeBtn = CreateFrame("Button", nil, titleBar)
     closeBtn:SetSize(24, 24)
-    closeBtn:SetPoint("TOPRIGHT", titleBar, "TOPRIGHT", -5, -5)
+    closeBtn:SetPoint("TOPRIGHT", titleBar, "TOPRIGHT", -6, -5)
+    closeBtn.plate = closeBtn:CreateTexture(nil, "BACKGROUND")
+    closeBtn.plate:SetAllPoints()
+    closeBtn.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
+    closeBtn.icon = closeBtn:CreateTexture(nil, "ARTWORK")
+    closeBtn.icon:SetSize(12, 12)
+    closeBtn.icon:SetPoint("CENTER")
+    closeBtn.icon:SetTexture(ICON_DIR .. "util_close_16.tga")
+    closeBtn.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+    closeBtn:SetScript("OnEnter", function(self)
+        StyleControlPlate(self, true, true)
+        self.icon:SetVertexColor(0.98, 0.98, 0.99, 1)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText("Close ToonAge", 1, 0.82, 0)
+            GameTooltip:Show()
+        end
+    end)
+    closeBtn:SetScript("OnLeave", function(self)
+        StyleControlPlate(self, false, true)
+        self.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     closeBtn:SetScript("OnClick", function() frame:Hide() end)
+    frame.closeBtn = closeBtn
 
     local optionsBtn = CreateFrame("Button", nil, titleBar, "BackdropTemplate")
     frame.optionsBtn = optionsBtn   -- read by the self-test's settings suite (G9 check)
-    optionsBtn:SetSize(20, 20)
+    optionsBtn:SetSize(24, 24)
     optionsBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    optionsBtn.plate = optionsBtn:CreateTexture(nil, "BACKGROUND")
+    optionsBtn.plate:SetAllPoints()
+    optionsBtn.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
+    optionsBtn.texIcon = optionsBtn:CreateTexture(nil, "ARTWORK")
+    optionsBtn.texIcon:SetSize(14, 14)
+    optionsBtn.texIcon:SetPoint("CENTER")
+    optionsBtn.texIcon:SetTexture(ICON_DIR .. "util_settings_16.tga")
+    optionsBtn.texIcon:SetVertexColor(0.79, 0.80, 0.82, 1)
 
     -- Help (?) and Copy chat: useful from every tab, so they live here rather
     -- than on one tab. Each runs the /ta command of the same name.
     local function TitleButton(anchor, text, width, tip, cmd)
         local b = CreateFrame("Button", nil, titleBar, "BackdropTemplate")
+        b.plate = b:CreateTexture(nil, "BACKGROUND")
+        b.plate:SetAllPoints()
+        b.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
         local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         fs:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
         fs:SetText(text)
         local textW = (fs.GetStringWidth and fs:GetStringWidth()) or width
-        b:SetSize(math.max(textW + 16, width), 20)
+        b:SetSize(math.max(textW + 14, width), 24)
         b:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
         fs:SetTextColor(0.62, 0.59, 0.55, 1)
         fs:SetAllPoints(b)
         fs:SetJustifyH("CENTER")
+        b.label = fs
         b:SetScript("OnEnter", function(self)
-            fs:SetTextColor(0.92, 0.90, 0.87, 1)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:SetText(tip, 1, 0.82, 0)
-            GameTooltip:AddLine("/ta " .. cmd, 0.7, 0.7, 0.7)
-            GameTooltip:Show()
+            StyleControlPlate(self, true, false)
+            fs:SetTextColor(0.96, 0.97, 0.98, 1)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:SetText(tip, 1, 0.82, 0)
+                GameTooltip:AddLine("/ta " .. cmd, 0.7, 0.7, 0.7)
+                GameTooltip:Show()
+            end
         end)
-        b:SetScript("OnLeave", function() fs:SetTextColor(0.62, 0.59, 0.55, 1); GameTooltip:Hide() end)
+        b:SetScript("OnLeave", function(self)
+            StyleControlPlate(self, false, false)
+            if IsModernSkin() then
+                fs:SetTextColor(0.79, 0.80, 0.82, 1)
+            else
+                fs:SetTextColor(0.62, 0.59, 0.55, 1)
+            end
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         b:SetScript("OnClick", function() TA:SlashCommand(cmd) end)
         return b
     end
-    local helpBtn = TitleButton(optionsBtn, "?", 20, "Commands", "help")
-    local copyBtn = TitleButton(helpBtn, "Copy", 56, "Copy chat", "copy")
+    local helpBtn = TitleButton(optionsBtn, "?", 24, "Quick Start & Commands", "help")
+    helpBtn:SetScript("OnClick", function()
+        if TA.ShowQuickStart then
+            TA:ShowQuickStart()
+        else
+            TA:SlashCommand("help")
+        end
+    end)
+    frame.helpBtn = helpBtn
 
-    versionLabel:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
-    versionLabel:SetWidth(150)
+    versionLabel:SetPoint("RIGHT", helpBtn, "LEFT", -10, 0)
+    local verMeasured = (versionLabel.GetStringWidth and versionLabel:GetStringWidth()) or 200
+    versionLabel:SetWidth(math.max(185, math.min(260, math.ceil(verMeasured + 12))))
     versionLabel:SetJustifyH("RIGHT")
     versionLabel:SetWordWrap(false)
     local versionFull = versionLabel:GetText() or ""
     local versionHit = CreateFrame("Button", nil, titleBar)
     versionHit:SetAllPoints(versionLabel)
     versionHit:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText(versionFull, 1, 0.82, 0)
-        GameTooltip:Show()
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(versionFull, 1, 0.82, 0)
+            GameTooltip:Show()
+        end
     end)
-    versionHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    versionHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
     local optIcon = optionsBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     optIcon:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE")
-    optIcon:SetText(ToonAge.Utils.Glyph("settings"))  -- gear glyph
+    optIcon:SetText((ToonAge.Utils and ToonAge.Utils.Glyph and ToonAge.Utils.Glyph("settings")) or "*")
     optIcon:SetTextColor(0.62, 0.59, 0.55, 1)
     optIcon:SetAllPoints(optionsBtn)
     optIcon:SetJustifyH("CENTER")
-    optionsBtn:SetScript("OnEnter", function() optIcon:SetTextColor(0.92, 0.90, 0.87, 1) end)
-    optionsBtn:SetScript("OnLeave", function() optIcon:SetTextColor(0.62, 0.59, 0.55, 1) end)
+    optionsBtn.optIcon = optIcon
+    optionsBtn:SetScript("OnEnter", function(self)
+        StyleControlPlate(self, true, false)
+        if IsModernSkin() then
+            self.texIcon:SetVertexColor(0.96, 0.97, 0.98, 1)
+        else
+            optIcon:SetTextColor(0.92, 0.90, 0.87, 1)
+        end
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText("Settings & Theme Packs", 1, 0.82, 0)
+            GameTooltip:Show()
+        end
+    end)
+    optionsBtn:SetScript("OnLeave", function(self)
+        StyleControlPlate(self, false, false)
+        if IsModernSkin() then
+            self.texIcon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        else
+            optIcon:SetTextColor(0.62, 0.59, 0.55, 1)
+        end
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     optionsBtn:SetScript("OnClick", function() TA:ToggleOptionsPanel() end)
     -- G9 (2026-10-04): no Settings module, no gear. The scaffold builds (Era,
     -- Cata, Wrath) ship none, and the gear opened an empty drawer there.
@@ -414,15 +719,23 @@ function TA:InitUI()
         end)
     end
 
-    -- ── Tab bar ───────────────────────────────────────────────────────
+    -- ── Tab bar (34px on Modern Azeroth = 68px crown; 30px on Classic) ─
     local tabBar = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     tabBar:SetPoint("TOPLEFT",  frame, "TOPLEFT",  0, -TITLEBAR_H)
     tabBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -TITLEBAR_H)
-    tabBar:SetHeight(TAB_HEIGHT)
+    tabBar:SetHeight(ActiveTabHeight())
     ApplyBackdrop(tabBar, 0.07, 0.07, 0.09, 1.00)
 
-    -- ── Sidebar ───────────────────────────────────────────────────────
-    local sidebarTop = -(TITLEBAR_H + TAB_HEIGHT)
+    local tabRule = tabBar:CreateTexture(nil, "OVERLAY")
+    tabRule:SetHeight(1)
+    tabRule:SetPoint("BOTTOMLEFT",  tabBar, "BOTTOMLEFT",  1, 0)
+    tabRule:SetPoint("BOTTOMRIGHT", tabBar, "BOTTOMRIGHT", -1, 0)
+    tabRule:SetColorTexture(1, 1, 1, 0.10)
+    tabRule:Hide()
+    tabBar.bottomRule = tabRule
+
+    -- ── Sidebar (elevated solid dark well on Modern Azeroth) ──────────
+    local sidebarTop = -(TITLEBAR_H + ActiveTabHeight())
     local sidebar = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     sidebar:SetPoint("TOPLEFT",    frame, "TOPLEFT",    0, sidebarTop)
     sidebar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
@@ -437,10 +750,15 @@ function TA:InitUI()
     sideChild:SetSize(SIDEBAR_WIDTH - 26, 400)
     sideScroll:SetScrollChild(sideChild)
 
-    -- ── Content scroll area ───────────────────────────────────────────
-    -- Positioned to the RIGHT of the sidebar, leaving a 1px gap for the border
+    -- ── Solid dark content well (zero glass-on-glass on Modern Azeroth)
     local contentLeft = SIDEBAR_WIDTH + 1
     local contentWidth = FRAME_WIDTH - contentLeft - 22  -- 22 = scrollbar width
+
+    local contentWell = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, sidebarTop)
+    contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+    ApplyBackdrop(contentWell, 0.043, 0.055, 0.071, 0.96, 0.043, 0.055, 0.071, 0.00)
+    contentWell:Hide()
 
     local contentScroll = CreateFrame("ScrollFrame", "TAContentScrollFrame", frame, "UIPanelScrollFrameTemplate")
     contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, sidebarTop)
@@ -451,17 +769,20 @@ function TA:InitUI()
     contentScroll:SetScrollChild(contentChild)
 
     -- ── Store references ──────────────────────────────────────────────
-    frame.tabBar       = tabBar
-    frame.sidebar      = sidebar
-    frame.sideScroll   = sideScroll
+    frame.titleBar      = titleBar
+    frame.tabBar        = tabBar
+    frame.sidebar       = sidebar
+    frame.contentWell   = contentWell
+    frame.sideScroll    = sideScroll
     frame.contentScroll = contentScroll
-    frame.contentWidth = contentWidth
-    frame.sideWidth    = SIDEBAR_WIDTH - 26
-    frame.tabButtons   = {}
-    frame.activeTab    = nil
+    frame.contentWidth  = contentWidth
+    frame.sideWidth     = SIDEBAR_WIDTH - 26
+    frame.tabButtons    = {}
+    frame.activeTab     = nil
+    frame._styleControlPlate = StyleControlPlate
     -- Keep live references (rebuilt on each tab switch)
-    frame.sideChild    = sideChild
-    frame.contentChild = contentChild
+    frame.sideChild     = sideChild
+    frame.contentChild  = contentChild
 
     -- ── SetTab ────────────────────────────────────────────────────────
     -- Defined BEFORE RebuildTabs so RebuildTabs can call self:SetTab()
@@ -489,7 +810,7 @@ function TA:InitUI()
         -- Update tab button states
         for id, btn in pairs(self.tabButtons) do
             local isActive = (id == tabID)
-            TintTab(btn, isActive)
+            TintTab(btn, isActive, isActive)
             if isActive then btn.activeLine:Show() else btn.activeLine:Hide() end
         end
         self.activeTab = tabID
@@ -512,13 +833,16 @@ function TA:InitUI()
 
         -- Rebuild content panes fresh — this is the key fix.
         -- Destroying and recreating avoids FontString/Texture bleed-through
-        -- that GetChildren() misses.
-        self.contentChild = RebuildChild(self.contentScroll, self.contentWidth)
-        self.sideChild    = RebuildChild(self.sideScroll,    self.sideWidth)
+        -- that GetChildren() misses. Remember each tab's expected width so
+        -- switching between sidebar and full-width tabs never clips by 210px.
+        self._tabWidths = self._tabWidths or {}
+        local initW = self._tabWidths[tabID] or (FRAME_WIDTH - (SIDEBAR_WIDTH + 1) - 22)
+        self.contentWidth = initW
+        self.contentChild = RebuildChild(self.contentScroll, self.contentWidth, sameTab)
+        self.sideChild    = RebuildChild(self.sideScroll,    self.sideWidth,    sameTab)
 
-        -- Restored AFTER the module renders, below: the scroll range is zero
-        -- until the child has its real height, so restoring here would clamp to
-        -- nothing. Remembered now because RebuildChild has just zeroed it.
+        -- Restored right after the module renders below (synchronously first
+        -- to eliminate any 1-frame snap to the top, plus a 0s fallback).
         self._restoreScroll = (keepScroll > 0) and keepScroll or nil
 
         -- Ask the module to render into the fresh panes
@@ -540,18 +864,22 @@ function TA:InitUI()
                 end
             end
 
-            -- Put the view back where it was. One frame later: the scroll
-            -- range is computed from the child's height, and that height was
-            -- only just set by Finish() inside the render above.
-            if self._restoreScroll and C_Timer and C_Timer.After then
+            -- Restore scroll immediately in the same frame so there is zero
+            -- flash to the top, then confirm on the next frame if layout grew.
+            if self._restoreScroll then
                 local want, sf = self._restoreScroll, self.contentScroll
                 self._restoreScroll = nil
-                C_Timer.After(0, function()
+                local function ApplyScroll()
                     if not (sf and sf.GetVerticalScrollRange) then return end
+                    if sf.UpdateScrollChildRect then pcall(sf.UpdateScrollChildRect, sf) end
                     local maxScroll = sf:GetVerticalScrollRange() or 0
                     if maxScroll <= 0 then return end
                     sf:SetVerticalScroll(math.min(want, maxScroll))
-                end)
+                end
+                ApplyScroll()
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0, ApplyScroll)
+                end
             end
 
             -- ── Guide tab conditional behavior ────────────────────────────
@@ -579,25 +907,47 @@ function TA:InitUI()
                     sideEmpty = false
                 end
             end
+            local topY = -(TITLEBAR_H + ActiveTabHeight())
+            local targetW = sideEmpty and (FRAME_WIDTH - 1 - 22) or (FRAME_WIDTH - (SIDEBAR_WIDTH + 1) - 22)
+            local widthChanged = (math.abs((self.contentWidth or 0) - targetW) > 10)
+            self._tabWidths[tabID] = targetW
             if sideEmpty then
                 self.sidebar:Hide()
                 self.contentScroll:ClearAllPoints()
-                self.contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     1, sidebarTop)
+                self.contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     1, topY)
                 self.contentScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -22, 0)
-                -- Update content child width for the wider area
-                local fullW = FRAME_WIDTH - 1 - 22
-                self.contentChild:SetWidth(fullW)
-                self.contentWidth = fullW
+                if self.contentWell then
+                    self.contentWell:ClearAllPoints()
+                    self.contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     1, topY)
+                    self.contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+                end
+                self.contentChild:SetWidth(targetW)
+                self.contentWidth = targetW
             else
                 -- Restore standard sidebar + content layout
                 self.sidebar:Show()
                 self.contentScroll:ClearAllPoints()
                 local contentLeft = SIDEBAR_WIDTH + 1
-                self.contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, sidebarTop)
+                self.contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, topY)
                 self.contentScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -22, 0)
-                local normalW = FRAME_WIDTH - contentLeft - 22
-                self.contentChild:SetWidth(normalW)
-                self.contentWidth = normalW
+                if self.contentWell then
+                    self.contentWell:ClearAllPoints()
+                    self.contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     contentLeft, topY)
+                    self.contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+                end
+                self.contentChild:SetWidth(targetW)
+                self.contentWidth = targetW
+            end
+            -- First time a full-width tab renders after a sidebar tab (or vice
+            -- versa), re-render once at the true width so nothing clips or gaps.
+            if widthChanged and not self._resizingTab and tabDef then
+                local modR = TA:GetModule(tabDef.module)
+                if modR and modR.Render then
+                    self._resizingTab = true
+                    self.contentChild = RebuildChild(self.contentScroll, targetW, true)
+                    pcall(modR.Render, modR, self.contentChild, self.sideChild)
+                    self._resizingTab = false
+                end
             end
         end
     end
@@ -652,7 +1002,6 @@ function TA:InitUI()
         },
         professions = {
             SKILL_LINES_CHANGED = true, PLAYER_LEVEL_UP = true,
-            GET_ITEM_INFO_RECEIVED = true,
         },
         pets = {
             PET_STABLE_UPDATE = true, UNIT_PET = true, PLAYER_LEVEL_UP = true,
@@ -696,7 +1045,7 @@ function TA:InitUI()
     -- the retail tabs never claim. Merged only on that flavor so retail's
     -- refresh filtering is unchanged. (Carried over from the standalone
     -- Anniversary build's UI.lua.)
-    if TA.flavor == "tbc" then
+    if TA.flavor == "tbc" or TA.flavor == "vanilla" then
         local TBC_TAB_EVENTS = {
             character = { COMBAT_RATING_UPDATE = true, UNIT_STATS = true,
                           UNIT_ATTACK_POWER = true, CHARACTER_POINTS_CHANGED = true },
@@ -736,7 +1085,7 @@ function TA:InitUI()
     -- (BAG_UPDATE belongs to "gear"), so Forever's Scrolls tab never rebuilt on
     -- a bag change -- /ta test, 2026-09-28. Claiming here also stops the other
     -- tabs rebuilding on events that only this one displays.
-    for _, def in ipairs((TA.ProfileTabs and TA:ProfileTabs()) or {}) do
+    for _, def in ipairs((TA.ProfileTabs and TA:ProfileTabs()) or DEFAULT_TABS) do
         local mod = TA:GetModule(def.module)
         local lists = { def.events, (mod and type(mod.Events) == "table") and mod.Events or nil }
         for i = 1, 2 do
@@ -747,12 +1096,14 @@ function TA:InitUI()
         end
     end
 
-    -- Events that no tab renders: combat/nameplate churn, cinematics, and
-    -- death/res transitions. These are the high-frequency ones worth filtering
-    -- (NAME_PLATE_UNIT_ADDED/REMOVED fire constantly in combat). Anything not
-    -- listed here and not claimed by a tab falls through to a rebuild.
+    -- Events that no tab renders: combat/nameplate/aura/power churn, cinematics,
+    -- loot-chat, and death/res transitions. Any tab that explicitly claims one
+    -- of these in TAB_EVENTS still refreshes; unclaimed tabs skip the rebuild.
     local UI_IRRELEVANT = {
         NAME_PLATE_UNIT_ADDED = true, NAME_PLATE_UNIT_REMOVED = true,
+        UNIT_AURA = true, UNIT_POWER_UPDATE = true, SPELL_UPDATE_COOLDOWN = true,
+        CHAT_MSG_LOOT = true, CHAT_MSG_COMBAT_XP_GAIN = true, START_LOOT_ROLL = true,
+        PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true,
         CINEMATIC_START = true, PLAY_MOVIE = true,
         PLAYER_REGEN_ENABLED = true, PLAYER_REGEN_DISABLED = true,
         PLAYER_DEAD = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true,
@@ -806,18 +1157,30 @@ function TA:InitUI()
         if events then
             if type(events) ~= "table" then events = { [events] = true } end
             if not BatchAffectsTab(events, self.activeTab) then return end
+            -- Never rebuild the active tab out from under the user while they
+            -- are typing in one of its EditBoxes (e.g. Professions Batch inputs).
+            if type(GetCurrentKeyBoardFocus) == "function" and self.contentChild then
+                local focus = GetCurrentKeyBoardFocus()
+                local cur = focus
+                for _ = 1, 6 do
+                    if not cur then break end
+                    if cur == self.contentChild then return end
+                    cur = cur.GetParent and cur:GetParent() or nil
+                end
+            end
         end
 
         self:SetTab(self.activeTab)
     end
 
-    -- ── Show: open to last tab ────────────────────────────────────────
+    -- ── Show: open to last tab (or Now lead tab when available) ───────
     local origShow = frame.Show
     function frame:Show()
         origShow(self)
         -- Tabs may have changed while the window was closed (respec, pet).
         if self._tabSig ~= TabSignature() then self:RebuildTabs() end
-        self:SetTab(TA.charDB.lastTab or "guide")
+        local defaultTab = IsTabEnabled("now") and "now" or "guide"
+        self:SetTab(TA.charDB.lastTab or defaultTab)
     end
 
     -- The Settings drawer (TASettingsDrawer) is parented to UIParent, not to
@@ -832,83 +1195,290 @@ function TA:InitUI()
         end
     end
 
+    -- ── ApplyTheme — live re-skin (Modern Azeroth <-> Classic, packs) ─
+    function frame:ApplyTheme()
+        local modern = IsModernSkin()
+        local tabH = ActiveTabHeight()
+        local topY = -(TITLEBAR_H + tabH)
+        local accent = ActiveAccent()
+        local activeTheme = TA.Theme and TA.Theme.active
+
+        tabBar:SetHeight(tabH)
+        sidebar:ClearAllPoints()
+        sidebar:SetPoint("TOPLEFT",    frame, "TOPLEFT",    0, topY)
+        sidebar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+
+        local leftX = (sidebar.IsShown and not sidebar:IsShown()) and 1 or (SIDEBAR_WIDTH + 1)
+        contentScroll:ClearAllPoints()
+        contentScroll:SetPoint("TOPLEFT",     frame, "TOPLEFT",     leftX, topY)
+        contentScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -22, 0)
+        contentWell:ClearAllPoints()
+        contentWell:SetPoint("TOPLEFT",     frame, "TOPLEFT",     leftX, topY)
+        contentWell:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+
+        local bgMult = (TA.GetBgOpacity and TA:GetBgOpacity()) or 1.00
+
+        if modern and activeTheme and type(activeTheme.glass) == "table" then
+            local g = activeTheme.glass
+            local sf = g.shell_fill or { 0.059, 0.090, 0.122, 0.78 }
+            local sr = g.shell_rim  or g.rim or { 1.000, 1.000, 1.000, 0.16 }
+            local surf = activeTheme.surface or activeTheme.bg or {}
+            local sb = surf.sidebar or { 0.055, 0.075, 0.102, 0.96 }
+            local cw = surf.content or { 0.043, 0.055, 0.071, 0.96 }
+
+            local sfA = sf[4] * bgMult
+            local sbA = sb[4] * bgMult
+            local cwA = cw[4] * bgMult
+            ApplyBackdrop(frame, sf[1], sf[2], sf[3], sfA, sr[1], sr[2], sr[3], sr[4])
+            if TA.Modern and TA.Modern.ApplyGlassBackdrop then
+                pcall(TA.Modern.ApplyGlassBackdrop, TA.Modern, frame, {
+                    baseTint = { sf[1], sf[2], sf[3], sfA }, borderColor = sr, noFrost = true,
+                })
+                if frame._glassShadow and frame._glassShadow.SetBackdropBorderColor then
+                    frame._glassShadow:SetBackdropBorderColor(0, 0, 0, 0.65 * bgMult)
+                end
+            end
+            ApplyBackdrop(titleBar, sf[1], sf[2], sf[3], sfA, 1, 1, 1, 0)
+            ApplyBackdrop(tabBar,   sf[1], sf[2], sf[3], math.min(sf[4] + 0.04, 0.90) * bgMult, 1, 1, 1, 0)
+            ApplyBackdrop(sidebar,  sb[1], sb[2], sb[3], sbA, 1, 1, 1, 0.08)
+            ApplyBackdrop(contentWell, cw[1], cw[2], cw[3], cwA, cw[1], cw[2], cw[3], 0)
+            contentWell:Show()
+
+            titleBar.specTop:Show()
+            titleBar.bottomRule:Show()
+            tabBar.bottomRule:Show()
+
+            titleBar.titleIcon:SetTexture(ICON_DIR .. "logo_mark_32.tga")
+            titleBar.titleIcon:SetTexCoord(0, 1, 0, 1)
+            if titleBar.titleIcon.SetVertexColor then
+                -- logo_mark_32.tga is full-colour brand art (MEDIA.md); never re-tint.
+                titleBar.titleIcon:SetVertexColor(1, 1, 1, 1)
+            end
+            titleBar.titleLabel:SetTextColor(0.961, 0.969, 0.980, 1)
+            titleBar.versionLabel:SetTextColor(0.549, 0.576, 0.604, 1)
+
+            if optionsBtn.texIcon then optionsBtn.texIcon:Show() end
+            if optionsBtn.optIcon then optionsBtn.optIcon:Hide() end
+            helpBtn.label:SetTextColor(0.788, 0.804, 0.824, 1)
+        else
+            ApplyBackdrop(frame, 0.05, 0.05, 0.06, 0.94 * bgMult, 0.30, 0.30, 0.35, 1.00)
+            if TA.Modern and TA.Modern.ApplyGlassBackdrop then
+                pcall(TA.Modern.ApplyGlassBackdrop, TA.Modern, frame, {
+                    baseTint = { 0.05, 0.05, 0.06, 0.90 * bgMult },
+                    frostTint = { 0.08, 0.08, 0.10, 0.60 * bgMult },
+                })
+                if frame._glassShadow and frame._glassShadow.SetBackdropBorderColor then
+                    frame._glassShadow:SetBackdropBorderColor(0, 0, 0, 0.70 * bgMult)
+                end
+            end
+            ApplyBackdrop(titleBar, 0.10, 0.10, 0.12, 1.00 * bgMult, 0.30, 0.30, 0.35, 0.70)
+            ApplyBackdrop(tabBar,   0.07, 0.07, 0.09, 1.00 * bgMult, 0.30, 0.30, 0.35, 0.70)
+            ApplyBackdrop(sidebar,  0.05, 0.05, 0.06, 0.96 * bgMult, 0.30, 0.30, 0.35, 0.70)
+            contentWell:Hide()
+
+            titleBar.specTop:Hide()
+            titleBar.bottomRule:Hide()
+            tabBar.bottomRule:Hide()
+
+            titleBar.titleIcon:SetTexture("Interface\\Icons\\Achievement_Character_Human_Female")
+            titleBar.titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            if titleBar.titleIcon.SetVertexColor then
+                titleBar.titleIcon:SetVertexColor(1, 1, 1, 1)
+            end
+            titleBar.titleLabel:SetTextColor(0.92, 0.90, 0.87, 1)
+            titleBar.versionLabel:SetTextColor(0.55, 0.52, 0.45, 1)
+
+            if optionsBtn.texIcon then optionsBtn.texIcon:Hide() end
+            if optionsBtn.optIcon then optionsBtn.optIcon:Show() end
+            helpBtn.label:SetTextColor(0.62, 0.59, 0.55, 1)
+        end
+
+        StyleControlPlate(closeBtn, false, true)
+        StyleControlPlate(optionsBtn, false, false)
+        StyleControlPlate(helpBtn, false, false)
+
+        for id, btn in pairs(self.tabButtons) do
+            local isActive = (id == self.activeTab)
+            TintTab(btn, isActive, isActive)
+        end
+        if TA._settingsDrawer then ApplyDrawerTheme(TA._settingsDrawer) end
+    end
+
     -- ── RebuildTabs — callable at any time (e.g. from options panel) ──
     -- Destroys all existing tab buttons and recreates them from the current
-    -- disabledTabs state, then re-selects the active tab (or "character"
+    -- disabledTabs state, then re-selects the active tab (or "now"/"character"
     -- if it was disabled). Called once at init, then again any time the
-    -- player toggles a tab in the options panel.
+    -- player toggles a tab in the options panel or switches skins.
     -- NOTE: SetTab, Refresh, and Show must be defined above this function
     -- because RebuildTabs calls self:SetTab() at the end of its run.
     function frame:RebuildTabs()
         self._tabSig = TabSignature()
-        -- Destroy existing tab buttons
+        self._tabBtnPool = self._tabBtnPool or {}
+        -- Return existing tab buttons to pool so skin/tab toggles leak 0 frames
         for _, btn in pairs(self.tabButtons) do
             btn:Hide()
-            btn:SetParent(nil)
+            btn:ClearAllPoints()
+            self._tabBtnPool[#self._tabBtnPool + 1] = btn
         end
         self.tabButtons = {}
 
-        local tabX = 8
+        local modern = IsModernSkin()
+        local tabH = ActiveTabHeight()
+        tabBar:SetHeight(tabH)
+
         -- The Guide Tracker drawer follows the Guide tab: no tab, no drawer.
         if TA.Modern and TA.Modern.UpdateDrawerAvailability then
             pcall(TA.Modern.UpdateDrawerAvailability, TA.Modern)
         end
 
+        local enabledTabs = {}
         for _, tabDef in ipairs(GetTabs()) do
             if IsTabEnabled(tabDef.id) then
-                local btn = CreateFrame("Button", nil, tabBar)
-                btn:SetHeight(TAB_HEIGHT - 2)
-                btn:SetPoint("LEFT", tabBar, "LEFT", tabX, 1)
+                enabledTabs[#enabledTabs + 1] = tabDef
+            end
+        end
+
+        -- Measure natural width first so 11-12 Forever tabs fit cleanly inside 900px
+        -- without overflowing off the right edge.
+        local barAvail = FRAME_WIDTH - 16
+        local glyphPx = modern and 14 or TAB_GLYPH_PX
+        local padLeft = modern and 7 or 6
+        local padGap  = 4
+        local padRight = modern and 8 or 8
+        local tabGap = 2
+
+        local created = {}
+        local totalW = 0
+        for _, tabDef in ipairs(enabledTabs) do
+            local btn = table.remove(self._tabBtnPool)
+            if not btn then
+                btn = CreateFrame("Button", nil, tabBar)
+                local hoverBg = btn:CreateTexture(nil, "BACKGROUND")
+                hoverBg:SetAllPoints()
+                btn.hoverBg = hoverBg
 
                 local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 lbl:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-                lbl:SetText(tabDef.label)
-                lbl:SetJustifyH("CENTER")
                 btn.label = lbl
 
-                local glyphFile = TAB_GLYPH[tabDef.id]
-                if glyphFile then
-                    local glyph = btn:CreateTexture(nil, "ARTWORK")
-                    glyph:SetSize(TAB_GLYPH_PX, TAB_GLYPH_PX)
-                    glyph:SetPoint("LEFT", btn, "LEFT", 6, 0)
-                    glyph:SetTexture(glyphFile)
-                    btn.glyph = glyph
-                    lbl:SetPoint("LEFT", glyph, "RIGHT", 4, 0)
-                    lbl:SetJustifyH("LEFT")
-                else
-                    lbl:SetAllPoints(btn)
-                end
-                TintTab(btn, false)
+                local glyph = btn:CreateTexture(nil, "ARTWORK")
+                btn._glyphTex = glyph
 
-                -- Subtle underline for active tab (white instead of gold)
                 local line = btn:CreateTexture(nil, "OVERLAY")
                 line:SetHeight(2)
                 line:SetPoint("BOTTOMLEFT",  btn, "BOTTOMLEFT",  0, 0)
                 line:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
-                line:SetColorTexture(0.40, 0.75, 1.00, 1.00)
-                line:Hide()
                 btn.activeLine = line
-
-                btn.tabID  = tabDef.id
-                btn.module = tabDef.module
-
-                lbl:SetWidth(0)
-                local pad = btn.glyph and (6 + TAB_GLYPH_PX + 4 + 8) or 26
-                btn:SetWidth(lbl:GetStringWidth() + pad)
-                tabX = tabX + btn:GetWidth() + 2
-
-                btn:SetScript("OnClick", function()
-                    frame:SetTab(tabDef.id)
-                end)
-                btn:SetScript("OnEnter", function()
-                    if frame.activeTab ~= tabDef.id then TintTab(btn, true) end
-                end)
-                btn:SetScript("OnLeave", function()
-                    if frame.activeTab ~= tabDef.id then TintTab(btn, false) end
-                end)
-
-                self.tabButtons[tabDef.id] = btn
+            else
+                btn:SetParent(tabBar)
+                btn:Show()
             end
+            btn:SetHeight(tabH - 2)
+            btn.hoverBg:Hide()
+            btn.activeLine:Hide()
+
+            local lbl = btn.label
+            lbl:ClearAllPoints()
+            lbl:SetWidth(0)
+            lbl:SetText(tabDef.label)
+            lbl:SetJustifyH("CENTER")
+
+            local rawW = (lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth())
+                      or (lbl.GetStringWidth and lbl:GetStringWidth())
+                      or (#tabDef.label * 6)
+            local textW = math.ceil(rawW) + 4
+
+            local useGlyph = TAB_GLYPH[tabDef.id] and (modern or CLASSIC_TAB_GLYPH[tabDef.id])
+            if useGlyph then
+                local glyph = btn._glyphTex
+                glyph:ClearAllPoints()
+                glyph:SetSize(glyphPx, glyphPx)
+                glyph:SetPoint("LEFT", btn, "LEFT", padLeft, 0)
+                glyph:SetTexture(TAB_GLYPH[tabDef.id])
+                glyph:Show()
+                btn.glyph = glyph
+                lbl:SetPoint("LEFT", glyph, "RIGHT", padGap, 0)
+                lbl:SetJustifyH("LEFT")
+            else
+                if btn._glyphTex then btn._glyphTex:Hide() end
+                btn.glyph = nil
+                lbl:SetAllPoints(btn)
+            end
+
+            btn.tabID  = tabDef.id
+            btn.module = tabDef.module
+            local naturalW = btn.glyph and (padLeft + glyphPx + padGap + textW + padRight) or (textW + 24)
+            btn._textW = textW
+            btn._naturalW = naturalW
+            totalW = totalW + naturalW + tabGap
+            created[#created + 1] = { btn = btn, def = tabDef }
+        end
+
+        -- Tighten spacing automatically when many tabs are enabled (e.g., 12 on Forever)
+        if totalW > barAvail and #created > 0 then
+            glyphPx = modern and 12 or 16
+            padLeft = 4
+            padGap  = 3
+            padRight = 5
+            tabGap = 1
+            totalW = 0
+            for _, item in ipairs(created) do
+                local b = item.btn
+                if b.glyph then
+                    b.glyph:SetSize(glyphPx, glyphPx)
+                    b.glyph:ClearAllPoints()
+                    b.glyph:SetPoint("LEFT", b, "LEFT", padLeft, 0)
+                    b.label:ClearAllPoints()
+                    b.label:SetPoint("LEFT", b.glyph, "RIGHT", padGap, 0)
+                    b._naturalW = padLeft + glyphPx + padGap + b._textW + padRight
+                else
+                    b._naturalW = b._textW + 14
+                end
+                totalW = totalW + b._naturalW + tabGap
+            end
+        end
+
+        local scale = (totalW > barAvail and totalW > 0) and (barAvail / totalW) or 1
+        local tabX = 8
+        for _, item in ipairs(created) do
+            local btn = item.btn
+            local tabDef = item.def
+            local w = math.max(24, scale < 1 and math.floor(btn._naturalW * scale) or math.ceil(btn._naturalW))
+            btn:SetWidth(w)
+            btn:SetPoint("LEFT", tabBar, "LEFT", tabX, 1)
+            tabX = tabX + w + tabGap
+
+            -- Clip tab labels cleanly inside scaled tabs so 12+ tabs never bleed text
+            if btn.label then
+                if btn.label.SetWordWrap then btn.label:SetWordWrap(false) end
+                if btn.glyph then
+                    btn.label:SetPoint("RIGHT", btn, "RIGHT", -math.max(2, padRight - 2), 0)
+                else
+                    btn.label:ClearAllPoints()
+                    btn.label:SetPoint("LEFT", btn, "LEFT", 4, 0)
+                    btn.label:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
+                end
+            end
+
+            TintTab(btn, false, false)
+
+            btn:SetScript("OnClick", function()
+                frame:SetTab(tabDef.id)
+            end)
+            btn:SetScript("OnEnter", function(selfBtn)
+                if frame.activeTab ~= tabDef.id then TintTab(btn, true, false) end
+                if GameTooltip and GameTooltip.SetOwner then
+                    GameTooltip:SetOwner(selfBtn, "ANCHOR_BOTTOM")
+                    GameTooltip:SetText(tabDef.label or tabDef.id, 1, 0.82, 0)
+                    GameTooltip:Show()
+                end
+            end)
+            btn:SetScript("OnLeave", function()
+                if frame.activeTab ~= tabDef.id then TintTab(btn, false, false) end
+                if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+            end)
+
+            self.tabButtons[tabDef.id] = btn
         end
 
         -- A flavor with no shipped content (Core/Profile.lua scaffolds: Classic
@@ -921,9 +1491,9 @@ function TA:InitUI()
         end
         if self.noContent then self.noContent:Hide() end
 
-        -- Re-select the previously active tab, falling back to "character"
-        -- if it was just disabled.
-        local tabToShow = FallbackTab(self.activeTab or "character")
+        -- Re-select the previously active tab, falling back to "now" or "character".
+        local fallback = IsTabEnabled("now") and "now" or "character"
+        local tabToShow = FallbackTab(self.activeTab or fallback)
         self:SetTab(tabToShow)
     end
 
@@ -934,7 +1504,7 @@ function TA:InitUI()
 
         if not self.noContent then
             local box = CreateFrame("Frame", nil, self)
-            box:SetPoint("TOPLEFT", 24, -(TAB_HEIGHT + 28))
+            box:SetPoint("TOPLEFT", 24, -(ActiveTabHeight() + 28))
             box:SetPoint("BOTTOMRIGHT", -24, 24)
 
             local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -997,8 +1567,9 @@ function TA:InitUI()
         self.noContent:Show()
     end
 
-    -- Initial tab build — all frame methods are now defined above this call.
+    -- Initial tab build + Modern Azeroth theme application.
     frame:RebuildTabs()
+    frame:ApplyTheme()
 
     self.UI = frame
 
@@ -1052,9 +1623,53 @@ function TA:InitUI()
     -- Also applies the glass backdrop to the main frame now that M is loaded.
     if TA.Modern and TA.Modern.InitDrawer then
         pcall(function()
-            TA.Modern:ApplyGlassBackdrop(frame)
             TA.Modern:InitDrawer()
         end)
+    end
+    frame:ApplyTheme()
+end
+
+--- Switch window skin ("modern_azeroth" | "classic"), accent pack ("class" |
+--- "toonage_gold" | "blizzard"), or reduced motion live with zero /reload.
+function TA:ApplyTheme(skin, pack, reducedMotion)
+    self.db = self.db or {}
+    if skin ~= nil then self.db.themeSkin = skin end
+    if pack ~= nil then self.db.themePack = pack end
+    if reducedMotion ~= nil then self.db.reducedMotion = reducedMotion and true or false end
+
+    local activeSkin = self.db.themeSkin or "modern_azeroth"
+    local activePack = self.db.themePack or "class"
+    local skinChanged = self.Theme and self.Theme.active and (self.Theme.active.name ~= activeSkin)
+
+    if self.Theme then
+        if self.Theme.SetReducedMotion then
+            self.Theme:SetReducedMotion(self.db.reducedMotion == true)
+        end
+        if self.Theme.Select then
+            self.Theme:Select(activeSkin, activePack)
+        end
+    end
+
+    if self.UI then
+        if skinChanged and self.UI.RebuildTabs then
+            self.UI:RebuildTabs()
+        end
+        if self.UI.ApplyTheme then
+            self.UI:ApplyTheme()
+        end
+        if self.UI.activeTab and self.UI.SetTab then
+            self.UI:SetTab(self.UI.activeTab)
+        end
+    end
+    if self._settingsDrawer then
+        ApplyDrawerTheme(self._settingsDrawer)
+        if self._settingsDrawer.IsShown and self._settingsDrawer:IsShown()
+            and self.RefreshSettingsDrawer then
+            self:RefreshSettingsDrawer()
+        end
+    end
+    if self._copyWindow and self._copyWindow.ApplyTheme then
+        self._copyWindow:ApplyTheme()
     end
 end
 
@@ -1064,13 +1679,24 @@ end
 -- Anything long enough to want pasting into an issue goes here instead.
 -- Colour codes are stripped, since they paste as literal |cFF... noise.
 local function Plain(text)
-    return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    if TA.Utils and type(TA.Utils.StripMarkup) == "function" then
+        return TA.Utils.StripMarkup(tostring(text or ""))
+    end
+    return (tostring(text or "")
+        :gsub("|c%x%x%x%x%x%x%x%x", "")
+        :gsub("|r", "")
+        :gsub("|H.-|h", "")
+        :gsub("|h", "")
+        :gsub("|T.-|t", "")
+        :gsub("|A.-|a", ""))
 end
 
--- Chat pastes get cut off past a few thousand characters. A long report is
--- split on line breaks into parts of about this many characters, and the
--- window shows one part at a time ("part 1/3").
+-- Chat pastes get cut off past a few thousand characters. CopyPages defaults to
+-- 3500 for chat-sized chunking, while ShowCopyWindow holds up to 60,000 chars
+-- in a single EditBox so reports like /ta test copy in one Ctrl+C.
 local COPY_PAGE_CHARS = 3500
+local COPY_DISCORD_CHARS = 1850
+local COPY_SINGLE_CHARS = 60000
 
 function TA.CopyPages(text, limit)
     limit = tonumber(limit) or COPY_PAGE_CHARS
@@ -1098,74 +1724,256 @@ function TA.CopyPages(text, limit)
     return pages
 end
 
-function TA:ShowCopyWindow(title, text)
+local function MakeCopyButton(parent, width, height, labelText)
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(width, height)
+    btn.plate = btn:CreateTexture(nil, "BACKGROUND")
+    btn.plate:SetAllPoints()
+    btn.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
+    btn.plate:SetVertexColor(0.08, 0.12, 0.16, 0.90)
+
+    local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    lbl:SetPoint("CENTER")
+    lbl:SetText(labelText or "")
+    btn.label = lbl
+
+    btn._enabled = true
+    function btn:SetEnabled(v)
+        self._enabled = v and true or false
+        if self.ApplyStyle then self:ApplyStyle(false) end
+    end
+    function btn:IsEnabled()
+        return self._enabled ~= false
+    end
+    function btn:ApplyStyle(hover)
+        local ac = ActiveAccent()
+        local modern = IsModernSkin()
+        if not self._enabled then
+            if self.plate then self.plate:SetVertexColor(0.06, 0.08, 0.10, 0.45) end
+            if self.label then self.label:SetTextColor(0.45, 0.46, 0.48, 0.70) end
+            return
+        end
+        if modern then
+            if hover then
+                self.plate:SetVertexColor(ac[1] * 0.34, ac[2] * 0.34, ac[3] * 0.34, 0.96)
+                self.label:SetTextColor(0.98, 0.98, 0.99, 1.00)
+            else
+                self.plate:SetVertexColor(0.08, 0.12, 0.17, 0.92)
+                self.label:SetTextColor(0.90, 0.92, 0.95, 1.00)
+            end
+        else
+            if hover then
+                self.plate:SetVertexColor(0.28, 0.21, 0.06, 0.95)
+                self.label:SetTextColor(1.00, 0.92, 0.65, 1.00)
+            else
+                self.plate:SetVertexColor(0.14, 0.11, 0.05, 0.92)
+                self.label:SetTextColor(0.92, 0.85, 0.65, 1.00)
+            end
+        end
+    end
+    btn:SetScript("OnEnter", function(self) self:ApplyStyle(true) end)
+    btn:SetScript("OnLeave", function(self) self:ApplyStyle(false) end)
+    btn:ApplyStyle(false)
+    return btn
+end
+
+function TA:ShowCopyWindow(title, text, opts)
     local f = self._copyWindow
     if not f then
         f = CreateFrame("Frame", "ToonAgeCopyWindow", UIParent, "BackdropTemplate")
-        f:SetSize(620, 460)
+        f:SetSize(640, 480)
         f:SetPoint("CENTER")
         f:SetFrameStrata("DIALOG")
+        f:SetClampedToScreen(true)
         f:SetMovable(true)
         f:EnableMouse(true)
         f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        f:SetBackdrop({
-            bgFile   = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 1,
-        })
-        f:SetBackdropColor(0.05, 0.05, 0.06, 0.96)
-        f:SetBackdropBorderColor(0.85, 0.65, 0.13, 0.85)
 
-        local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        hdr:SetPoint("TOPLEFT", 12, -10)
+        -- Title bar matching the main Modern Azeroth window
+        local titleBar = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        titleBar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+        titleBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+        titleBar:SetHeight(34)
+        f.titleBar = titleBar
+
+        local specTop = titleBar:CreateTexture(nil, "ARTWORK")
+        specTop:SetPoint("TOPLEFT", titleBar, "TOPLEFT", 0, 0)
+        specTop:SetPoint("TOPRIGHT", titleBar, "TOPRIGHT", 0, 0)
+        specTop:SetHeight(16)
+        specTop:SetTexture(GLASS_DIR .. "spec_top.tga")
+        f.specTop = specTop
+
+        local titleRule = titleBar:CreateTexture(nil, "OVERLAY")
+        titleRule:SetHeight(1)
+        titleRule:SetPoint("BOTTOMLEFT", titleBar, "BOTTOMLEFT", 0, 0)
+        titleRule:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
+        titleRule:SetColorTexture(1, 1, 1, 0.10)
+        f.titleRule = titleRule
+
+        local hdr = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hdr:SetPoint("LEFT", titleBar, "LEFT", 12, 0)
+        hdr:SetPoint("RIGHT", titleBar, "RIGHT", -38, 0)
+        if hdr.SetJustifyH then hdr:SetJustifyH("LEFT") end
         f.header = hdr
 
-        local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        local close = CreateFrame("Button", nil, titleBar)
         close:SetSize(24, 24)
-        close:SetPoint("TOPRIGHT", -4, -4)
+        close:SetPoint("RIGHT", titleBar, "RIGHT", -6, 0)
+        close.plate = close:CreateTexture(nil, "BACKGROUND")
+        close.plate:SetAllPoints()
+        close.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
+        close.plate:SetVertexColor(0.08, 0.12, 0.16, 0.85)
+        close.icon = close:CreateTexture(nil, "ARTWORK")
+        close.icon:SetSize(12, 12)
+        close.icon:SetPoint("CENTER")
+        close.icon:SetTexture(ICON_DIR .. "util_close_16.tga")
+        close.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        close:SetScript("OnEnter", function(self)
+            self.plate:SetVertexColor(0.75, 0.24, 0.24, 0.78)
+            self.icon:SetVertexColor(0.98, 0.98, 0.99, 1)
+        end)
+        close:SetScript("OnLeave", function(self)
+            self.plate:SetVertexColor(0.08, 0.12, 0.16, 0.85)
+            self.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        end)
+        close:SetScript("OnClick", function() f:Hide() end)
+        f.closeBtn = close
 
-        local scroll = CreateFrame("ScrollFrame", "ToonAgeCopyWindowScroll", f, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 12, -32)
-        scroll:SetPoint("BOTTOMRIGHT", -30, 40)
+        -- Solid dark content well (zero glass-on-glass; high text contrast)
+        local well = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        well:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -40)
+        well:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 42)
+        ApplyBackdrop(well, 0.04, 0.05, 0.07, 0.95, 1, 1, 1, 0.08)
+        f.well = well
+
+        local scroll = CreateFrame("ScrollFrame", "ToonAgeCopyWindowScroll", well, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", well, "TOPLEFT", 8, -8)
+        scroll:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", -26, 8)
 
         local edit = CreateFrame("EditBox", nil, scroll)
         edit:SetMultiLine(true)
         edit:SetFontObject(ChatFontNormal)
-        edit:SetWidth(560)
+        edit:SetWidth(570)
+        if edit.SetJustifyH then edit:SetJustifyH("LEFT") end
         edit:SetAutoFocus(false)
         edit:SetScript("OnEscapePressed", function() f:Hide() end)
+        -- Read-only guard: prevent accidental keypresses (e.g. W/A/S/D) from wiping the highlighted report
+        edit:SetScript("OnTextChanged", function(self, userInput)
+            if userInput and f._displayChunk ~= nil and self:GetText() ~= f._displayChunk then
+                self:SetText(f._displayChunk)
+                self:HighlightText()
+            end
+        end)
         scroll:SetScrollChild(edit)
         f.editBox = edit
 
-        local sel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        sel:SetSize(90, 22)
-        sel:SetPoint("BOTTOMLEFT", 12, 10)
-        sel:SetText("Select All")
-        sel:SetScript("OnClick", function()
-            edit:SetFocus()
-            edit:HighlightText()
-            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Selected — press Ctrl+C to copy.")
-        end)
+        local function FocusAndSelect()
+            if edit.SetFocus then pcall(edit.SetFocus, edit) end
+            if edit.HighlightText then pcall(edit.HighlightText, edit) end
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0, function()
+                    if f:IsShown() then
+                        if edit.SetFocus then pcall(edit.SetFocus, edit) end
+                        if edit.HighlightText then pcall(edit.HighlightText, edit) end
+                    end
+                end)
+            end
+        end
 
-        local prev = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        prev:SetSize(70, 22)
-        prev:SetPoint("LEFT", sel, "RIGHT", 8, 0)
-        prev:SetText("Prev")
+        local sel = MakeCopyButton(f, 82, 24, "Select All")
+        sel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
+        sel:SetScript("OnClick", function()
+            FocusAndSelect()
+            if f.statusText then
+                f.statusText:SetText("|cFFFFD100Highlighted -- press Ctrl+C|r")
+            end
+            TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Highlighted -- press Ctrl+C to copy.")
+        end)
+        f.selectBtn = sel
+
+        local split = MakeCopyButton(f, 82, 24, "Split (<2k)")
+        split:SetScript("OnClick", function()
+            f.splitMode = not f.splitMode
+            local lim = f.splitMode and COPY_DISCORD_CHARS or (f.baseLimit or COPY_SINGLE_CHARS)
+            f.pages = TA.CopyPages(f.rawText or "", lim)
+            f:ShowPage(1)
+            FocusAndSelect()
+        end)
+        split:HookScript("OnEnter", function(self)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText("Discord Chat Split (100% Verbatim)", 1, 0.82, 0)
+                GameTooltip:AddLine("Slices the exact report into <2000-char pages for Discord chat without removing a single line.", 0.85, 0.88, 0.92, true)
+                GameTooltip:Show()
+            end
+        end)
+        split:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        f.splitBtn = split
+
+        local prev = MakeCopyButton(f, 44, 24, "Prev")
         prev:SetScript("OnClick", function()
-            if f.page and f.page > 1 then f:ShowPage(f.page - 1) end
+            if f.page and f.page > 1 then
+                f:ShowPage(f.page - 1)
+                FocusAndSelect()
+            end
         end)
         f.prevBtn = prev
 
-        local nxt = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        nxt:SetSize(70, 22)
-        nxt:SetPoint("LEFT", prev, "RIGHT", 8, 0)
-        nxt:SetText("Next")
+        local nxt = MakeCopyButton(f, 44, 24, "Next")
         nxt:SetScript("OnClick", function()
-            if f.page and f.pages and f.page < #f.pages then f:ShowPage(f.page + 1) end
+            if f.page and f.pages and f.page < #f.pages then
+                f:ShowPage(f.page + 1)
+                FocusAndSelect()
+            end
         end)
         f.nextBtn = nxt
+
+        local clrErr = MakeCopyButton(f, 108, 24, "Clear Errors")
+        clrErr:SetScript("OnClick", function()
+            local EL = TA.ErrorLog
+            if EL and EL.Clear then
+                EL:Clear()
+                if clrErr.label then clrErr.label:SetText("Errors: 0") end
+                if f.statusText then f.statusText:SetText("Error log cleared") end
+                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Error log cleared.")
+            end
+        end)
+        f.clearErrBtn = clrErr
+
+        local status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        status:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 16)
+        status:SetTextColor(0.62, 0.65, 0.70, 1)
+        f.statusText = status
+
+        function f:ApplyTheme()
+            local ac = ActiveAccent()
+            if IsModernSkin() then
+                local t = TA.Theme and TA.Theme.active
+                local fill = (t and t.glass and t.glass.sheet_fill) or { 0.063, 0.094, 0.133, 0.92 }
+                local rim  = (t and t.glass and (t.glass.sheet_rim or t.glass.rim)) or { 1, 1, 1, 0.18 }
+                ApplyBackdrop(self, fill[1], fill[2], fill[3], math.max(fill[4] or 0.92, 0.92),
+                    rim[1], rim[2], rim[3], rim[4])
+                ApplyBackdrop(self.titleBar, 0.07, 0.10, 0.15, 0.96, ac[1], ac[2], ac[3], 0.35)
+                if self.specTop then self.specTop:Show() end
+                if self.well then
+                    ApplyBackdrop(self.well, 0.035, 0.045, 0.065, 0.96, 1, 1, 1, 0.08)
+                end
+            else
+                ApplyBackdrop(self, 0.05, 0.05, 0.06, 0.96, 0.85, 0.65, 0.13, 0.85)
+                ApplyBackdrop(self.titleBar, 0.09, 0.09, 0.11, 0.98, 0.55, 0.40, 0.08, 0.60)
+                if self.specTop then self.specTop:Hide() end
+                if self.well then
+                    ApplyBackdrop(self.well, 0.03, 0.03, 0.04, 0.96, 0.35, 0.28, 0.10, 0.50)
+                end
+            end
+            if self.selectBtn and self.selectBtn.ApplyStyle then self.selectBtn:ApplyStyle(false) end
+            if self.splitBtn and self.splitBtn.ApplyStyle then self.splitBtn:ApplyStyle(false) end
+            if self.prevBtn and self.prevBtn.ApplyStyle then self.prevBtn:ApplyStyle(false) end
+            if self.nextBtn and self.nextBtn.ApplyStyle then self.nextBtn:ApplyStyle(false) end
+            if self.clearErrBtn and self.clearErrBtn.ApplyStyle then self.clearErrBtn:ApplyStyle(false) end
+        end
 
         function f:ShowPage(n)
             local pages = self.pages or { "" }
@@ -1175,28 +1983,76 @@ function TA:ShowCopyWindow(title, text)
             self.page = n
             local label = tostring(self.baseTitle or "")
             if total > 1 then label = label .. " part " .. n .. "/" .. total end
-            self.header:SetText("|cFFFFD100" .. label .. "|r  (Ctrl+A to select, Ctrl+C to copy)")
-            self.editBox:SetText(pages[n] or "")
+            local ac = ActiveAccent()
+            local hex = string.format("%02X%02X%02X",
+                math.floor((ac[1] or 1) * 255 + 0.5),
+                math.floor((ac[2] or 0.82) * 255 + 0.5),
+                math.floor((ac[3] or 0) * 255 + 0.5))
+            self.header:SetText("|cFF" .. hex .. label .. "|r  |cFF9AA3B0(Ctrl+C to copy)|r")
+            local chunk = pages[n] or ""
+            self._displayChunk = chunk
+            self.editBox:SetText(chunk)
             self.editBox:SetCursorPosition(0)
-            if total > 1 then
-                self.prevBtn:Show()
-                self.nextBtn:Show()
-            else
-                self.prevBtn:Hide()
-                self.nextBtn:Hide()
+
+            -- Dynamically anchor visible footer buttons left-to-right (zero gaps/overlaps)
+            local anchor = self.selectBtn
+            local function place(btn, visible)
+                if not btn then return end
+                if visible then
+                    btn:ClearAllPoints()
+                    btn:SetPoint("LEFT", anchor, "RIGHT", 5, 0)
+                    btn:Show()
+                    anchor = btn
+                else
+                    btn:Hide()
+                end
             end
+
+            local canSplit = #(self.rawText or "") > COPY_DISCORD_CHARS
+            if self.splitBtn and self.splitBtn.label then
+                self.splitBtn.label:SetText(self.splitMode and "Full View" or "Split (<2k)")
+            end
+            place(self.splitBtn, canSplit)
+            place(self.prevBtn, total > 1)
+            place(self.nextBtn, total > 1)
+
+            local EL = TA.ErrorLog
+            local errN = (EL and EL.GetCount and EL:GetCount()) or 0
+            local isErrTitle = type(self.baseTitle) == "string" and self.baseTitle:lower():find("error", 1, true) ~= nil
+            local showErr = (EL ~= nil and EL.Clear ~= nil) and (isErrTitle or errN > 0)
+            if showErr and self.clearErrBtn and self.clearErrBtn.label then
+                self.clearErrBtn.label:SetText(errN > 0 and ("Clear Errors (" .. errN .. ")") or "Errors: 0")
+            end
+            place(self.clearErrBtn, showErr)
+
             if self.prevBtn.SetEnabled then self.prevBtn:SetEnabled(n > 1) end
             if self.nextBtn.SetEnabled then self.nextBtn:SetEnabled(n < total) end
+            if self.statusText then
+                if total > 1 then
+                    self.statusText:SetText(tostring(#chunk) .. "c · " .. n .. "/" .. total)
+                else
+                    self.statusText:SetText(tostring(#chunk) .. " chars · Ready")
+                end
+            end
         end
 
         tinsert(UISpecialFrames, "ToonAgeCopyWindow")
         self._copyWindow = f
     end
 
+    local pageLimit = (type(opts) == "table" and tonumber(opts.pageChars)) or COPY_SINGLE_CHARS
     f.baseTitle = title
-    f.pages = self.CopyPages(Plain(text), COPY_PAGE_CHARS)
+    f.rawText = Plain(text)
+    f.baseLimit = pageLimit
+    f.splitMode = (type(opts) == "table" and opts.splitDiscord == true) or false
+    f.pages = self.CopyPages(f.rawText, f.splitMode and COPY_DISCORD_CHARS or pageLimit)
+    if f.ApplyTheme then f:ApplyTheme() end
     f:ShowPage(1)
     f:Show()
+    if f.editBox and f.editBox.SetFocus and f.editBox.HighlightText then
+        pcall(f.editBox.SetFocus, f.editBox)
+        pcall(f.editBox.HighlightText, f.editBox)
+    end
 end
 
 --- Collect a multi-line report, then put it where it can actually be read.
@@ -1248,124 +2104,7 @@ end
 -- Changes take effect immediately: the checkbox OnClick handler calls
 -- frame:RebuildTabs() so the tab bar is updated without a /reload.
 function TA:OpenOptionsFrame()
-    if self.optionsFrame then
-        self.optionsFrame:Show()
-        return
-    end
-
-    -- Height: header (20) + layout section (48) + divider gap (16)
-    --         + (numTabs-1) * 24 + footer (28)
-    local numTabRows = #GetTabs() - 1  -- "character" tab is always-on, not listed
-    local of = CreateFrame("Frame", "ToonAgeOptionsFrame", UIParent, "BackdropTemplate")
-    of:SetSize(300, 116 + numTabRows * 24)
-    of:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-    ApplyBackdrop(of, 0.05, 0.05, 0.06, 0.94)
-    of:SetBackdropBorderColor(0.30, 0.30, 0.35, 1.00)
-    -- Apply glass backdrop if Modern is available
-    if TA.Modern and TA.Modern.ApplyGlassBackdrop then
-        TA.Modern:ApplyGlassBackdrop(of)
-    end
-    of:SetFrameStrata("DIALOG")
-    of:SetMovable(true)
-    of:EnableMouse(true)
-    of:RegisterForDrag("LeftButton")
-    of:SetScript("OnDragStart", of.StartMoving)
-    of:SetScript("OnDragStop", of.StopMovingOrSizing)
-
-    local hdr = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hdr:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-    hdr:SetText("|cFFFFD100ToonAge Options|r")
-    hdr:SetPoint("TOPLEFT", of, "TOPLEFT", 12, -10)
-
-    -- ── UI Layout Toggle ──────────────────────────────────────────────
-    local layoutHdr = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    layoutHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    layoutHdr:SetText("HUD LAYOUT")
-    layoutHdr:SetTextColor(0.55, 0.40, 0.08, 1)
-    layoutHdr:SetPoint("TOPLEFT", of, "TOPLEFT", 12, -30)
-
-    local layoutCb = CreateFrame("CheckButton", nil, of, "UICheckButtonTemplate")
-    layoutCb:SetSize(20, 20)
-    layoutCb:SetPoint("TOPLEFT", of, "TOPLEFT", 10, -46)
-    layoutCb:SetChecked(TA.db and TA.db.useUnifiedUI ~= false)
-
-    local layoutLbl = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    layoutLbl:SetFont(STANDARD_TEXT_FONT, 11, "")
-    layoutLbl:SetText("Use Unified Single-Frame HUD Layout")
-    layoutLbl:SetTextColor(0.78, 0.73, 0.48, 1)
-    layoutLbl:SetPoint("LEFT", layoutCb, "RIGHT", 2, 0)
-
-    local layoutNote = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    layoutNote:SetFont(STANDARD_TEXT_FONT, 9, "")
-    layoutNote:SetText("  Unchecked = classic independent windows")
-    layoutNote:SetTextColor(0.50, 0.47, 0.36, 1)
-    layoutNote:SetPoint("TOPLEFT", layoutCb, "BOTTOMLEFT", 22, 2)
-
-    -- OnShow: sync checkbox to current DB value each time the panel opens
-    of:SetScript("OnShow", function()
-        layoutCb:SetChecked(TA.db and TA.db.useUnifiedUI ~= false)
-    end)
-
-    layoutCb:SetScript("OnClick", function(self)
-        TA.db.useUnifiedUI = self:GetChecked()
-        TA:ApplyLayout()
-        local mode = TA.db.useUnifiedUI and "Unified HUD" or "Fragmented Windows"
-        TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r Layout switched to: " .. mode)
-    end)
-
-    -- ── Divider ───────────────────────────────────────────────────────
-    local divider = of:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(0.55, 0.40, 0.08, 0.40)
-    divider:SetHeight(1)
-    divider:SetPoint("TOPLEFT",  of, "TOPLEFT",  10, -76)
-    divider:SetPoint("TOPRIGHT", of, "TOPRIGHT", -10, -76)
-
-    -- ── Tab Visibility ────────────────────────────────────────────────
-    local tabsHdr = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    tabsHdr:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    tabsHdr:SetText("VISIBLE TABS")
-    tabsHdr:SetTextColor(0.55, 0.40, 0.08, 1)
-    tabsHdr:SetPoint("TOPLEFT", of, "TOPLEFT", 12, -84)
-
-    local y = -100
-    for _, tabDef in ipairs(GetTabs()) do
-        if tabDef.id ~= "character" then
-            local cb = CreateFrame("CheckButton", nil, of, "UICheckButtonTemplate")
-            cb:SetSize(20, 20)
-            cb:SetPoint("TOPLEFT", of, "TOPLEFT", 10, y)
-            cb:SetChecked(IsTabEnabled(tabDef.id))
-
-            local lbl = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetFont(STANDARD_TEXT_FONT, 11, "")
-            lbl:SetText(tabDef.label)
-            lbl:SetTextColor(0.78, 0.73, 0.48, 1)
-            lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-
-            cb:SetScript("OnClick", function(self)
-                TA.db.disabledTabs = TA.db.disabledTabs or {}
-                TA.db.disabledTabs[tabDef.id] = not self:GetChecked() or nil
-                -- Apply immediately — no /reload required.
-                if TA.UI and TA.UI.RebuildTabs then
-                    TA.UI:RebuildTabs()
-                end
-            end)
-
-            y = y - 24
-        end
-    end
-
-    local note = of:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    note:SetFont(STANDARD_TEXT_FONT, 9)
-    note:SetText("|cFF4AFF7AAll changes apply immediately.|r")
-    note:SetPoint("BOTTOMLEFT", of, "BOTTOMLEFT", 12, 10)
-
-    local closeBtn = CreateFrame("Button", nil, of, "UIPanelCloseButton")
-    closeBtn:SetSize(24, 24)
-    closeBtn:SetPoint("TOPRIGHT", of, "TOPRIGHT", -4, -4)
-    closeBtn:SetScript("OnClick", function() of:Hide() end)
-
-    self.optionsFrame = of
-    of:Show()
+    self:ToggleSettingsDrawer()
 end
 
 -- ── ApplyLayout ───────────────────────────────────────────────────────────────
@@ -1505,11 +2244,40 @@ end
 -- Right-hand Quick Actions column inside the drawer.
 -- The drawer hangs off the window's outside edge, so it is a side panel,
 -- not a second copy of the 900-wide main frame.
-local DRAWER_W         = 420
-local DRAWER_SIDE_W    = 148
+local DRAWER_W         = 500
+local DRAWER_SIDE_W    = 152
+local DRAWER_MIN_W     = 410
 local function DrawerContentWidth(drawer)
     local w = (drawer and drawer:GetWidth()) or DRAWER_W
-    return math.max(math.floor(w - 26 - DRAWER_SIDE_W - 16), 160)
+    -- Matches scroll's exact inner width (left 4, right 28 + DRAWER_SIDE_W + 10 = 190).
+    return math.max(math.floor(w - 196), 160)
+end
+
+function TA:RefreshSettingsDrawer()
+    local drawer = self._settingsDrawer
+    if not drawer then return end
+    ApplyDrawerTheme(drawer)
+    if drawer.titleLbl then
+        if IsModernSkin() then
+            drawer.titleLbl:SetText("ToonAge Settings")
+            drawer.titleLbl:SetTextColor(0.961, 0.969, 0.980, 1)
+        else
+            drawer.titleLbl:SetText("|cFFFFD100ToonAge Settings|r")
+        end
+    end
+    local content = RebuildChild(drawer.scroll, DrawerContentWidth(drawer), true, "settings")
+    drawer.content = content
+
+    local Settings = self:GetModule("Settings")
+    if Settings and Settings.Render then
+        Settings:Render(content, drawer.sidebar)
+    end
+
+    -- Fit drawer height cleanly around the Quick Actions sidebar so nothing
+    -- overflows past the bottom border (clamped to main window height).
+    local sideH = (drawer.sidebar and drawer.sidebar.GetHeight and drawer.sidebar:GetHeight()) or 400
+    local wantH = math.min(FRAME_HEIGHT, math.max(520, math.floor(sideH + 40)))
+    drawer:SetHeight(wantH)
 end
 
 function TA:ToggleSettingsDrawer()
@@ -1525,7 +2293,7 @@ function TA:ToggleSettingsDrawer()
     -- Create drawer on first use
     if not self._settingsDrawer then
         local drawer = CreateFrame("Frame", "TASettingsDrawer", UIParent, "BackdropTemplate")
-        drawer:SetSize(DRAWER_W, 400)
+        drawer:SetSize(DRAWER_W, 460)
         drawer:SetFrameStrata("DIALOG")
         drawer:SetMovable(true)
         drawer:EnableMouse(true)
@@ -1533,25 +2301,51 @@ function TA:ToggleSettingsDrawer()
         drawer:SetScript("OnDragStart", drawer.StartMoving)
         drawer:SetScript("OnDragStop", drawer.StopMovingOrSizing)
         drawer:SetClampedToScreen(true)
-        ApplyBackdrop(drawer, 0.04, 0.04, 0.05, 0.97)
-        drawer:SetBackdropBorderColor(0.55, 0.40, 0.08, 0.8)
+        ApplyDrawerTheme(drawer)
         drawer:Hide()
         tinsert(UISpecialFrames, "TASettingsDrawer")
 
         -- Title bar
         local titleLbl = drawer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        titleLbl:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-        titleLbl:SetText("|cFFFFD100ToonAge Settings|r")
-        titleLbl:SetPoint("TOPLEFT", drawer, "TOPLEFT", 10, -8)
+        titleLbl:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+        titleLbl:SetText("ToonAge Settings")
+        titleLbl:SetPoint("TOPLEFT", drawer, "TOPLEFT", 12, -9)
+        drawer.titleLbl = titleLbl
 
-        local closeBtn = CreateFrame("Button", nil, drawer, "UIPanelCloseButton")
+        local closeBtn = CreateFrame("Button", nil, drawer)
         closeBtn:SetSize(22, 22)
-        closeBtn:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -2, -2)
+        closeBtn:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -6, -5)
+        closeBtn.plate = closeBtn:CreateTexture(nil, "BACKGROUND")
+        closeBtn.plate:SetAllPoints()
+        closeBtn.plate:SetTexture(GLASS_DIR .. "button_r6.tga")
+        closeBtn.plate:SetVertexColor(0.08, 0.12, 0.16, 0.85)
+        closeBtn.icon = closeBtn:CreateTexture(nil, "ARTWORK")
+        closeBtn.icon:SetSize(11, 11)
+        closeBtn.icon:SetPoint("CENTER")
+        closeBtn.icon:SetTexture(ICON_DIR .. "util_close_16.tga")
+        closeBtn.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        closeBtn:SetScript("OnEnter", function(self)
+            self.plate:SetVertexColor(0.75, 0.24, 0.24, 0.72)
+            self.icon:SetVertexColor(0.98, 0.98, 0.99, 1)
+        end)
+        closeBtn:SetScript("OnLeave", function(self)
+            self.plate:SetVertexColor(0.08, 0.12, 0.16, 0.85)
+            self.icon:SetVertexColor(0.79, 0.80, 0.82, 1)
+        end)
+        closeBtn:SetScript("OnClick", function() drawer:Hide() end)
+        drawer.closeBtn = closeBtn
 
-        -- Scroll frame inside drawer
+        local hdrRule = drawer:CreateTexture(nil, "OVERLAY")
+        hdrRule:SetHeight(1)
+        hdrRule:SetPoint("TOPLEFT", drawer, "TOPLEFT", 1, -30)
+        hdrRule:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -1, -30)
+        hdrRule:SetColorTexture(1, 1, 1, 0.08)
+
+        -- Scroll frame inside drawer (clipped so child cards never bleed past bounds)
         local scroll = CreateFrame("ScrollFrame", "TASettingsDrawerScroll", drawer, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", drawer, "TOPLEFT", 4, -26)
-        scroll:SetPoint("BOTTOMRIGHT", drawer, "BOTTOMRIGHT", -(26 + DRAWER_SIDE_W + 8), 4)
+        scroll:SetPoint("TOPLEFT", drawer, "TOPLEFT", 4, -34)
+        scroll:SetPoint("BOTTOMRIGHT", drawer, "BOTTOMRIGHT", -(28 + DRAWER_SIDE_W + 10), 8)
+        if scroll.SetClipsChildren then scroll:SetClipsChildren(true) end
 
         local content = CreateFrame("Frame", nil, scroll)
         content:SetWidth(DrawerContentWidth(drawer))
@@ -1562,12 +2356,27 @@ function TA:ToggleSettingsDrawer()
         -- button Settings:RenderSidebar drew (Reset All Settings among them)
         -- existed but could never be clicked -- /ta test, 2026-09-28.
         local sidebar = CreateFrame("Frame", nil, drawer)
-        sidebar:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -8, -28)
+        sidebar:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -8, -32)
         sidebar:SetSize(DRAWER_SIDE_W, 1)
 
         drawer.scroll  = scroll
         drawer.content = content
         drawer.sidebar = sidebar
+        drawer:SetScript("OnHide", function(selfDrawer)
+            if selfDrawer._hidGuideDrawer then
+                selfDrawer._hidGuideDrawer = false
+                if TA.db and TA.db.useUnifiedUI then
+                    TA._drawerSuppressed = false
+                    local M = TA.Modern
+                    if M and M.drawer and not M._guideDisabled and TA.UI and TA.UI:IsShown()
+                        and not (TA.db.drawerOpen == false) then
+                        M.drawer:Show()
+                        M.drawer:SetWidth(M.DRAWER_WIDTH or 280)
+                        M.drawer:SetAlpha(1)
+                    end
+                end
+            end
+        end)
         self._settingsDrawer = drawer
     end
 
@@ -1576,6 +2385,13 @@ function TA:ToggleSettingsDrawer()
     if drawer:IsShown() then
         drawer:Hide()
         return
+    end
+
+    -- Prevent TASettingsDrawer from opening directly on top of the right-edge Guide Tracker drawer.
+    if TA.Modern and TA.Modern.drawer and TA.Modern.drawer:IsShown() then
+        drawer._hidGuideDrawer = true
+        TA._drawerSuppressed = true
+        TA.Modern.drawer:Hide()
     end
 
     -- Attach to the window's outside edge. Flip to the left when the right
@@ -1598,7 +2414,7 @@ function TA:ToggleSettingsDrawer()
         local function fit(room)
             if room >= dw + gap then return dw end
             local shrunk = math.floor(room - gap)
-            if shrunk >= 220 then
+            if shrunk >= DRAWER_MIN_W then
                 drawer:SetWidth(shrunk)
                 return shrunk
             end
@@ -1615,24 +2431,155 @@ function TA:ToggleSettingsDrawer()
     end
     PlaceDrawer()
 
-    -- Rebuild content each time (settings may have changed)
-    local old = drawer.scroll:GetScrollChild()
-    if old then old:Hide(); old:SetParent(nil) end
+    self:RefreshSettingsDrawer()
+    drawer:Show()
+end
 
-    local content = CreateFrame("Frame", nil, drawer.scroll)
-    content:SetWidth(DrawerContentWidth(drawer))
-    content:SetHeight(1)
-    drawer.scroll:SetScrollChild(content)
-    drawer.scroll:SetVerticalScroll(0)
-    drawer.content = content
+-- ── Flavor-Aware Quick Start card (? title-bar button) ───────────────────────
 
-    -- Render settings into the drawer
-    local Settings = self:GetModule("Settings")
-    if Settings and Settings.Render then
-        Settings:Render(content, drawer.sidebar)
+function TA.QuickStartLines(flavor)
+    local fl = flavor or TA.flavor or "retail"
+    if fl == "forever" then
+        return "ToonAge · WoW Forever Quick Start", {
+            "|cFFFFD100Now tab:|r Your single prioritized checklist — profession caps, talent plans, trainers, buffs, and in-dungeon quests.",
+            "|cFFFFD100Talents:|r Click any filter pill (Mana/Res, Channeling, Damage) for the plain-English Why + Inspect / +Plan Next.",
+            "|cFFFFD100Dungeon Map Pins:|r Open your map (M) inside leveling dungeons for quest items, books, escorts, and boss drops (/ta dpins).",
+            "|cFFFFD100Vendors & Loot Watch:|r Vendors glow green on upgrades and grey out unusable/known items. Loot Watch privately flags off-class or BoE Need rolls (/ta lootwatch).",
+            "|cFFFFD100Combat HUD (opt-in):|r Type /ta hud or toggle on the Spells tab. Out of combat shows Prep; in combat surfaces Blizzard Assisted Combat only.",
+        }
+    elseif fl == "vanilla" then
+        local mode = (TA.ClassicModeLabel and TA.ClassicModeLabel()) or "Classic Era"
+        return "ToonAge · " .. mode .. " Quick Start", {
+            "|cFFFFD100Stat Caps & Weapons:|r Tracks Level 60 hit (9%/6% at 305 skill), 16% spell hit, 440 defense, and 305/308 glancing breakpoints.",
+            "|cFFFFD100Character & Gear:|r Primary attributes, combat stats, talent split, and role-aware bag upgrade scan.",
+            "|cFFFFD100Professions & Reputation:|r Compact horizontal skill & standing bars with next-tier trainer alerts.",
+            "|cFFFFD100Racials & Pets:|r Classic Era 8-race breakdown (with Hardcore tips) and Hunter/Warlock pet care.",
+            "|cFFFFD100Settings (Gear icon):|r Customize themes, tabs, Vendor Assist, AutoQuest, and optional Developer Tools.",
+        }
+    elseif fl == "tbc" then
+        return "ToonAge · TBC Anniversary Quick Start", {
+            "|cFFFFD100Stat Caps & Weapons:|r Tracks hit, expertise, defense, and weapon skill gaps against TBC hard caps.",
+            "|cFFFFD100Gear & Sockets:|r Highlights upgrades, empty sockets, and gem sourcing without inventing weights.",
+            "|cFFFFD100Professions & Reputation:|r Compact horizontal skill & standing bars with next-tier trainer alerts.",
+            "|cFFFFD100Rotation & Spells:|r Spec priority overview and trained-rank reminders.",
+            "|cFFFFD100Settings (Gear icon):|r Customize themes, tabs, and optional Developer Tools anytime.",
+        }
+    elseif fl == "mists" then
+        return "ToonAge · Mists Classic Quick Start", {
+            "|cFFFFD100Guide & Arrow:|r Step-by-step zone guidance with waypoint arrow and map pins.",
+            "|cFFFFD100Gear & AutoEquip:|r Highlights upgrades and tracks heirlooms cleanly.",
+            "|cFFFFD100Professions & Reputation:|r Horizontal skill & standing bars with trainer reminders.",
+            "|cFFFFD100Pets & Character:|r Pet care and character stats in one compact frame.",
+            "|cFFFFD100Settings (Gear icon):|r Toggle themes, tabs, and optional Developer Tools anytime.",
+        }
+    end
+    return "ToonAge · Quick Start", {
+        "|cFFFFD100Guide & NavHud:|r Step-by-step leveling, world quests, and waypoint routing.",
+        "|cFFFFD100Gear & Sockets:|r Upgrade scoring, empty socket checks, and enchant reminders.",
+        "|cFFFFD100Professions & Reputation:|r Horizontal progress bars with tier & renown tracking.",
+        "|cFFFFD100Combat & Rotation:|r Live spec guidance with zero combat taint.",
+        "|cFFFFD100Settings (Gear icon):|r Customize themes, tabs, tooltip lines, and Developer Tools.",
+    }
+end
+
+function TA:ShowQuickStart()
+    local titleTxt, lines = TA.QuickStartLines(TA.flavor)
+    if type(CreateFrame) ~= "function" or not UIParent then
+        if TA.PrintInteractiveHelp then TA:PrintInteractiveHelp() end
+        return nil
     end
 
-    drawer:Show()
+    local f = _G.ToonAgeQuickStartFrame
+    if not f then
+        f = CreateFrame("Frame", "ToonAgeQuickStartFrame", UIParent, "BackdropTemplate")
+        f:SetSize(460, 290)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("DIALOG")
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        if type(UISpecialFrames) == "table" then
+            table.insert(UISpecialFrames, "ToonAgeQuickStartFrame")
+        end
+
+        ApplyBackdrop(f, 0.055, 0.075, 0.110, 0.96, 0.35, 0.65, 0.95, 0.55)
+
+        local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+        hdr:SetPoint("TOPRIGHT", f, "TOPRIGHT", -38, -14)
+        hdr:SetJustifyH("LEFT")
+        hdr:SetTextColor(1, 0.85, 0.30, 1)
+        f._hdr = hdr
+
+        local closeX = CreateFrame("Button", nil, f, "BackdropTemplate")
+        closeX:SetSize(22, 22)
+        closeX:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+        ApplyBackdrop(closeX, 0.12, 0.14, 0.18, 0.9, 1, 1, 1, 0.15)
+        local xLbl = closeX:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        xLbl:SetAllPoints()
+        xLbl:SetText("X")
+        closeX:SetScript("OnClick", function() f:Hide() end)
+
+        f._rows = {}
+        for i = 1, 6 do
+            local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            fs:SetJustifyH("LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(true) end
+            fs:SetTextColor(0.90, 0.92, 0.95, 1)
+            f._rows[i] = fs
+        end
+
+        local cmdBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+        cmdBtn:SetSize(160, 24)
+        cmdBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
+        ApplyBackdrop(cmdBtn, 0.10, 0.16, 0.24, 0.95, 0.32, 0.70, 0.96, 0.60)
+        local cmdLbl = cmdBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cmdLbl:SetAllPoints()
+        cmdLbl:SetText("Print Slash Commands")
+        cmdBtn:SetScript("OnClick", function()
+            if TA.PrintInteractiveHelp then TA:PrintInteractiveHelp() end
+            f:Hide()
+        end)
+
+        local okBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+        okBtn:SetSize(74, 24)
+        okBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 12)
+        ApplyBackdrop(okBtn, 0.10, 0.14, 0.20, 0.95, 1, 1, 1, 0.20)
+        local okLbl = okBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        okLbl:SetAllPoints()
+        okLbl:SetText("Got it")
+        okBtn:SetScript("OnClick", function() f:Hide() end)
+
+        f:Hide()
+    end
+
+    if f:IsShown() then
+        f:Hide()
+        return f
+    end
+
+    f._hdr:SetText(titleTxt)
+    local y = -42
+    for i = 1, #f._rows do
+        local fs = f._rows[i]
+        local txt = lines[i]
+        if txt then
+            fs:ClearAllPoints()
+            fs:SetPoint("TOPLEFT", f, "TOPLEFT", 16, y)
+            fs:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, y)
+            fs:SetText(txt)
+            fs:Show()
+            local h = (fs.GetStringHeight and fs:GetStringHeight()) or 28
+            y = y - math.max(h, 24) - 10
+        else
+            fs:Hide()
+        end
+    end
+    f:SetHeight(math.max(240, math.abs(y) + 50))
+    f:Show()
+    return f
 end
 
 -- ── Blizzard Settings registration ───────────────────────────────────────────

@@ -73,11 +73,47 @@ local ON_PROC  = Trigger("ITEM_SPELL_TRIGGER_ONPROC", "Chance on hit:")
 local ON_EQUIP = Trigger("ITEM_SPELL_TRIGGER_ONEQUIP", "Equip:")
 local UNIQUE   = Trigger("ITEM_UNIQUE",               "Unique")
 local UNIQUE_EQ= Trigger("ITEM_UNIQUE_EQUIPPABLE",    "Unique-Equipped")
+local BIND_BOE = Trigger("ITEM_BIND_ON_EQUIP",       "Binds when equipped")
+local BIND_SOUL= Trigger("ITEM_SOULBOUND",            "Soulbound")
+local BIND_BOP = Trigger("ITEM_BIND_ON_PICKUP",       "Binds when picked up")
+
+local function IsSecretVal(v)
+    if v == nil then return false end
+    if U and type(U.IsSecret) == "function" then
+        local ok, s = pcall(U.IsSecret, v)
+        if ok and s == true then return true end
+    end
+    if type(issecretvalue) == "function" then
+        local ok, s = pcall(issecretvalue, v)
+        if ok and s == true then return true end
+    end
+    return false
+end
 
 --- Read every left-hand tooltip line for an item link.
+--- Uses zero-taint C_TooltipInfo.GetHyperlink first when present, falling back
+--- to the hidden ToonAgeScanTooltip scanner.
 --- @return table lines, boolean ok
 function T:ReadLines(link)
     if not link then return {}, false end
+
+    if type(C_TooltipInfo) == "table" and type(C_TooltipInfo.GetHyperlink) == "function" then
+        local okInfo, info = pcall(C_TooltipInfo.GetHyperlink, link)
+        if okInfo and type(info) == "table" and type(info.lines) == "table" and #info.lines > 0 then
+            local lines = {}
+            for i = 1, #info.lines do
+                local row = info.lines[i]
+                local text = type(row) == "table" and row.leftText or nil
+                if not IsSecretVal(text) and type(text) == "string" and text ~= "" then
+                    lines[#lines + 1] = text
+                end
+            end
+            if #lines > 1 then
+                return lines, true
+            end
+        end
+    end
+
     local tip = GetScanner()
     if not tip then return {}, false end
 
@@ -93,7 +129,7 @@ function T:ReadLines(link)
     for i = 1, n do
         local fs = _G["ToonAgeScanTooltipTextLeft" .. i]
         local text = fs and fs:GetText()
-        if text and text ~= "" then
+        if not IsSecretVal(text) and type(text) == "string" and text ~= "" then
             lines[#lines + 1] = text
         end
     end
@@ -110,12 +146,15 @@ function T:ReadLines(link)
     return lines, (n > 1)
 end
 
---- Flags describing value the stat scorer cannot see.
---- @return table {hasUse, hasProc, unique, uniqueEquipped, cached, effectLines}
+--- Flags describing value the stat scorer cannot see, plus bind state and live
+--- set-bonus info parsed directly from the item tooltip (no static set DB).
+--- @return table {hasUse, hasProc, hasEquip, unique, uniqueEquipped, isBoE, isSoulbound, setName, setEquipped, setMax, setBonuses, cached, effectLines}
 function T:GetItemFlags(link)
     local result = {
         hasUse = false, hasProc = false, hasEquip = false,
         unique = false, uniqueEquipped = false,
+        isBoE = false, isSoulbound = false,
+        setName = nil, setEquipped = nil, setMax = nil, setBonuses = {},
         cached = false, effectLines = {},
     }
     if not link then return result end
@@ -140,6 +179,29 @@ function T:GetItemFlags(link)
             result.uniqueEquipped = true
         elseif UNIQUE ~= "" and text == UNIQUE then
             result.unique = true
+        end
+
+        if BIND_BOE ~= "" and text:find(BIND_BOE, 1, true) then
+            result.isBoE = true
+        elseif (BIND_SOUL ~= "" and text:find(BIND_SOUL, 1, true))
+            or (BIND_BOP ~= "" and text:find(BIND_BOP, 1, true)) then
+            result.isSoulbound = true
+        end
+
+        if not result.setName then
+            local sName, sCur, sMax = text:match("^(.+) %((%d+)/(%d+)%)$")
+            if sName and sCur and sMax then
+                result.setName = sName
+                result.setEquipped = tonumber(sCur)
+                result.setMax = tonumber(sMax)
+            end
+        end
+        local need = text:match("^%((%d+)%) Set:") or text:match("^Set %((%d+)%):")
+        if need then
+            result.setBonuses[#result.setBonuses + 1] = {
+                count = tonumber(need),
+                text = text,
+            }
         end
     end
 

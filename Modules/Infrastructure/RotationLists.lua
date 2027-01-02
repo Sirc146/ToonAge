@@ -162,6 +162,11 @@ local function HeroNodes(specNode)
     return heroes
 end
 
+local SPEC_ALIAS = {
+    feralcombat = "feral",
+    guardian    = "feral",
+}
+
 local function SpecNode(classNode, specName)
     if type(classNode) ~= "table" then return nil, nil end
     if specName then
@@ -170,6 +175,15 @@ local function SpecNode(classNode, specName)
             if type(key) == "string" and type(node) == "table" and not SKIP_KEY[key]
                 and Soft(key) == want then
                 return node, key
+            end
+        end
+        local alias = SPEC_ALIAS[want]
+        if alias then
+            for key, node in pairs(classNode) do
+                if type(key) == "string" and type(node) == "table" and not SKIP_KEY[key]
+                    and Soft(key) == alias then
+                    return node, key
+                end
             end
         end
         return nil, nil
@@ -199,25 +213,34 @@ local function BandAt(bands, level)
         end
         return best
     end
-    local best
+    local best, lowest
     for _, band in ipairs(bands) do
         local lo = band.min or 1
         local hi = band.max or 999
+        if not lowest or lo < (lowest.min or 1) then lowest = band end
         if level >= lo and level <= hi then
             local span = hi - lo
             local bestSpan = best and ((best.max or 999) - (best.min or 1)) or nil
             if not best or span < bestSpan then best = band end
         end
     end
+    if not best and lowest and level < (lowest.min or 1) then
+        return lowest
+    end
     return best
 end
 
 function RL.CanAsk()
-    return type(IsPlayerSpell) == "function" or type(IsSpellKnown) == "function"
+    return (C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function")
+        or type(IsPlayerSpell) == "function" or type(IsSpellKnown) == "function"
 end
 
 function RL.Knows(spellID)
     if type(spellID) ~= "number" then return false end
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok and known == true then return true end
+    end
     if type(IsPlayerSpell) == "function" then
         local ok, known = pcall(IsPlayerSpell, spellID)
         if ok and known == true then return true end
@@ -493,6 +516,10 @@ function RL.StatusLine()
     local lookup
     if C_Spell and type(C_Spell.GetSpellInfo) == "function" then
         lookup = C_Spell.GetSpellInfo
+    elseif TA.Compat and type(TA.Compat.GetSpellInfo) == "function" then
+        lookup = TA.Compat.GetSpellInfo
+    elseif type(GetSpellInfo) == "function" then
+        lookup = GetSpellInfo
     end
     local misses, n, asked = RL.Misses(lookup)
     if not misses then return "Rotation spells: no list" end

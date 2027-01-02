@@ -146,7 +146,7 @@ end
 --- Build the report lines. @return lines, actionable count
 function M:Build()
     local s, key = Store(), CharKey()
-    local prev = s and key and s[key]
+    local prev = self._loginSnap or (s and key and s[key])
     local level = tonumber(Plain(Try(UnitLevel, "player")))
     local name = Plain(Try(UnitName, "player")) or "this character"
     local lines, n = {}, 0
@@ -258,6 +258,34 @@ function M:Build()
     return lines, n
 end
 
+--- Structured read-only summary for the inline Now tab card (zero popups).
+function M:Summary()
+    local s, key = Store(), CharKey()
+    local prev = self._loginSnap or (s and key and s[key])
+    if type(prev) ~= "table" then return nil end
+    local level = tonumber(Plain(Try(UnitLevel, "player")))
+    local prevLevel = tonumber(prev.level)
+    local gained = (level and prevLevel and level > prevLevel) and (level - prevLevel) or 0
+    local changed = {}
+    if type(prev.equipped) == "table" then
+        local now = Equipped()
+        for slot, id in pairs(now) do
+            if prev.equipped[slot] ~= id then
+                changed[#changed + 1] = ItemName(id)
+            end
+        end
+        table.sort(changed)
+    end
+    local whenText = prev.at and date and date("%Y-%m-%d %H:%M", prev.at) or "last login"
+    return {
+        whenText = whenText,
+        prevLevel = prevLevel,
+        curLevel = level,
+        levelsGained = gained,
+        equipChanges = changed,
+    }
+end
+
 function M:Show()
     local lines = self:Build()
     if TA.ShowCopyWindow then
@@ -301,6 +329,9 @@ function M:Init()
     if not TA.IsForever then self._disabled = true return end
     local s, key = Store(), CharKey()
     local prev = s and key and s[key]
+    -- Preserve the login snapshot in memory for the whole session so Now tab
+    -- and /ta since keep showing changes even after AutoCheck updates SavedVariables.
+    if prev then self._loginSnap = prev end
     local recent = prev and prev.at and time and (time() - prev.at) < RELOAD_WINDOW
     C_Timer.After(CHECK_DELAY, function()
         if recent then pcall(TakeSnapshot) else self:AutoCheck() end

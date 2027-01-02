@@ -25,6 +25,7 @@ TA.GuideData = TA.GuideData or {}
 TA.GuideData["mists_jade_forest_horde"] = {
     coordsEstimated = true, -- converted from another map; spot-check in game
     id = "mists_jade_forest_horde", title = "The Jade Forest (Horde)", client = "mists", faction = "Horde", zone = 371,
+    minLevel = 85, maxLevel = 87,
     nextGuide = nil, -- next: Valley of the Four Winds
     steps = {
         { type = "accept", questID = 31765, text = "Paint it Red!",

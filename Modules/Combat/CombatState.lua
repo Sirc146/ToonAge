@@ -23,6 +23,7 @@ CS.GCD_SPELL_ID = 61304   -- hidden "Global Cooldown" spell; checked by /ta spel
 
 CS.state = {
     inCombat = false,
+    restricted = false,
     health = 100,
     healthMax = 100,
     healthPct = 100,
@@ -212,21 +213,21 @@ local function UpdateTargetCast()
         return
     end
 
-    -- Try a hard cast first, then a channel. Both share the modern return
-    -- signature: name, text, texture, startMS, endMS, isTrade, castID,
-    -- notInterruptible, spellID.
-    local function readOne(fn)
+    -- Try a hard cast first, then a channel.
+    -- UnitCastingInfo: (name, text, tex, startMS, endMS, isTrade, castID, notInterruptible, spellID)
+    -- UnitChannelInfo: (name, text, tex, startMS, endMS, isTrade, notInterruptible, spellID)
+    local function readOne(fn, isChannel)
         if not fn then return nil end
-        local ok, name, _, _, _, endMS, _, _, notInterruptible = pcall(fn, "target")
-        if not ok then return false end           -- call errored -> unreadable
-        if name == nil then return nil end         -- not casting via this path
-        -- Any field we rely on reading as secret -> unreadable, not zeroed.
-        if U.IsSecret(name) or U.IsSecret(notInterruptible) then return false end
-        return { name = tostring(name), endMS = endMS, notInterruptible = notInterruptible }
+        local ok, name, _, _, _, endMS, _, r7, r8 = pcall(fn, "target")
+        if not ok then return false end
+        if name == nil then return nil end
+        local notInterruptible = isChannel and r7 or r8
+        if U.IsSecret(name) or U.IsSecret(notInterruptible) or U.IsSecret(endMS) then return false end
+        return { name = tostring(name), endMS = U.SafeNum(endMS), notInterruptible = notInterruptible }
     end
 
-    local info = readOne(casting)
-    if info == nil then info = readOne(channel) end   -- nil = try channel
+    local info = readOne(casting, false)
+    if info == nil then info = readOne(channel, true) end
 
     if info == false then
         tc.known = false         -- secret or errored -> keep last values stale
@@ -459,8 +460,10 @@ local function UpdateBuffs()
             -- recommending something already up. The name is the same on both
             -- sides and is localized by the client, which is why it is read
             -- from the aura rather than compared against English data labels.
-            local nm = auraData.name and tostring(auraData.name)
-            if nm and nm ~= "" then s.buffNames[nm:lower()] = rec end
+            if auraData.name ~= nil and not U.IsSecret(auraData.name) then
+                local nm = tostring(auraData.name)
+                if nm ~= "" then s.buffNames[nm:lower()] = rec end
+            end
         end
     end
 end
@@ -487,8 +490,10 @@ local function UpdateDebuffsOnTarget()
                 expires = U.SafeNum(auraData.expirationTime),
             }
             s.debuffs[id] = rec
-            local nm = auraData.name and tostring(auraData.name)
-            if nm and nm ~= "" then s.debuffNames[nm:lower()] = rec end
+            if auraData.name ~= nil and not U.IsSecret(auraData.name) then
+                local nm = tostring(auraData.name)
+                if nm ~= "" then s.debuffNames[nm:lower()] = rec end
+            end
         end
     end
 end
@@ -500,8 +505,8 @@ local function UpdateCooldowns(spellIDs)
         return
     end
     for _, spellID in ipairs(spellIDs) do
-        local cdInfo = C_Spell.GetSpellCooldown(spellID)
-        if cdInfo then
+        local okCd, cdInfo = pcall(C_Spell.GetSpellCooldown, spellID)
+        if okCd and cdInfo then
             -- Coerced on the way in, so every reader gets plain numbers.
             -- IsReady() adds these together; arithmetic on a secret throws.
             s.cooldowns[spellID] = {
@@ -509,10 +514,10 @@ local function UpdateCooldowns(spellIDs)
                 duration = U.SafeNum(cdInfo.duration),
                 charges = 0,
             }
-            -- Check charges
-            local charges = C_Spell.GetSpellCharges(spellID)
-            if charges then
-                s.cooldowns[spellID].charges = charges.currentCharges or 0
+            -- Check charges (guard against secret charge counts on 12.x)
+            local chOk, charges = pcall(C_Spell.GetSpellCharges, spellID)
+            if chOk and charges then
+                s.cooldowns[spellID].charges = U.SafeNum(charges.currentCharges)
             end
         end
     end
@@ -521,7 +526,8 @@ end
 local function UpdateGCD()
     local s = CS.state
     local start, duration = U.GetSpellCooldown(CS.GCD_SPELL_ID) -- the hidden GCD spell
-    if start and start > 0 and duration and duration > 0 then
+    start, duration = U.SafeNum(start), U.SafeNum(duration)
+    if start > 0 and duration > 0 then
         local remaining = (start + duration) - GetTime()
         s.gcd = remaining > 0 and remaining or 0
     else
@@ -621,7 +627,9 @@ local function UpdateGroup()
                 if pct < 20 then urgency = urgency + 50 end
                 if (100 - pct) > 15 and urgency > bestUrgency then
                     bestUrgency = urgency
-                    best = { name = UnitName(unit) or unit, unit = unit, pct = pct, role = role, urgency = urgency }
+                    local rawName = UnitName(unit)
+                    local safeName = (rawName and not U.IsSecret(rawName)) and rawName or unit
+                    best = { name = safeName, unit = unit, pct = pct, role = role, urgency = urgency }
                 end
             end
         end
@@ -988,7 +996,8 @@ function CS:GetNextAbility(priorities, playerLevel)
                             local remaining = (st + dur) - GetTime()
                             if remaining > 0.1 then
                                 local charges = C_Spell.GetSpellCharges(entry.spellID)
-                                if not charges or charges.currentCharges == 0 then
+                                local curCh = charges and Num(charges.currentCharges)
+                                if not charges or (curCh ~= nil and curCh == 0) then
                                     error("blocked")
                                 end
                             end
@@ -1003,7 +1012,7 @@ function CS:GetNextAbility(priorities, playerLevel)
                 -- Must be usable (resource, etc.)
                 if C_Spell.IsSpellUsable then
                     local usOk, usable = pcall(C_Spell.IsSpellUsable, entry.spellID)
-                    if usOk and usable == false then
+                    if usOk and not U.IsSecret(usable) and usable == false then
                         dominated = true
                         break
                     end
@@ -1099,8 +1108,8 @@ function CS:GetNextN(priorities, playerLevel, count)
                     if simUsed[entry.spellID] then
                         if simUsed[entry.spellID] > simTime then
                             -- Still on simulated cooldown
-                            local charges = C_Spell.GetSpellCharges(entry.spellID)
-                            local realCharges = charges and charges.currentCharges or 0
+                            local chOk, charges = pcall(C_Spell.GetSpellCharges, entry.spellID)
+                            local realCharges = (chOk and charges and Num(charges.currentCharges)) or 0
                             local usedCount = 0
                             for _, r in ipairs(results) do
                                 if r.entry.spellID == entry.spellID then
@@ -1134,7 +1143,8 @@ function CS:GetNextN(priorities, playerLevel, count)
                                 local cdEnd = cdStart + dur
                                 if cdEnd > simTime + 0.1 then
                                     local charges = C_Spell.GetSpellCharges(entry.spellID)
-                                    if not charges or charges.currentCharges == 0 then
+                                    local curCh = charges and Num(charges.currentCharges)
+                                    if not charges or (curCh ~= nil and curCh == 0) then
                                         error("blocked") -- signal to outer pcall
                                     end
                                 end
@@ -1149,7 +1159,7 @@ function CS:GetNextN(priorities, playerLevel, count)
                     -- Resource check (only for first pass — we can't predict regen accurately)
                     if pass == 1 and C_Spell.IsSpellUsable then
                         local usOk, usable = pcall(C_Spell.IsSpellUsable, entry.spellID)
-                        if usOk and usable == false then
+                        if usOk and not U.IsSecret(usable) and usable == false then
                             dominated = true
                             break
                         end
@@ -1194,9 +1204,19 @@ end
 function CS:OnEvent(event, ...)
     if event == "PLAYER_REGEN_DISABLED" then
         self.state.inCombat = true
+        self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
         dirty = true
     elseif event == "PLAYER_REGEN_ENABLED" then
         self.state.inCombat = false
+        self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
+    elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
+        local _, state = ...
+        if type(state) == "number" and state > 0 then
+            self.state.restricted = true
+        else
+            self.state.restricted = (TA.IsRestrictedContent and TA.IsRestrictedContent()) or false
+        end
+        dirty = true
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         local unit = ...
         if unit == "player" then
@@ -1259,11 +1279,24 @@ function CS:Init()
     local csFrame = CreateFrame("Frame", "TACombatStateFrame")
     self._eventFrame = csFrame
 
+    local function regUnit(ev, u1, u2)
+        local okUnit = csFrame.RegisterUnitEvent
+            and pcall(csFrame.RegisterUnitEvent, csFrame, ev, u1, u2)
+        if not okUnit then
+            pcall(csFrame.RegisterEvent, csFrame, ev)
+        end
+    end
+
     csFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     csFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    csFrame:RegisterEvent("UNIT_HEALTH")
-    csFrame:RegisterEvent("UNIT_POWER_FREQUENT")
-    csFrame:RegisterEvent("UNIT_AURA")
+    -- Midnight/Forever context-scoped restriction transition (encounter, M+, PvP).
+    -- Safe pcall: silently ignored on Classic/TBC/Mists clients without this event.
+    pcall(csFrame.RegisterEvent, csFrame, "ADDON_RESTRICTION_STATE_CHANGED")
+    -- Filter high-frequency unit events at the C++ engine layer so 20-40 player
+    -- raid/BG bursts do not wake Lua for party/raid/nameplate units.
+    regUnit("UNIT_HEALTH", "player", "target")
+    regUnit("UNIT_POWER_FREQUENT", "player")
+    regUnit("UNIT_AURA", "player", "target")
     csFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
     csFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     csFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")

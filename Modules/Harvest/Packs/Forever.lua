@@ -123,6 +123,25 @@ probes.scrolls = { title = "Scroll tooltips in your bags", run = function(P, L)
     if found == 0 then L[#L + 1] = "(no item with \"Scroll\" in its name in your bags)" end
 end }
 
+probes.wave9apis = { title = "Wave 9 & Calendar APIs", run = function(P, L)
+    L[#L + 1] = "read-only presence/return check for Wave 9/10 & Calendar APIs"
+    P.Call(L, "C_DateAndTime.GetCurrentCalendarTime()", "C_DateAndTime.GetCurrentCalendarTime")
+    P.Present(L, "C_Calendar.OpenCalendar present", "C_Calendar.OpenCalendar")
+    P.Call(L, "C_Calendar.GetMonthInfo(0)", "C_Calendar.GetMonthInfo", 0)
+    P.Call(L, "C_Calendar.GetNumDayEvents(0, 1)", "C_Calendar.GetNumDayEvents", 0, 1)
+    P.Call(L, "C_Calendar.GetDayEvent(0, 1, 1)", "C_Calendar.GetDayEvent", 0, 1, 1)
+    P.Call(L, "C_Calendar.GetHolidayInfo(0, 1, 1)", "C_Calendar.GetHolidayInfo", 0, 1, 1)
+    P.Call(L, "C_TransmogCollection.GetItemInfo(19019)", "C_TransmogCollection.GetItemInfo", 19019)
+    P.Call(L, "C_TransmogCollection.PlayerHasTransmog(19019)", "C_TransmogCollection.PlayerHasTransmog", 19019)
+    P.Call(L, "C_MountJournal.GetNumMounts()", "C_MountJournal.GetNumMounts")
+    P.Call(L, "C_MountJournal.GetMountIDs()", "C_MountJournal.GetMountIDs")
+    P.Call(L, "C_AuctionHouse.IsThrottledMessageSystemReady()", "C_AuctionHouse.IsThrottledMessageSystemReady")
+    P.Call(L, "C_DamageMeter.IsDamageMeterAvailable()", "C_DamageMeter.IsDamageMeterAvailable")
+    P.Call(L, "C_DamageMeter.GetAvailableCombatSessions()", "C_DamageMeter.GetAvailableCombatSessions")
+    P.Call(L, "GetNumSavedInstances()", "GetNumSavedInstances")
+    P.Call(L, "GetSavedInstanceInfo(1)", "GetSavedInstanceInfo", 1)
+end }
+
 -- ── Repair (one time) ─────────────────────────────────────────────────────
 -- 2026-10-04 17:23: a catalog scan run from a Mage session dropped 8 stored
 -- ranks whose text that session had not loaded (the scan then started from an
@@ -177,7 +196,7 @@ Hv:RegisterPack{
     catalogRanges = { { 1, 60000 }, { 400000, 440000 }, { 1220000, 1330000 } },
 
     probeOrder = { "client", "professions", "professionLines", "sheet", "skillinfo",
-                   "talentGeometry", "spellRanks", "combat", "map", "reputation", "scrolls" },
+                   "talentGeometry", "spellRanks", "combat", "map", "reputation", "scrolls", "wave9apis" },
     probes = probes,
     probesBlurb = "Runs every open check from the Forever brief -- professions and "
         .. "Comprehension, weapon skill, spell power, combat recording, scroll "

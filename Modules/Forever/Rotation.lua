@@ -62,20 +62,22 @@ M._RankNumber = RankNumber
 --- Subtext for display. Spellbook subName first, then GetSpellSubtext.
 --- Empty means the client has not loaded the text yet: ask once, and redraw
 --- when SPELL_DATA_LOAD_RESULT fires. Never a source of rank order.
-local function DisplaySubtext(subName, spellID)
+local function DisplaySubtext(subName, spellID, skipLoadRequest)
     if type(subName) == "string" and subName ~= "" then return subName end
     local sub
     if spellID and C_Spell and C_Spell.GetSpellSubtext then
         sub = Try(C_Spell.GetSpellSubtext, spellID)
     end
     if type(sub) == "string" and sub ~= "" then
-        if spellID and M._loadAsked then M._loadAsked[spellID] = nil end
+        if spellID and M._loadAsked then M._loadAsked[spellID] = "done" end
         return sub
     end
-    if spellID and C_Spell and C_Spell.RequestLoadSpellData then
+    if not skipLoadRequest and spellID and C_Spell and C_Spell.RequestLoadSpellData then
         M._loadAsked = M._loadAsked or {}
-        if not M._loadAsked[spellID] then
-            M._loadAsked[spellID] = true
+        if M._loadAsked[spellID] == nil then
+            -- Mark pending BEFORE calling RequestLoadSpellData to block
+            -- synchronous re-entrant SPELL_DATA_LOAD_RESULT loops.
+            M._loadAsked[spellID] = "pending"
             Try(C_Spell.RequestLoadSpellData, spellID)
         end
     end
@@ -122,7 +124,7 @@ M._LearnedLevel = LearnedLevel
 --- Read the spellbook into ordered line groups.
 --- @return table lines  { { name=, spells={ {name=, rank=}, ... } }, ... }
 --- @return boolean readable
-local function ReadSpellbook()
+local function ReadSpellbook(skipLoadRequest)
     local lines = {}
 
     -- Modern path — the shape DataHarvester uses and that resolves on Forever.
@@ -147,7 +149,7 @@ local function ReadSpellbook()
                             group.spells[#group.spells + 1] = {
                                 name    = tostring(item.name),
                                 spellID = item.spellID,
-                                rank    = DisplaySubtext(item.subName, item.spellID),
+                                rank    = DisplaySubtext(item.subName, item.spellID, skipLoadRequest),
                                 learned = LearnedLevel(item.spellID),
                             }
                         end
@@ -171,7 +173,7 @@ local function ReadSpellbook()
                 group.spells[#group.spells + 1] = {
                     name    = tostring(name),
                     spellID = spellID,
-                    rank    = DisplaySubtext(rank, spellID),
+                    rank    = DisplaySubtext(rank, spellID, skipLoadRequest),
                     learned = LearnedLevel(spellID),
                 }
             end
@@ -268,7 +270,7 @@ M._Label = Label
 --- @return boolean ranked  false when no spell could be ordered at all
 --- @return table byName   name -> { outdated entries for that spell }
 --- @return table onBar    name -> true when the best copy is also on a bar
-local function FindOutdated(lines, bars)
+local function FindOutdated(lines, bars, catalogOverride)
     local flat, bookOf, barCopies = {}, {}, {}
     for _, group in ipairs(lines or {}) do
         for _, sp in ipairs(group.spells or {}) do
@@ -290,7 +292,8 @@ local function FindOutdated(lines, bars)
             barCopies[#barCopies + 1] = { slot = b.slot, e = e }
         end
     end
-    U.AssignSpellRanks(flat, ChainsForRanks())
+    local chains = (catalogOverride ~= nil) and catalogOverride or ChainsForRanks()
+    U.AssignSpellRanks(flat, chains)
 
     local groups = {}
     for _, e in ipairs(flat) do
@@ -378,8 +381,11 @@ end
 --- Collapse a group to one row per spell name, keeping the highest rank
 --- (chain position, else trained level). `count` is how many ranks you know.
 --- `rank` stays the subtext of that highest rank, which may still be empty.
-local function Collapse(spells)
-    if U.AssignSpellRanks then U.AssignSpellRanks(spells, ChainsForRanks()) end
+local function Collapse(spells, catalogOverride)
+    if U.AssignSpellRanks then
+        local chains = (catalogOverride ~= nil) and catalogOverride or ChainsForRanks()
+        U.AssignSpellRanks(spells, chains)
+    end
     local out, at = {}, {}
     for _, sp in ipairs(spells) do
         local i = at[sp.name]
@@ -432,7 +438,7 @@ CatalogByName = function()
                 local rows = {}
                 for i, r in ipairs(list) do
                     if type(r) == "table" and type(r.id) == "number" then
-                        rows[#rows + 1] = { id = r.id, learned = r.learned, n = i }
+                        rows[#rows + 1] = { id = r.id, learned = r.learned, n = tonumber(r.n) or i }
                         seen[r.id] = true
                     end
                 end
@@ -458,15 +464,26 @@ CatalogByName = function()
     local hasStore = type(store) == "table" and next(store) ~= nil
     local hasTrainer = type(trainer) == "table" and next(trainer) ~= nil
     if not hasStore and not hasTrainer then
-        local copy = CopyChains(ActiveChains())
-        return next(copy) and copy or nil
+        local shipped = ActiveChains()
+        if M._catalogCache and M._catalogSrc == nil and M._catalogTrainer == nil
+           and M._catalogShipped == shipped then
+            return M._catalogCache
+        end
+        local copy = CopyChains(shipped)
+        M._catalogCache = next(copy) and copy or nil
+        M._catalogSrc = nil
+        M._catalogTrainer = nil
+        M._catalogShipped = shipped
+        M._catalogStamp = 0
+        return M._catalogCache
     end
     -- Rows are added to the same trainer table on each visit, so identity
     -- alone would keep a stale cache: the row count is part of the stamp.
     local stamp = hasStore and 1 or 0
     if hasTrainer then for _ in pairs(trainer) do stamp = stamp + 2 end end
+    local shipped = ActiveChains()
     if M._catalogCache and M._catalogSrc == store and M._catalogTrainer == trainer
-       and M._catalogStamp == stamp then
+       and M._catalogShipped == shipped and M._catalogStamp == stamp then
         return M._catalogCache
     end
     local out, seenID = CopyChains(ActiveChains())
@@ -522,6 +539,7 @@ CatalogByName = function()
     end
     M._catalogCache, M._catalogSrc = out, (hasStore and harvest.catalog or nil)
     M._catalogTrainer, M._catalogStamp = trainer, stamp
+    M._catalogShipped = shipped
     return next(out) and out or nil
 end
 
@@ -536,7 +554,17 @@ local function RankLabel(r)
     return r.n and ("Rank " .. r.n) or ("the level " .. r.learned .. " rank")
 end
 
+-- General auto-attack entries are never trainable class ranks, even if a
+-- catalog scan sees a spell sharing their name.
+local SKIP_TRAINABLE = {
+    ["Attack"]    = true,
+    ["Auto Shot"] = true,
+    ["Shoot"]     = true,
+    ["Throw"]     = true,
+}
+
 local function NextRank(catalog, name, haveLearned)
+    if SKIP_TRAINABLE[name] then return nil end
     local list = catalog and catalog[name]
     if not (list and haveLearned) or #list < 2 then return nil end
     for _, r in ipairs(list) do
@@ -552,6 +580,7 @@ M._NextRank = NextRank
 --- your class (the shipped data is Mage-only, 2026-09-30) cannot tell
 --- "up to date" from "unknown" -- and must not claim the first.
 local function Covered(catalog, sp)
+    if SKIP_TRAINABLE[sp.name] then return false end
     local list = catalog and catalog[sp.name]
     if not list then return false end
     local top = sp.topLearned or 0
@@ -562,17 +591,19 @@ local function Covered(catalog, sp)
 end
 
 local function IsRanked(sp)
+    if SKIP_TRAINABLE[sp.name] then return false end
     return sp.n ~= nil or (sp.count or 1) > 1
 end
 
 --- Next ranks due at `level`, plus coverage: how many of your ranked spells
 --- the catalog can actually answer for.
 --- @return table due, number ranked, number covered
-local function DueAndCoverage(lines, catalog, level)
+local function DueAndCoverage(lines, catalog, level, collapsedOverride)
     local due, seen, ranked, covered = {}, {}, 0, 0
-    for _, g in ipairs(lines) do
-        for _, sp in ipairs(Collapse(g.spells)) do
-            if not seen[sp.name] then
+    for idx, g in ipairs(lines) do
+        local rows = (collapsedOverride and collapsedOverride[idx]) or Collapse(g.spells, catalog)
+        for _, sp in ipairs(rows) do
+            if not seen[sp.name] and not SKIP_TRAINABLE[sp.name] then
                 seen[sp.name] = true
                 if IsRanked(sp) then
                     ranked = ranked + 1
@@ -599,10 +630,10 @@ end
 M._DueAndCoverage = DueAndCoverage   -- self-test / offline check
 
 
-local function RenderLines(content, y, lines, check, catalog, level)
+local function RenderLines(content, y, lines, check, catalog, level, collapsedOverride)
     for idx, group in ipairs(lines) do
         if idx > 1 then y = L:Divider(content, y) end
-        local rows = Collapse(group.spells)
+        local rows = (collapsedOverride and collapsedOverride[idx]) or Collapse(group.spells, catalog)
         y = L:SectionHeader(content, y, group.name, string.format("%d", #rows))
         for _, sp in ipairs(rows) do
             local barNote = check
@@ -644,7 +675,7 @@ local function RenderLines(content, y, lines, check, catalog, level)
 end
 
 --- "Train now": every spell whose next rank is at or below your level.
-local function RenderTraining(content, y, lines, catalog, level)
+local function RenderTraining(content, y, lines, catalog, level, snap)
     if not catalog then
         y = L:SectionHeader(content, y, "Training")
         y = L:Paragraph(content, y,
@@ -654,7 +685,12 @@ local function RenderTraining(content, y, lines, catalog, level)
             { label = "Scan spell catalog", onClick = function() TA:SlashCommand("catalog") end },
         })
     end
-    local due, ranked, covered = DueAndCoverage(lines, catalog, level)
+    local due, ranked, covered
+    if snap and snap.level == level then
+        due, ranked, covered = snap.due, snap.ranked, snap.covered
+    else
+        due, ranked, covered = DueAndCoverage(lines, catalog, level, snap and snap.collapsedGroups)
+    end
     local unchecked = ranked - covered
     if #due == 0 then
         if ranked > 0 and covered == 0 then
@@ -691,15 +727,21 @@ local function RenderTraining(content, y, lines, catalog, level)
 end
 
 --- Summary above the list. Returns y and the check result (nil if no check).
-local function RenderRankCheck(content, y, lines)
-    local bars = ReadBarSpells()
+local function RenderRankCheck(content, y, lines, snap)
+    local bars = (snap and snap.bars)
+    if not snap then bars = ReadBarSpells() end
     if not bars then
         y = L:SectionHeader(content, y, "Action bar ranks")
         return L:Paragraph(content, y,
             "The client did not answer GetActionInfo, so the bars could not be "
             .. "checked.", { color = L.C_WARNING }), nil
     end
-    local outdated, ranked, byName, onBar = FindOutdated(lines, bars)
+    local outdated, ranked, byName, onBar
+    if snap then
+        outdated, ranked, byName, onBar = snap.outdated, snap.rankedBars, snap.byName, snap.onBar
+    else
+        outdated, ranked, byName, onBar = FindOutdated(lines, bars)
+    end
     local check = { byName = byName, onBar = onBar }
     if not ranked then
         y = L:SectionHeader(content, y, "Action bar ranks")
@@ -740,6 +782,97 @@ local function RenderUnreadable(content, y)
     return y
 end
 
+-- ─── CACHE & SNAPSHOT ──────────────────────────────────────────────────────
+
+M._spellDirty = true
+M._spellCache = nil
+
+local function BuildKnownByName(lines)
+    local byName = {}
+    for _, g in ipairs(lines or {}) do
+        for _, sp in ipairs(g.spells or {}) do
+            if type(sp) == "table" and type(sp.name) == "string" and sp.name ~= "" then
+                local cur = byName[sp.name]
+                if not cur or (tonumber(sp.learned) or 0) >= (tonumber(cur.learned) or 0) then
+                    byName[sp.name] = {
+                        name    = sp.name,
+                        spellID = sp.spellID,
+                        rank    = sp.rank,
+                        learned = sp.learned,
+                    }
+                end
+            end
+        end
+    end
+    return byName
+end
+
+function M:InvalidateCache(reason)
+    self._spellDirty = true
+    self._spellCache = nil
+    if reason == "TRAINER_SHOW" or reason == "TRAINER_CLOSED" or reason == "HARVEST_UPDATED" then
+        self._catalogCache = nil
+    end
+    local nowMod = TA.GetModule and TA:GetModule("ForeverNow")
+    if nowMod and nowMod ~= self and type(nowMod.InvalidateCache) == "function" then
+        nowMod:InvalidateCache(reason)
+    end
+end
+
+function M:GetSpellSnapshot()
+    local level = tonumber(Try(UnitLevel, "player"))
+    local cached = self._spellCache
+    if not self._spellDirty and cached
+        and cached.level == level
+        and cached.catalog == self._catalogCache
+        and cached.catalogStamp == self._catalogStamp then
+        return cached
+    end
+
+    local lines, readable = ReadSpellbook()
+    local catalog = readable and CatalogByName() or nil
+    local collapsedGroups = {}
+    local total = 0
+    if readable then
+        for idx, g in ipairs(lines) do
+            collapsedGroups[idx] = Collapse(g.spells, catalog)
+            total = total + #(g.spells or {})
+        end
+    end
+    local knownByName = readable and BuildKnownByName(lines) or {}
+    local due, ranked, covered = nil, 0, 0
+    if readable and catalog and level then
+        due, ranked, covered = DueAndCoverage(lines, catalog, level, collapsedGroups)
+    end
+    local bars = readable and ReadBarSpells() or nil
+    local outdated, rankedBars, byName, onBar = {}, false, {}, {}
+    if readable and bars then
+        outdated, rankedBars, byName, onBar = FindOutdated(lines, bars, catalog)
+    end
+
+    local snap = {
+        lines           = lines,
+        readable        = readable,
+        catalog         = catalog,
+        catalogStamp    = self._catalogStamp,
+        level           = level,
+        collapsedGroups = collapsedGroups,
+        knownByName     = knownByName,
+        due             = due,
+        ranked          = ranked,
+        covered         = covered,
+        bars            = bars,
+        outdated        = outdated,
+        rankedBars      = rankedBars,
+        byName          = byName,
+        onBar           = onBar,
+        total           = total,
+    }
+    self._spellCache = snap
+    self._spellDirty = false
+    return snap
+end
+
 -- ─── RENDER ────────────────────────────────────────────────────────────────
 
 function M:Render(content, side)
@@ -760,23 +893,40 @@ function M:Render(content, side)
         pcall(FC.RenderSidebarPublic, FC, side)
     end
 
-    local lines, readable = ReadSpellbook()
+    local snap = self:GetSpellSnapshot()
+    local lines, readable = snap.lines, snap.readable
+    local catalog = snap.catalog
+    local level = readable and snap.level or nil
 
     local y = -8
     local guided = false
     local Guide = TA.MageLevel12
+    local draftApplies = false
     if Guide and Guide.RefreshGate and Guide.Evaluate and Guide.Paint and L then
         local readStatus = readable and "read" or "unreadable"
-        if Guide.RefreshGate(readable and lines or nil, readStatus) then
+        draftApplies = Guide.RefreshGate(readable and lines or nil, readStatus) and true or false
+    end
+
+    local SP = TA.SpellPlaybook
+    if SP and type(SP.Render) == "function" and readable then
+        local due = snap.due or {}
+        y = SP.Render(content, y, L, lines, due, { level = level, canShowDraft = draftApplies, knownByName = snap.knownByName })
+        if draftApplies and SP.showResearchDraft then
+            y = L:Divider(content, y)
             y = Guide.Paint(content, y, L, Guide.Evaluate(Guide.Context()))
-            guided = true
+        elseif Guide and Guide.Paint then
+            Guide.Paint(content, y, L, { applies = false })
         end
+        guided = true
+        y = L:Divider(content, y)
+    elseif draftApplies then
+        y = Guide.Paint(content, y, L, Guide.Evaluate(Guide.Context()))
+        guided = true
     end
     local RL = TA.RotationLists
     if not guided and RL and RL.Resolve and L then
         local class = U.GetPlayerClass and U.GetPlayerClass() or nil
         local _, specName = U.GetPlayerSpec()
-        local level = tonumber(Try(UnitLevel, "player"))
         local st = RL.Resolve(nil, class, specName, level, "st")
         if st ~= nil then
             local aoe = RL.Resolve(nil, class, specName, level, "aoe")
@@ -796,18 +946,16 @@ function M:Render(content, side)
     if not readable then
         y = RenderUnreadable(content, y)
     else
-        local total = 0
-        for _, g in ipairs(lines) do total = total + #g.spells end
-        y = RenderIntro(content, y, total)
-        y = L:Divider(content, y)
-        local catalog = CatalogByName()
-        local level = tonumber(Try(UnitLevel, "player"))
-        y = RenderTraining(content, y, lines, catalog, level)
+        y = RenderTraining(content, y, lines, catalog, level, snap)
         y = L:Divider(content, y)
         local check
-        y, check = RenderRankCheck(content, y, lines)
+        y, check = RenderRankCheck(content, y, lines, snap)
         y = L:Divider(content, y)
-        y = RenderLines(content, y, lines, check, catalog, level)
+        if not (SP and type(SP.Render) == "function") then
+            y = RenderIntro(content, y, snap.total)
+            y = L:Divider(content, y)
+        end
+        y = RenderLines(content, y, lines, check, catalog, level, snap.collapsedGroups)
     end
     L:Finish(content, y)
 end
@@ -837,8 +985,17 @@ end
 local function SyncGuide()
     local Guide = TA.MageLevel12
     if not (Guide and Guide.RefreshGate) then return end
-    local ok, lines, readable = pcall(ReadSpellbook)
-    if not ok then lines, readable = nil, false end
+    local lines, readable
+    if M._spellCache and not M._spellDirty then
+        lines, readable = M._spellCache.lines, M._spellCache.readable
+    else
+        local ok, l, r = pcall(ReadSpellbook, true)
+        if ok then
+            lines, readable = l, r
+        else
+            lines, readable = nil, false
+        end
+    end
     Guide.RefreshGate(lines, readable and "read" or "unreadable")
 end
 
@@ -889,39 +1046,48 @@ function M:Init()
     end
     self._bar = bar
     self._barIcons = icons
-    bar:SetScript("OnUpdate", function(_, elapsed)
+    self._barOnUpdate = function(_, elapsed)
         M._barWait = (M._barWait or 0) + (elapsed or 0)
         if M._barWait < 0.2 then return end
         M._barWait = 0
         M:PaintBar()
-    end)
+    end
+    -- Keep OnUpdate detached while the bar is hidden (zero idle CPU).
+    bar:SetScript("OnUpdate", nil)
     bar:Hide()
 end
 
 function M:PaintBar()
+    local bar = self._bar
     local Guide = TA.MageLevel12
+    local function HideBar()
+        if bar then
+            if bar.SetScript then bar:SetScript("OnUpdate", nil) end
+            if bar.Hide then bar:Hide() end
+        end
+    end
     if Guide and Guide.Gate and Guide.Gate() then
-        if self._bar and self._bar.Hide then self._bar:Hide() end
+        HideBar()
         return
     end
     local RL = TA.RotationLists
-    local bar = self._bar
     if not RL or not bar or not self._barIcons then return end
     local class = U.GetPlayerClass and U.GetPlayerClass() or nil
     local _, specName = U.GetPlayerSpec()
     local level = tonumber(Try(UnitLevel, "player"))
     local view = RL.Resolve(nil, class, specName, level, "st")
     if not view then
-        if bar.Hide then bar:Hide() end
+        HideBar()
         return
     end
     local inCombat = InCombat()
     local assisted = inCombat and AssistedSpell() or nil
     local plan = RL.BarPlan(view.spells, assisted, inCombat)
     if #plan == 0 then
-        if bar.Hide then bar:Hide() end
+        HideBar()
         return
     end
+    if bar.SetScript and self._barOnUpdate then bar:SetScript("OnUpdate", self._barOnUpdate) end
     if bar.Show then bar:Show() end
     local gold = { 0.910, 0.702, 0.353 }
     for i = 1, 3 do
@@ -945,14 +1111,25 @@ function M:PaintBar()
     end
 end
 
+local SYNC_GUIDE_EVENTS = {
+    SPELLS_CHANGED              = true,
+    LEARNED_SPELL_IN_SKILL_LINE = true,
+    LEARNED_SPELL_IN_TAB        = true,
+    PLAYER_LEVEL_UP             = true,
+}
+
 function M:OnEvent(event, spellID)
-    -- An unrelated spell-data load must not touch the guide gate. Refreshing
-    -- first, then returning, would drop or replace that gate without a redraw
-    -- and the old icon bar would come back beside the guide still on screen.
+    -- An unrelated spell-data load must not touch the guide gate. Only a
+    -- spellID we explicitly requested ("pending") invalidates once, and moves
+    -- permanently to "done" so unranked spells with empty subtext never loop.
     if event == "SPELL_DATA_LOAD_RESULT" then
-        if not (spellID and M._loadAsked and M._loadAsked[spellID]) then return end
+        if not (spellID and M._loadAsked and M._loadAsked[spellID] == "pending") then return end
+        M._loadAsked[spellID] = "done"
     end
-    SyncGuide()
+    self:InvalidateCache(event)
+    if SYNC_GUIDE_EVENTS[event] then
+        SyncGuide()
+    end
     if TA.QueueUIRefresh then TA:QueueUIRefresh(event) end
 end
 
@@ -962,30 +1139,48 @@ end
 --- @return table|nil due { { name=, label=, learned= } }, number ranked,
 ---   number covered; nil when there is no catalog or the spellbook can't be read
 function M:TrainableNow(level)
-    local lines, readable = ReadSpellbook()
-    local catalog = CatalogByName()
-    if not (readable and catalog and level) then return nil end
-    return DueAndCoverage(lines, catalog, level)
+    local snap = self:GetSpellSnapshot()
+    if not (snap.readable and snap.catalog and level) then return nil end
+    if snap.level == level and snap.due ~= nil then
+        return snap.due, snap.ranked, snap.covered
+    end
+    return DueAndCoverage(snap.lines, snap.catalog, level, snap.collapsedGroups)
 end
 
 --- Action-bar slots holding a lower rank than you know.
 --- @return table|nil list { { slot=, name=, haveLabel=, bestLabel=, where= } }
 function M:BarsBelow()
-    local lines, readable = ReadSpellbook()
-    local bars = ReadBarSpells()
-    if not (readable and bars) then return nil end
-    local outdated = FindOutdated(lines, bars)
-    for _, o in ipairs(outdated) do o.where = SlotName(o.slot) end
-    return outdated
+    local snap = self:GetSpellSnapshot()
+    if not (snap.readable and snap.bars) then return nil end
+    local out = {}
+    for i, o in ipairs(snap.outdated or {}) do
+        out[i] = {
+            slot = o.slot, name = o.name, have = o.have, best = o.best,
+            haveLabel = o.haveLabel, bestLabel = o.bestLabel,
+            where = SlotName(o.slot),
+        }
+    end
+    return out
 end
 
 M.Events = {
     "SPELLS_CHANGED",
+    "LEARNED_SPELL_IN_SKILL_LINE",
     "LEARNED_SPELL_IN_TAB",
+    "SPELL_DATA_LOAD_RESULT",
+    "ACTIONBAR_SLOT_CHANGED",
+    "ACTIONBAR_PAGE_CHANGED",
+    "UPDATE_BONUS_ACTIONBAR",
     "PLAYER_LEVEL_UP",
     "SKILL_LINES_CHANGED",
-    "ACTIONBAR_SLOT_CHANGED",
-    "SPELL_DATA_LOAD_RESULT",
+    "PLAYER_TALENT_UPDATE",
+    "TRAIT_CONFIG_UPDATED",
+    "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED",
+    "CHARACTER_POINTS_CHANGED",
+    "TRAINER_SHOW",
+    "TRAINER_CLOSED",
+    "PLAYER_ENTERING_WORLD",
 }
 
 return M

@@ -122,23 +122,14 @@ function DungeonTalents:ShowSwitchPrompt(instanceName, buildLabel, importString)
             "|cFFFFD100ToonAge|r\n\nYou entered |cFFFFD100%s|r.\n\nRecommended build: |cFF4AFF7A%s|r\n\nCopy talent string to clipboard?",
             instanceName, buildLabel or "Dungeon Build"
         ),
-        button1 = "Copy & Apply",
+        button1 = "Show Import String",
         button2 = "Dismiss",
         OnAccept = function()
-            -- Copy to clipboard for paste into talent UI
-            if CopyToClipboard then
-                CopyToClipboard(importString)
-                TA:Raw(TA.LOG.OUTPUT, ("|cFF4AFF7A[ToonAge]|r Talent string copied! Open Talents (N) " .. ToonAge.Utils.Glyph("arrow") .. " Import " .. ToonAge.Utils.Glyph("arrow") .. " Paste."))
-            end
-
-            -- Also try direct API application (may fail if protected/not supported)
-            if C_ClassTalents and C_ClassTalents.ImportLoadout then
-                local ok, err = pcall(function()
-                    C_ClassTalents.ImportLoadout(importString)
-                end)
-                if ok then
-                    TA:Raw(TA.LOG.OUTPUT, "|cFF4AFF7A[ToonAge]|r Loadout imported. Click 'Apply' in your talent frame.")
-                end
+            if TA.ShowCopyWindow then
+                TA:ShowCopyWindow("ToonAge Talent Import — " .. tostring(buildLabel or "Dungeon Build"), importString)
+                TA:Raw(TA.LOG.OUTPUT, ("|cFF4AFF7A[ToonAge]|r Press Ctrl+C, then open Talents (N) " .. ToonAge.Utils.Glyph("arrow") .. " Import " .. ToonAge.Utils.Glyph("arrow") .. " Paste."))
+            else
+                TA:Raw(TA.LOG.OUTPUT, "|cFFFFD100[ToonAge]|r " .. tostring(importString))
             end
         end,
         OnCancel = function()

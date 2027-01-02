@@ -131,7 +131,7 @@ function A:RecordSession()
     end
 
     -- Product shape: which optional behaviors people actually run with.
-    self:Switch("layout:unified",      db.layout ~= "fragmented")
+    self:Switch("layout:unified",      db.useUnifiedUI ~= false)
     self:Switch("safeMode",            db.safeMode == true)
 
     self:Switch("zygor:installed",     (TA.Utils and TA.Utils.ZygorLoaded and TA.Utils.ZygorLoaded()) or false)
@@ -140,19 +140,27 @@ function A:RecordSession()
     -- How much of the addon is alive on this client. A low module count on
     -- retail means ApiGuard or a profile is blocking something it should not.
     local loaded = 0
-    for _ in pairs(TA.modules or {}) do loaded = loaded + 1 end
+    for _, mod in pairs(TA.modules or {}) do
+        if type(mod) == "table" and not mod._disabled and not mod._profileSkipped and not mod._initError then
+            loaded = loaded + 1
+        end
+    end
     self:Set("modules:loaded", loaded)
 
     -- Errors caught this session, as a crash signal we would otherwise only
     -- hear about if someone bothered to open an issue.
-    local errs = TA.ErrorLog and TA.ErrorLog.entries
-    if type(errs) == "table" then self:Set("errors:session", #errs) end
+    if TA.ErrorLog and type(TA.ErrorLog.GetCount) == "function" then
+        self:Set("errors:session", TA.ErrorLog:GetCount() or 0)
+    end
 end
 
 --- One line for /ta health, so the state is inspectable rather than magic.
 function A:StatusLine()
     if self.enabled and OptedIn() then
-        return "Usage reporting: on (Wago App present, opted in)."
+        local realApp = (_G.WagoAnalytics ~= nil)
+        return realApp
+            and "Usage reporting: on (Wago App present, opted in)."
+            or  "Usage reporting: opted in (waiting for Wago App)."
     end
     if not OptedIn() then
         return "Usage reporting: off unless you turn it on in Settings."

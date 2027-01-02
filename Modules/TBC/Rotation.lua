@@ -73,7 +73,7 @@ function M:Render(content, side)
     local y = -8
 
     if not allSpecs or #allSpecs == 0 then
-        y = L:SectionHeader(content, y, "ROTATION / PRIORITY")
+        y = L:SectionHeader(content, y, "Rotation & Priority")
         y = L:Paragraph(content, y, string.format(
             "No rotation data for '%s' yet.", tostring(class)), { color = L.C_WARNING })
         L:Finish(content, y)
@@ -90,13 +90,13 @@ function M:Render(content, side)
         if st ~= nil then
             local aoe = RL.Resolve(nil, class, specName, level, "aoe")
             if st.empty and (not aoe or aoe.empty) then
-                y = RL.DrawList(content, y, L, st, "ROTATION")
+                y = RL.DrawList(content, y, L, st, "Rotation")
             else
                 if not st.empty then
-                    y = RL.DrawList(content, y, L, st, "SINGLE TARGET")
+                    y = RL.DrawList(content, y, L, st, "Single Target")
                 end
                 if aoe and not aoe.empty then
-                    y = RL.DrawList(content, y, L, aoe, "AOE")
+                    y = RL.DrawList(content, y, L, aoe, "AoE")
                 end
             end
             L:Finish(content, y)
@@ -122,8 +122,8 @@ function M:Render(content, side)
     end
 
     local headerTitle = usingLeveling
-        and string.format("ROTATION / PRIORITY — LEVELING (%d/%d)", level, MAX_LEVEL)
-        or "ROTATION / PRIORITY"
+        and string.format("Rotation & Priority — Leveling (%d/%d)", level, MAX_LEVEL)
+        or "Rotation & Priority"
     local headerNote = usingLeveling
         and ("|cFFFFD100This is the simplified leveling-phase priority, not the level-" .. MAX_LEVEL
             .. " raid rotation|r — it switches automatically once you reach " .. MAX_LEVEL .. ". "

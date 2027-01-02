@@ -691,36 +691,114 @@ function M:Render(content, side)
     -- maxSkillLevel 0 (a non-mage, or a character with no Comprehension cap)
     -- hides the skill row. An unanswered client still shows n/a for a Mage.
     if token == "MAGE" and myMax ~= 0 then
-        y = L:SectionHeader(content, y, "Comprehension")
-        local spellKnown = false
-        if not myRank then
-            local knownFn = (C_SpellBook and C_SpellBook.IsSpellKnown) or IsSpellKnown
-            if type(knownFn) == "function" then
-                local ok, known = pcall(knownFn, 1296017) -- Comprehend Scroll
-                spellKnown = ok and known and true or false
-            end
-        end
-        local note
-        if myRank then
-            note = nil
-        elseif spellKnown then
-            note = "Comprehend Scroll is in your spellbook. The client did not report a skill rank."
+        y = L:SectionHeader(content, y, "Comprehension", "Grows as you read and decipher scrolls")
+        if myRank and myMax and myMax > 0 and type(L.StatBar) == "function" then
+            local pct = math.floor(math.min(math.max(myRank / myMax, 0), 1) * 100 + 0.5)
+            local capped = myRank >= myMax
+            y = L:StatBar(content, y, {
+                label       = "Comprehension",
+                labelWidth  = 126,
+                value       = myRank,
+                scale       = myMax,
+                barHeight   = 16,
+                rowGap      = 4,
+                color       = capped and { 0.27, 0.78, 0.42 } or { 0.34, 0.56, 0.76 },
+                badge       = capped and "Max" or "Scaled",
+                barText     = string.format("%d%%", pct),
+                displayText = string.format("%d / %d", myRank, myMax),
+                valueWidth  = 88,
+                status      = capped and "good" or "neutral",
+                tooltip     = {
+                    string.format("Comprehension: %d / %d (%d%%)", myRank, myMax, pct),
+                    "Higher Comprehension lets you decipher more powerful magical scrolls.",
+                    "Grows automatically as you read scrolls; cap scales with your level.",
+                },
+            })
         else
-            note = "The client did not report a Comprehension skill line. "
-                .. "Learn Comprehend Scroll from a Mage trainer (level 6)."
+            local spellKnown = false
+            if not myRank then
+                local knownFn = (C_SpellBook and C_SpellBook.IsSpellKnown) or IsSpellKnown
+                if type(knownFn) == "function" then
+                    local ok, known = pcall(knownFn, 1296017) -- Comprehend Scroll
+                    spellKnown = ok and known and true or false
+                end
+            end
+            local note
+            if myRank then
+                note = nil
+            elseif spellKnown then
+                note = "Comprehend Scroll is in your spellbook. The client did not report a skill rank."
+            else
+                note = "The client did not report a Comprehension skill line. "
+                    .. "Learn Comprehend Scroll from a Mage trainer (level 6)."
+            end
+            y = L:DataRow(content, y, {
+                label  = "Your skill",
+                value  = myRank and (myMax and string.format("%d / %d", myRank, myMax) or tostring(myRank)) or "n/a",
+                status = myRank and "neutral" or "dim",
+                note   = note,
+            })
         end
-        y = L:DataRow(content, y, {
-            label  = "Your skill",
-            value  = myRank and (myMax and string.format("%d / %d", myRank, myMax) or tostring(myRank)) or "n/a",
-            status = myRank and "neutral" or "dim",
-            note   = note,
-        })
         y = L:Spacer(y, 6)
     end
 
     local restock = TA.GetModule and TA:GetModule("ForeverRestock")
     if restock and type(restock.Draw) == "function" then
         y = restock:Draw(content, y)
+    end
+
+    local Pins = TA.GetModule and TA:GetModule("ForeverPins")
+    if Pins and (Pins.ToggleLibraryPin or Pins.SuggestLibrary) then
+        local libPinned = Pins.IsPinned and Pins:IsPinned("library") or false
+        local feaPinned = Pins.IsPinned and Pins:IsPinned("feathers") or false
+        local pinBtns = {
+            {
+                label = libPinned and "Clear library pin" or "Pin Library",
+                active = libPinned,
+                tooltip = {
+                    "Faction Library",
+                    "Horde: Owen Thadd (Undercity, Magic Quarter)",
+                    "Alliance: Garion Wendell (Stormwind, Mage Quarter)",
+                    "Turn in Library Books here and cast Study (Mages).",
+                },
+                onClick = function()
+                    if Pins.ToggleLibraryPin then Pins:ToggleLibraryPin() else Pins:SuggestLibrary() end
+                    if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                end,
+            },
+        }
+        if type(Pins.LibraryBookList) == "function" and type(Pins.ToggleBookPin) == "function" then
+            local needed = Pins.LibraryBookList()
+            local firstBook = needed and needed[1]
+            if firstBook then
+                local bkPinned = Pins.IsPinned and Pins:IsPinned("book:" .. firstBook.key) or false
+                pinBtns[#pinBtns + 1] = {
+                    label = bkPinned and "Clear book pin" or ("Pin nearest book (" .. tostring(firstBook.zone) .. ")"),
+                    active = bkPinned,
+                    gold = not bkPinned,
+                    tooltip = {
+                        tostring(firstBook.title),
+                        string.format("%s (%.1f, %.1f)", tostring(firstBook.zone), firstBook.x or 0, firstBook.y or 0),
+                        tostring(firstBook.spot or ""),
+                    },
+                    onClick = function()
+                        Pins:ToggleBookPin(firstBook)
+                        if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                    end,
+                }
+            end
+        end
+        if Pins.ToggleFeathersPin or Pins.SuggestFeathers then
+            pinBtns[#pinBtns + 1] = {
+                label = feaPinned and "Clear Light Feathers pin" or "Pin Light Feathers AH",
+                active = feaPinned,
+                onClick = function()
+                    if Pins.ToggleFeathersPin then Pins:ToggleFeathersPin() else Pins:SuggestFeathers() end
+                    if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                end,
+            }
+        end
+        y = L:ButtonRow(content, y, pinBtns)
     end
 
     if #entries == 0 then
@@ -740,11 +818,91 @@ function M:Render(content, side)
             uncached, uncached == 1 and " is" or "s are"), { color = L.C_WARNING })
     end
 
+    -- ── Library Treasures (Forever world books for all classes + Mage Study) ─
+    if Pins and type(Pins.LibraryBookList) == "function" then
+        local needed, collected, total = Pins.LibraryBookList()
+        if total and total > 0 then
+            y = L:Divider(content, y)
+            local ms = Pins.NextBookMilestone and Pins.NextBookMilestone(#collected, token == "MAGE") or nil
+            local right = string.format("%d / %d collected", #collected, total)
+            if ms then
+                right = right .. string.format(" · Next: %d (%s)", ms.count, ms.title)
+            end
+            y = L:SectionHeader(content, y, "Library Treasures", right)
+            if ms and ms.reward then
+                y = L:Paragraph(content, y,
+                    string.format("Milestone at %d book%s: %s. Only 25 needed for all rewards — keep books in your bags until turn-in (deleted books cannot be re-looted); you can batch-turn them in on one Library visit.",
+                        ms.count, ms.count == 1 and "" or "s", ms.reward),
+                    { size = 9, color = L.C_DIM })
+            end
+            if #needed == 0 then
+                y = L:Paragraph(content, y, "All tracked Library Treasures for your faction are marked collected.", { color = L.C_SUCCESS })
+            else
+                local shownMax = math.min(#needed, 5)
+                for i = 1, shownMax do
+                    local bk = needed[i]
+                    local bkTag = "book:" .. bk.key
+                    local bkPinned = Pins.IsPinned and Pins:IsPinned(bkTag) or false
+                    y = L:DataRow(content, y, {
+                        label = bk.title,
+                        value = string.format("%s (%.1f, %.1f)", bk.zone, bk.x, bk.y),
+                        note  = bk.spot,
+                        tooltipTitle = bk.title,
+                        tooltip = {
+                            string.format("%s (%.1f, %.1f)", bk.zone, bk.x, bk.y),
+                            bk.spot or "",
+                            "Turn in at your faction Library for XP, silver, and milestone gear.",
+                        },
+                    })
+                    local bkCopy = bk
+                    y = L:ButtonRow(content, y, {
+                        {
+                            label = bkPinned and "Clear pin" or "Pin treasure",
+                            active = bkPinned,
+                            onClick = function()
+                                Pins:ToggleBookPin(bkCopy)
+                                if TA.QueueUIRefresh then TA:QueueUIRefresh("PIN_TOGGLE") end
+                            end,
+                        },
+                        {
+                            label = "Mark collected",
+                            onClick = function()
+                                Pins.SetBookCollected(bkCopy.key, true)
+                                if Pins.IsPinned and Pins:IsPinned("book:" .. bkCopy.key) then
+                                    Pins:ClearPin()
+                                end
+                                if TA.QueueUIRefresh then TA:QueueUIRefresh("BOOK_CHECK") end
+                            end,
+                        },
+                    }, { height = 18, size = 9 })
+                end
+                if #needed > shownMax then
+                    y = L:Paragraph(content, y,
+                        string.format("+ %d more uncollected books across Azeroth (mark collected to advance the list).",
+                            #needed - shownMax),
+                        { size = 9, color = L.C_DIM })
+                end
+            end
+            if #collected > 0 then
+                y = L:ButtonRow(content, y, {
+                    {
+                        label = string.format("Reset collected (%d)", #collected),
+                        onClick = function()
+                            if TA.charDB then TA.charDB.collectedBooks = {} end
+                            if TA.QueueUIRefresh then TA:QueueUIRefresh("BOOK_RESET") end
+                        end,
+                    },
+                }, { height = 18, size = 9 })
+            end
+        end
+    end
+
     y = L:Divider(content, y)
     y = L:Paragraph(content, y,
         "Read from each item's own tooltip (its Classes: and Requires lines), not from a list, "
-        .. "so new scrolls classify correctly the first time you loot them. Hover any item for "
-        .. "the same answer on its tooltip.", { color = L.C_DIM })
+        .. "so new scrolls classify correctly the first time you loot them."
+        .. (self._tooltipOn and " Hover any item for the same answer on its tooltip." or ""),
+        { color = L.C_DIM })
     y = L:Paragraph(content, y,
         "\"For you\" uses Classic Era conversions -- 15 mana per Intellect, 10 health per "
         .. "Stamina, 2 or 1 attack power per Strength by class, Spirit / 4 (Mage, Priest) or / 5 "
@@ -752,11 +910,20 @@ function M:Render(content, side)
         .. "overwritten by the matching class buff (Arcane Intellect, Power Word: Fortitude, "
         .. "Divine Spirit).", { color = L.C_DIM })
     -- Checked on this client, not assumed: see SampleConversions.
-    y = L:SectionHeader(content, y, "Conversions on Forever")
+    -- Only show when at least one stat was measurable (UnitHealthMax/PowerMax can
+    -- be secret on Forever 1.60.1) or in dev mode.
+    local convLines, anyMeasured = {}, false
     for _, c in ipairs({ { "Intellect", "INT", 15, "mana" }, { "Stamina", "STA", 10, "health" } }) do
         local text, match = ConversionLine(c[1], c[2], c[3], c[4])
-        y = L:Paragraph(content, y, text,
-            { color = (match == true and L.C_SUCCESS) or (match == false and L.C_WARNING) or L.C_DIM })
+        if match ~= nil then anyMeasured = true end
+        convLines[#convLines + 1] = { text = text, match = match }
+    end
+    if anyMeasured or (TA.IsDevMode and TA:IsDevMode()) then
+        y = L:SectionHeader(content, y, "Conversions on Forever")
+        for _, cl in ipairs(convLines) do
+            y = L:Paragraph(content, y, cl.text,
+                { color = (cl.match == true and L.C_SUCCESS) or (cl.match == false and L.C_WARNING) or L.C_DIM })
+        end
     end
     L:Finish(content, y)
 end
@@ -878,9 +1045,17 @@ function M:OnEvent(event, unit)
         end)
     elseif event == "PLAYER_REGEN_ENABLED" then
         pcall(self.SampleConversions, self)
+    elseif event == "SKILL_LINES_CHANGED" or event == "CHAT_MSG_SKILL" then
+        if TA.UI and TA.UI.activeTab == "scrolls" then
+            if TA.QueueUIRefresh then
+                TA:QueueUIRefresh(event)
+            elseif TA.UI.contentChild then
+                self:Render(TA.UI.contentChild, TA.UI.sideChild)
+            end
+        end
     end
 end
 
-M.Events = { "UNIT_STATS", "UNIT_MAXPOWER", "UNIT_MAXHEALTH", "PLAYER_REGEN_ENABLED" }
+M.Events = { "UNIT_STATS", "UNIT_MAXPOWER", "UNIT_MAXHEALTH", "PLAYER_REGEN_ENABLED", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL" }
 
 return M
