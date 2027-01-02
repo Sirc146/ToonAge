@@ -103,3 +103,17 @@ jobs:
 
       - name: Run PII & hygiene scan
         run: python Tools/check_pii_hygiene.py
+
+      - name: Publish rubric summary (informational, no artifacts)
+        if: always()
+        continue-on-error: true
+        run: |
+          {
+            echo "## ToonAge Automated Rubric Summary (Publish-Only)"
+            echo ""
+            python Tools/check_doc_counts.py --markdown
+            echo ""
+            echo '```text'
+            python Tools/score_rubric.py --quick
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
